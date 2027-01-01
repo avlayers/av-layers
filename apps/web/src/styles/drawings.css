@@ -380,19 +380,6 @@
     stroke: var(--wm-on-strong);
     stroke-width: 3;
   }
-  .track {
-    stroke: var(--wm-plan);
-    stroke-width: 4.6;
-  }
-  .track.halo {
-    stroke: var(--wm-on-strong);
-    stroke-width: 8.5;
-  }
-  .track-turn {
-    fill: var(--wm-on-strong);
-    stroke: var(--wm-plan);
-    stroke-width: 3;
-  }
   .area-strip {
     stroke: var(--wm-on-strong);
     stroke-width: 15;

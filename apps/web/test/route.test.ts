@@ -23,7 +23,7 @@ import * as files from '../src/dom/files.ts';
 import { mapStage } from '../src/map/stage.ts';
 import { briefCall } from '../src/route/brief.ts';
 import { flight, landsAt, reasonAt, routeNow, selectedPlace, timeAt, verdictAlong } from '../src/route/flight.ts';
-import { routeShot } from '../src/share/shot/route.ts';
+import { routeText } from '../src/share/text/route.ts';
 import {
   barNow,
   changed,
@@ -358,7 +358,7 @@ it('withholds landing and post-stall times when headwind stops the wing', async 
     render();
     await settle();
     const [head, legs, goal] = [textOf('.head small')!, textsOf('.leg time'), textOf('[data-id="turn-3"] span')];
-    const [warns, shot] = [textsOf('.values button span'), routeShot()!.text];
+    const [warns, shot] = [textsOf('.values button span'), routeText()!];
     await go(`route-at:${Math.round(routeNow()!.metres * 0.6)}`);
     const slider = find('.route-side[role=slider]').getAttribute('aria-valuetext');
     const wing = [textOf('.values b'), slider, nameOf('[data-id=wing]'), selectedPlace()?.t];

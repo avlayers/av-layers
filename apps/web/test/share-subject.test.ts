@@ -2,7 +2,7 @@
 import { expect, it, vi } from 'vitest';
 import { actText, clockNow, S } from '@av/state';
 import { readLink, writeLink } from '@av/state/link';
-import { changed, find, go, nameOf, open, pass, settle, tap, use } from './app.ts';
+import { changed, find, go, open, pass, settle, tap, use } from './app.ts';
 const COPY = '[aria-label="Copy link"]';
 
 it('dates the displayed forecast when it is copied or sent, even after a long pause', async () => {
@@ -31,11 +31,11 @@ it('pauses playback on Share and keeps keyboard focus on the original button', a
   expect(S.play).toBe(true);
   await tap('[data-act="show:share"]');
   const link = find(COPY);
-  const before = nameOf('.shot svg');
+  const maps = find<HTMLAnchorElement>('.share-maps a').href;
   const time = S.t;
   link.focus();
   await pass(1400);
-  expect([S.play, S.t, nameOf('.shot svg')]).toEqual([false, time, before]);
+  expect([S.play, S.t, find<HTMLAnchorElement>('.share-maps a').href]).toEqual([false, time, maps]);
   expect(document.activeElement).toBe(link);
   const expected = new URLSearchParams(writeLink(S, clockNow())).get('t');
   link.click();

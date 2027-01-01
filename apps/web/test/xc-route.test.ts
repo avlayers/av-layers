@@ -10,7 +10,7 @@ import { follow } from '../src/places/follow.ts';
 import { briefCall } from '../src/route/brief.ts';
 import { inViewRoute } from '../src/route/selection.ts';
 import { landsAt, routeNow, routeSpeedNow, selectedPlace, speedName, speedNow } from '../src/route/flight.ts';
-import { routeShot } from '../src/share/shot/route.ts';
+import { routeText } from '../src/share/text/route.ts';
 import { writeBack } from '../src/shell/writeback.ts';
 import { crossingFeed, mismatchRuns, UNFLYABLE_CASES, unflyableEstimate, withRun } from './xc-crossing.ts';
 import * as app from './app.ts';
@@ -85,7 +85,7 @@ describe('XC route finder in Route pane', () => {
     eq([activeSchedule(S.route, msOf(S.t), undefined, S.model), routeSpeedNow()], [null, { ...own0, schedule: null }]);
     expect(speedNow()).toBeCloseTo(own0.speed, 3);
     eq([speedName(), /routeMode=ground|routeSchedule=/.test(out)], ['Average speed', false]);
-    expect(routeShot()?.svg).toContain('Average speed ');
+    expect(routeText()).toContain('Average speed ');
 
     follow(parsed);
     expect(S.route.scheduledPolar).toBe('pg-sport');

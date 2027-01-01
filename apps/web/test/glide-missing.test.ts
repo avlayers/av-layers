@@ -9,7 +9,7 @@ import { glideNow } from '../src/glide/model.ts';
 import { reachPaint } from '../src/glide/reach/index.ts';
 import { moveWing, ride } from '../src/glide/wing.ts';
 import { mapStage } from '../src/map/stage.ts';
-import { glideShot } from '../src/share/shot/glide.ts';
+import { glideText } from '../src/share/text/glide.ts';
 import { changed, find, go, has, open, settle, textOf, use } from './app.ts';
 import { inkOn } from './pens.ts';
 import { calmWeek } from './weather.ts';
@@ -19,13 +19,13 @@ const GOAL = 'tap:195912,129480';
 
 it('keeps waiting for a missing start cell only while more terrain is loading', async () => {
   await open('open:seegrube', 'glide');
-  expect(glideShot()).toBeTruthy();
+  expect(glideText()).toBeTruthy();
   const terrain = { at: () => null };
   for (const rest of [LOADING, blank('offline'), undefined]) {
     use(changed({ relief: () => ready(terrain, rest) }));
     await settle();
     expect(glideGround()).toEqual(rest ?? blank('failed'));
-    expect(glideShot()).toBe(rest === LOADING ? undefined : null);
+    expect(glideText()).toBe(rest === LOADING ? undefined : null);
   }
 });
 
@@ -39,8 +39,7 @@ it('draws no range and hides wind-dependent numbers without a wind forecast, unt
     has('.glide-picture .flight-line'),
     has('.glide-picture .arrival-line'),
     find('.glide-picture > svg').getAttribute('aria-label'),
-    /arrival/.test(glideShot()!.text),
-    /arrival-line|flight-line/.test(glideShot()!.svg)
+    /arrival/.test(glideText()!)
   ];
   const known = [
     true,
@@ -51,7 +50,6 @@ it('draws no range and hides wind-dependent numbers without a wind forecast, unt
     true,
     true,
     expect.stringMatching(/^Glide profile: arrival /),
-    true,
     true
   ];
   const wind = calmWeek({ from: 270, speed: 25, gust: kmh(25) });
@@ -79,7 +77,6 @@ it('draws no range and hides wind-dependent numbers without a wind forecast, unt
       false,
       false,
       'Glide profile',
-      false,
       false
     ]);
     S.folded = true;

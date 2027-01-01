@@ -33,6 +33,16 @@ const UNSET_CLEARANCE_M = 32_000, FALLBACK_CLEARANCE_M = 400;
 // Launch and open-goal landing weight (m) for stationary hazard exposure.
 const LAUNCH_WEIGHT_M = 4000;
 const round1 = (v: number) => Math.round(v * 10) / 10;
+/**
+ * Most drift credited for climbs timed as standing still (launch climb-out, climb time past the cruise average), m.
+ * Lift, hazards and airspace are read on the turnpoint line, so a pilot is never credited far from it.
+ */
+const DRIFT_CAP_M = 3000;
+/** `[e, n]` scaled down to at most `limitM` long. */
+function capDrift(e: number, n: number, limitM: number): [number, number] {
+  const m = Math.hypot(e, n);
+  return m > limitM ? [(e * limitM) / m, (n * limitM) / m] : [e, n];
+}
 
 /** World XContest closed-triangle meter-points (`perimeter * multiplier`) for a 2-turnpoint sub-triangle. */
 export function closedSubTriPts(x: number, y: number, z: number): number {
@@ -175,11 +185,12 @@ export function prepareLaunch(
     return true;
   };
 
-  const climbOutAt = (depMs: number): { readyMs: number; topAltM: number; minClearM: number; windHaz: boolean; danger: boolean } | null => {
+  /** The climb from launch: when it tops out, how high, and how far the wind drifts it meanwhile (`driftE`/`driftN`, m, uncapped). */
+  const climbOutAt = (depMs: number): { readyMs: number; topAltM: number; minClearM: number; windHaz: boolean; danger: boolean; driftE: number; driftN: number } | null => {
     if (!cov[originCell] || !land[originCell] || depMs > sunsetMs || oAir < lGnd + MIN_CLIMB_OUT_M) return null;
-    let windHaz = false, tMs = depMs, altM = lGnd;
+    let windHaz = false, tMs = depMs, altM = lGnd, driftE = 0, driftN = 0;
     const done = (readyMs: number, topAltM: number) => ({
-      readyMs, topAltM, minClearM: topAltM - oCrest, windHaz,
+      readyMs, topAltM, minClearM: topAltM - oCrest, windHaz, driftE, driftN,
       danger: Boolean(air && !air.empty && air.touchesDanger(oTp.lat, oTp.lon, lGnd, lGnd, topAltM))
     });
     for (let g = 0; g < MAX_CLIMB_OUT_STEPS; g++) {
@@ -194,11 +205,13 @@ export function prepareLaunch(
       const availS = Math.max(60, (Math.min(sunsetMs, Math.max(tMs + MINUTE_MS, nextMs)) - tMs) / 1000), needS = (ceil - altM) / cl;
       if (needS <= availS) {
         const endMs = tMs + needS * 1000;
+        driftE += wU[fc]! * needS; driftN += wV[fc]! * needS;
         return endMs <= sunsetMs && spanSafe(originCell, tMs, Math.max(endMs, tMs + 2), true) ? done(endMs, ceil) : null;
       }
       const stepEnd = tMs + availS * 1000;
       if (!spanSafe(originCell, tMs, stepEnd, true)) return null;
       altM += cl * availS; tMs = stepEnd;
+      driftE += wU[fc]! * availS; driftN += wV[fc]! * availS;
     }
     return altM >= reqAlt && spanSafe(originCell, depMs, Math.max(tMs, depMs + 2), true) ? done(tMs, altM) : null;
   };
@@ -256,7 +269,13 @@ export function createChainEvaluator(
   const shutLegs = new Set<number>();
   const legAirs = new Map<number, LegAirspace>();
 
-  const flyLeg = (u: number, v: number, depMs: number, alt0: number, isGoal: boolean, maxArrMs: number): LegOutcome | null => {
+  /**
+   * One leg from turnpoint `u` to `v`. A climb timed as standing still (the launch climb-out's `driftE`/`driftN`, m, and
+   * climb time past the cruise average) leaves the pilot downwind of the line. That drift, capped, is ground the rest of
+   * the leg no longer flies: each step flies `ds * (u - k)`, k being the drift still credited per metre to go, so the leg
+   * ends on the turnpoint. In uniform wind below the caps this is exact: |D - W t| = S (t - T).
+   */
+  const flyLeg = (u: number, v: number, depMs: number, alt0: number, isGoal: boolean, maxArrMs: number, driftE = 0, driftN = 0): LegOutcome | null => {
     const uv = u * V + v, distM = pairDistM[uv]!;
     if (distM < MIN_LEG_M || distM > MAX_SUGGESTED_ROUTE_M || shutLegs.has(uv)) return null;
     const ux = pairUx[uv]!, uy = pairUy[uv]!, vu = vertices[u]!, vv = vertices[v]!;
@@ -266,6 +285,13 @@ export function createChainEvaluator(
 
     let tMs = depMs, altM = alt0, minClear = UNSET_CLEARANCE_M, clSum = 0, whDist = 0, dngM = 0, waterM = 0, aborted = false;
     let fLo = 0, fNear = frameAtMs(depMs), shelfGlide = false;
+    // Drift per metre to go. It stays constant between climbs, so identical steps stay identical.
+    let kE = 0, kN = 0;
+    const credit = (e: number, n: number, toGoM: number) => {
+      [e, n] = capDrift(e, n, Math.min(DRIFT_CAP_M, 0.5 * toGoM));
+      kE = e / toGoM; kN = n / toGoM;
+    };
+    if (driftE || driftN) credit(driftE, driftN, distM);
     const stepF = () => {
       while (fLo + 1 < F && frameMs[fLo + 1]! <= tMs + 1) fLo++;
       while (fNear + 1 < F && Math.abs(frameMs[fNear + 1]! - tMs) < Math.abs(frameMs[fNear]! - tMs)) fNear++;
@@ -332,34 +358,46 @@ export function createChainEvaluator(
         if (entClr < (atGoal ? GOAL_ENTRY_M : canTherm && !shelfGlide ? THERMAL_ENTRY_M : GLIDE_CLEARANCE_M)) return stop();
         if (entClr < minClear) minClear = entClr;
 
+        // The ground this step flies: `ds` along the line less the drift it is credited, `gd` long along (cx, cy).
+        let cx = ux, cy = uy, gd = ds;
+        if (kE !== 0 || kN !== 0) {
+          const gx = ux - kE, gy = uy - kN, r = Math.hypot(gx, gy);
+          cx = gx / r; cy = gy / r; gd = r * ds;
+        }
         let dtSec: number;
         if (canTherm && altM <= ceil) {
-          const vEff = effectiveXcAirspeedMps(polar, cl), gs = courseGroundSpeedMps(vEff, wU[fc]!, wV[fc]!, ux, uy, minGs);
+          const vEff = effectiveXcAirspeedMps(polar, cl), gs = courseGroundSpeedMps(vEff, wU[fc]!, wV[fc]!, cx, cy, minGs);
           if (gs <= 0) return stop();
-          dtSec = ds / gs;
+          dtSec = gd / gs;
           if (ceil > altM + 1) {
             // A climb stops at sunset.
             const climbSec = Math.min(Math.max(CLIMB_TIME_S * (ds / spanM), (ds / Math.max(CLIMB_PACE_FLOOR_MPS, vEff)) * CLIMB_TIME_FACTOR), (sunsetAt(cell) - tMs) / 1000 - dtSec);
             const gain = Math.min(ceil - altM, cl * climbSec);
-            if (gain > 0) { dtSec += gain / cl; altM += gain; }
+            if (gain > 0) {
+              const upS = gain / cl, toGoM = distM - segEnd;
+              dtSec += upS; altM += gain;
+              // The pilot drifts while climbing; the steps left make it good. None is credited at the turnpoint.
+              if (toGoM > 1) credit(kE * toGoM + wU[fc]! * upS, kN * toGoM + wV[fc]! * upS, toGoM);
+              else kE = kN = 0;
+            }
           }
           clSum += cl * ds;
         } else if (canTherm && altM > ceil) {
-          const gsG = courseGroundSpeedMps(trimAir, wU[fc]!, wV[fc]!, ux, uy, minGs);
+          const gsG = courseGroundSpeedMps(trimAir, wU[fc]!, wV[fc]!, cx, cy, minGs);
           if (gsG <= 0) return stop();
           const dG = Math.max(0, ((altM - ceil) / trimSink) * gsG);
-          if (dG >= ds) { dtSec = ds / gsG; altM -= trimSink * dtSec; }
+          if (dG >= gd) { dtSec = gd / gsG; altM -= trimSink * dtSec; }
           else {
-            const dT = ds - dG, gsT = courseGroundSpeedMps(effectiveXcAirspeedMps(polar, cl), wU[fc]!, wV[fc]!, ux, uy, minGs);
+            const dT = gd - dG, gsT = courseGroundSpeedMps(effectiveXcAirspeedMps(polar, cl), wU[fc]!, wV[fc]!, cx, cy, minGs);
             if (gsT <= 0) return stop();
             dtSec = dG / gsG + dT / gsT;
             altM = ceil;
-            clSum += cl * dT;
+            clSum += cl * (gd === ds ? dT : (dT / gd) * ds);
           }
         } else {
-          const gs = courseGroundSpeedMps(trimAir, wU[fc]!, wV[fc]!, ux, uy, minGs);
+          const gs = courseGroundSpeedMps(trimAir, wU[fc]!, wV[fc]!, cx, cy, minGs);
           if (gs <= 0) return stop();
-          dtSec = ds / gs; altM -= trimSink * dtSec;
+          dtSec = gd / gs; altM -= trimSink * dtSec;
         }
 
         const tNext = tMs + dtSec * 1000;
@@ -415,7 +453,9 @@ export function createChainEvaluator(
     let tMs = depMs + launchDwellSeconds * 1000, remM = 0;
     const nLegs = chain.length - 1;
     for (let i = 0; i < nLegs; i++) remM += pairDistM[chain[i]! * V + chain[i + 1]!]!;
-    if (remM < MIN_TASK_M || remM > MAX_SUGGESTED_ROUTE_M || remM > Math.max(0, (dayEndMs - tMs) / 1000) * maxGs) return null;
+    // Up to the cap of the route is flown by the climb-out's drift.
+    const driftM = Math.min(DRIFT_CAP_M, Math.hypot(co.driftE, co.driftN));
+    if (remM < MIN_TASK_M || remM > MAX_SUGGESTED_ROUTE_M || remM - driftM > Math.max(0, (dayEndMs - tMs) / 1000) * maxGs) return null;
 
     let altM = co.topAltM, minClear = Math.round(co.minClearM), clW = 0, whM = co.windHaz ? LAUNCH_WEIGHT_M : 0, dngM = 0, clipped = false, totM = 0;
     const legDists = new Array<number>(nLegs), legSpeedsKmh = new Array<number>(nLegs);
@@ -426,8 +466,8 @@ export function createChainEvaluator(
       if (i === 0 && u === 0 && lKey >= 0) {
         const k1 = (lKey * V + v) * 2 + (isGoal ? 1 : 0);
         out = leg1Cache.get(k1);
-        if (out === undefined) { out = flyLeg(0, v, tMs, altM, isGoal, dayEndMs); leg1Cache.set(k1, out); }
-      } else out = flyLeg(u, v, tMs, altM, isGoal, dayEndMs);
+        if (out === undefined) { out = flyLeg(0, v, tMs, altM, isGoal, dayEndMs, co.driftE, co.driftN); leg1Cache.set(k1, out); }
+      } else out = flyLeg(u, v, tMs, altM, isGoal, dayEndMs, i ? 0 : co.driftE, i ? 0 : co.driftN);
       if (!out) return null;
 
       const kmh = Math.floor((out.dist / Math.max(1, (out.arr - tMs) / 1000)) * (KPH_PER_MPS * SPEED_PRECISION)) / SPEED_PRECISION;

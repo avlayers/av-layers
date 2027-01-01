@@ -6,7 +6,7 @@ import { rows } from '../src/board/rows.ts';
 import { inSight } from '../src/map/camera.ts';
 import { launchesInView } from '../src/map/launches.ts';
 import { mapStage } from '../src/map/stage.ts';
-import { shotNow } from '../src/share/shot/index.ts';
+import { textNow } from '../src/share/text/index.ts';
 import { pointer } from './hand.ts';
 import {
   changed,
@@ -74,9 +74,9 @@ describe('a pane', () => {
     await tap('.wide-side [aria-label="All charts"]');
     expect([S.isPicking, has('.wide[data-big]')]).toEqual([false, true]);
     await open('route', 'route-load:stubai');
-    const { text } = (await shotNow())!;
+    const text = await textNow();
     await go('layers');
-    expect((await shotNow())!.text).toBe(text);
+    expect((await textNow())!).toBe(text);
     await go('show:pickup');
     expect(textsOf('.pickup .button')).not.toContain('Choose a landing');
   });

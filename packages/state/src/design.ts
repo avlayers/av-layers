@@ -8,7 +8,6 @@ export type Theme = (typeof THEMES)[number];
 /** Of a reason, of missing data, and of a message. */
 export type SignName =
   | (typeof REASONS)[Reason]['icon']
-  | 'camera'
   | 'copy'
   | 'cube'
   | 'file'

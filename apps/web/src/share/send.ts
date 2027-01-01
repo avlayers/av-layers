@@ -1,10 +1,7 @@
-/** Sends pictures and links: with the share sheet of the device, or else by saving the picture and copying the link. */
-import { act, clockNow, routeRun, S, toast } from '@av/state';
+/** Sends a link with the share sheet of the device or copies it to the clipboard. */
+import { act, clockNow, routeRun, S } from '@av/state';
 import { prepareLink, routeExport, stampLink, type Sending } from '@av/state/link/write';
 import { beginCopy } from '../dom/clipboard.ts';
-import { saveFile } from '../dom/files.ts';
-import type { Shot } from './shot/card.ts';
-import { pngOf } from './shot/png.ts';
 
 export const exportStatus = () => routeExport(S, clockNow(), routeRun()).kind;
 export function viewLink(how: Omit<Sending, 'run'>) {
@@ -39,19 +36,4 @@ const TITLE = 'Windmark';
 export async function sendLink(url: string, text = TITLE): Promise<void> {
   const current = beginCopy();
   if (!(await offer({ title: TITLE, text, url })) && current()) copyLink(url);
-}
-export async function sendPicture(shot: Shot | null | undefined): Promise<void> {
-  if (!shot) {
-    toast('camera', shot === null ? 'Image unavailable' : 'Image not ready yet');
-    return;
-  }
-  try {
-    const picture = await pngOf(shot);
-    const file = new File([picture], 'windmark.png', { type: picture.type });
-    if (navigator.canShare?.({ files: [file] }) && (await offer({ files: [file] }))) return;
-    saveFile(file, file.name);
-    toast('camera', 'Download requested');
-  } catch {
-    toast('camera', 'Image could not be saved');
-  }
 }
