@@ -244,6 +244,37 @@ describe('V1 shared @av/route3d view & adapter', () => {
     expect(pen.putImageData).toHaveBeenCalledWith(image, 0, 0);
   });
 
+  it('focuses Close, keeps the visible point clock interactive and restores covered controls on exit', async () => {
+    const store = createPreviewStore(createStartup('', null, false).initial);
+    const page = (show: boolean) => (
+      <>
+        <button id="forecast-here" />
+        <div id="map" />
+        <div id="topbar" inert />
+        {show && <Route3DV1View store={store} onClose={() => {}} />}
+        <div id="map-controls">
+          <div class="sh-float" />
+          <div id="map-dock"><button id="layers" /><footer id="clock-foot" /></div>
+        </div>
+      </>
+    );
+    const node = (selector: string) => host.querySelector<HTMLElement>(selector)!;
+    render(page(false), host);
+    vi.spyOn(node('#clock-foot'), 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 400, 75));
+    node('#forecast-here').focus();
+    render(page(true), host);
+    await vi.waitFor(() => expect(node('#layers').inert).toBe(true));
+    expect(document.activeElement).toBe(node('.v1-r3d-close'));
+    expect(node('#forecast-here').inert).toBe(true);
+    expect(node('#map').inert).toBe(true);
+    expect(node('#map-controls').inert).toBeFalsy();
+    expect(node('#clock-foot').inert).toBeFalsy();
+    render(page(false), host);
+    expect(node('#forecast-here').inert).toBe(false);
+    expect(node('#layers').inert).toBe(false);
+    expect(node('#topbar').inert).toBe(true);
+  });
+
   it('names missing ground over any other lack', async () => {
     const store = createPreviewStore(createStartup('', null, false).initial);
     render(<Route3DV1View store={store} onClose={() => {}} />, host);

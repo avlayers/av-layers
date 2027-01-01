@@ -312,6 +312,21 @@ function buildV1Route3DData(
   };
 }
 
+/** The map is covered. Only the 3D controls and a visible clock remain interactive. */
+function coverMap(stage: HTMLElement, showClock: boolean) {
+  const root = stage.parentElement;
+  if (!root) return;
+  const covered = root.querySelectorAll<HTMLElement>(
+    ':scope > :is(#forecast-here,#map,#topbar,#right-rail,#route-host,#packs-host),' +
+    (showClock ? '#map-controls > .sh-float, #map-dock > :not(#clock-foot)' : '#map-controls')
+  );
+  const background = [...covered].filter(node => !node.inert);
+  for (const node of background) node.inert = true;
+  return () => {
+    for (const node of background) node.inert = false;
+  };
+}
+
 export function Route3DV1View({
   store,
   commands,
@@ -407,6 +422,14 @@ export function Route3DV1View({
       snowglobeZoom.value = null;
     };
   }, [isRoute]);
+
+  useLayoutEffect(() => {
+    hostRef.current?.parentElement?.querySelector<HTMLElement>('.v1-r3d-close')?.focus({ preventScroll: true });
+  }, []);
+  useLayoutEffect(() => {
+    const stage = hostRef.current?.parentElement;
+    return stage ? coverMap(stage, !isRoute && footPx > 0) : undefined;
+  }, [isRoute, footPx, point.open]);
 
   // Before paint, so an Escape right after opening closes the popover and keeps the view.
   useLayoutEffect(() => {
