@@ -3,11 +3,27 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { blank, LOADING, ready, valueOf, type Areas, type Extent, type Reading, type SavedArea } from '@av/feed';
 import { createSampleFeed } from '@av/sample';
 import type { Box } from '@av/pilot';
-import { clockNow, S } from '@av/state';
+import { act, clockNow, S } from '@av/state';
 import { mapStyle } from '@av/tokens';
 import { PACKS_KEY } from '@av/versions';
 import { drawShade, mask } from '../src/map/shade.ts';
-import { assets, changed, find, findAll, fullFeed, go, has, nameOf, NOON, open, sheetOf, tap, use } from './app.ts';
+import {
+  assets,
+  changed,
+  find,
+  findAll,
+  fullFeed,
+  go,
+  has,
+  nameOf,
+  NOON,
+  open,
+  settle,
+  sheetOf,
+  tap,
+  textOf,
+  use
+} from './app.ts';
 
 const all = valueOf(fullFeed.areas())!;
 const byId = (id: string): SavedArea => all.list.find(area => area.id === id)!;
@@ -212,5 +228,65 @@ describe('the map without a signal', () => {
     S.model = 'icon-eu';
     await mask.load();
     expect(shade(withAreas({ list: [byId('achensee')] }, { online: false }))).toEqual([true, false]);
+  });
+});
+
+describe('a starred launch', () => {
+  it('starts the engine of the areas on a first star', async () => {
+    const areas = vi.fn(() => ready(all));
+    use(changed({ savesAreas: true, areas }, fullFeed));
+    S.saved = [];
+    await open('open:kreuzjoch');
+    areas.mockClear();
+    /* before the star's label draws, which reads the areas too */
+    act('save');
+    expect(areas).toHaveBeenCalled();
+  });
+  it('says it is saved for offline use only when its area is whole', async () => {
+    const label = async (status: SavedArea['status'] | null) => {
+      use(withAreas({ forLaunch: () => (status ? { ...byId('stubai'), status } : null) }));
+      await open('open:elfer', 'save');
+      return nameOf('[data-act=save]');
+    };
+    expect([await label('whole'), await label('active'), await label('stopped'), await label(null)]).toEqual([
+      'Saved for offline use',
+      'Saved',
+      'Saved',
+      'Saved'
+    ]);
+  });
+});
+
+describe('the status line', () => {
+  const stopped = { ...byId('stubai'), status: 'stopped' } as const;
+  it('tells of an area that stopped short while nothing downloads, after every forecast status', async () => {
+    localStorage.setItem(PACKS_KEY, '1');
+    use(withAreas({ list: [stopped], busy: false }));
+    await open();
+    await tap('.signal button');
+    expect(find('dialog[open] [data-act="area-retry"]').textContent).toBe('Download again');
+    use(withAreas({ list: [stopped], busy: true }));
+    await open();
+    expect(document.querySelector('.signal')).toBeNull();
+    use(withAreas({ list: [stopped], busy: false }, { online: false }));
+    await open();
+    await tap('.signal button');
+    expect(document.querySelector('[data-act="area-retry"]')).toBeNull();
+  });
+  it('puts a forecast status first and lists the stopped area after it', async () => {
+    localStorage.setItem(PACKS_KEY, '1');
+    use(withAreas({ list: [stopped], busy: false }));
+    await open();
+    S.model = 'arome';
+    await settle();
+    expect(textOf('.signal')).not.toBe('Area');
+    await tap('.signal button');
+    expect(textOf('dialog[open] p')).toMatch(/^Selected model .*\. Saved area stopped$/);
+  });
+  it('reads no areas on a device that keeps none', async () => {
+    const areas = vi.fn(() => ready({ ...all, list: [stopped], busy: false }));
+    use(changed({ savesAreas: true, areas }, fullFeed));
+    await open();
+    expect([areas.mock.calls.length, document.querySelector('.signal')]).toEqual([0, null]);
   });
 });

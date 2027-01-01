@@ -54,6 +54,8 @@ export interface Areas {
   readonly policy: SyncPolicy;
   /** Whether the browser tells a Wi-Fi link from a cellular one. */
   readonly knowsWifi: boolean;
+  /** An iOS browser tab, which Safari may clear: the app added to the Home Screen keeps its own storage. */
+  readonly inTab: boolean;
   /** Blank `offline` or `failed` when no estimate can be made. */
   weigh(extent: Extent): Reading<Weight>;
   /** What already covers a frame: a pending download, a covering area that downloads or never held a run, or whole areas together. */

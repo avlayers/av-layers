@@ -39,6 +39,8 @@ function save(spot: Spot): void {
   }
   const { aloft: _aloft, ...place } = spot;
   S.saved = [place, ...S.saved];
+  /* the engine of offline areas keeps the area of a star */
+  feed().areas();
   if (spot.kind === 'pin') startNaming();
   else toast('star', 'Saved');
 }

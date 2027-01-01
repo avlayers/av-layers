@@ -180,8 +180,9 @@ In production a fault opens an issue for the pusher, and the next good deploy cl
 | `fix(web): deploy without v2` | [v2](swap.md) is missing |
 | `fix(api-ops): MCP deploy failing` | The MCP Worker failed |
 
-To withdraw a build before it expires, also purge its paths from
-[Workers Cache](https://developers.cloudflare.com/workers/cache/purge/). Map data, series,
+The API stops admitting a build within 15 s of it leaving the pointer. To withdraw a build before
+it expires, also purge its paths from
+[Workers Cache](https://developers.cloudflare.com/workers/cache/purge/): map data, series,
 launches, XC tiles and route packs stay there for up to a day.
 
 ## Roll back or clean up

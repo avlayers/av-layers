@@ -18,7 +18,7 @@ import { Tools } from '../map/starts.tsx';
 import { offerBelow } from '../map/tools.ts';
 import { buttonRows } from '../parts/pane/index.ts';
 import { Head, judged } from '../parts/Head.tsx';
-import { isSaved } from '../places/known.ts';
+import { isSaved, savedLabel } from '../places/known.ts';
 import { paneIcons } from '@av/tokens/pane-icons';
 
 export function SaveButton({ spot }: { readonly spot: Spot }) {
@@ -27,7 +27,7 @@ export function SaveButton({ spot }: { readonly spot: Spot }) {
     <IconButton
       act="save"
       icon="star"
-      label={saved ? 'Saved' : 'Save'}
+      label={saved ? savedLabel(spot) : 'Save'}
       word={saved ? 'Saved' : 'Save'}
       pressed={saved}
       filled={saved}

@@ -26,7 +26,10 @@ const unit = { testTimeout: 10_000, hookTimeout: 30_000 };
 const slow = { testTimeout: 30_000, hookTimeout: 30_000 };
 
 export default defineConfig({
-  resolve: { alias: [{ find: /^~tests\//, replacement: fileURLToPath(new URL('./tests/', import.meta.url)) }] },
+  resolve: { alias: [
+    { find: /^~tests\//, replacement: fileURLToPath(new URL('./tests/', import.meta.url)) },
+    { find: /^cloudflare:workers$/, replacement: fileURLToPath(new URL('./tests/cloudflare-workers.ts', import.meta.url)) }
+  ] },
   test: {
     // Every test starts from real globals, env and spies.
     unstubGlobals: true,

@@ -1,7 +1,6 @@
 /** The areas that are saved for offline use: their state, age and size, and the storage and update setting. */
 import { useRef, useState } from 'preact/hooks';
 import type { Areas, SavedArea, SyncPolicy } from '@av/feed';
-import { iosBrowserTab } from '@av/packs/keep';
 import { circle, drawing, placed } from '@av/sky/svg';
 import { clockNow, dayLabel, dayOf, format } from '@av/state/view';
 import { Blank, Button, Icon, IconButton, Loading, Segments, Sign, Svg, Word } from '@av/ui';
@@ -180,7 +179,7 @@ export function Offline() {
     <>
       <PageHead>{areas && <IconButton act="frame" icon="plus" label="Add area" word="Add" bold />}</PageHead>
       <div data-scroll>
-        {iosBrowserTab() && <GoLine act="show:install" icon="phone" name="Add to Home Screen" />}
+        {areas?.inTab && <GoLine act="show:install" icon="phone" name="Add to Home Screen" />}
         {areas ? <List {...areas} /> : <Missing />}
       </div>
     </>

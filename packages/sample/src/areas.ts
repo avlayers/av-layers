@@ -10,6 +10,7 @@ import {
   type Weight
 } from '@av/feed';
 import { covers } from '@av/packs/cover';
+import { iosBrowserTab } from '@av/packs/keep';
 import type { SyncPolicy } from '@av/packs/policy';
 import { boxOf, distance, xy, type Box, type Pos } from '@av/pilot';
 import { DAY_MS, HOUR_MS } from '@av/air/math';
@@ -151,7 +152,7 @@ export function createAreas(first: number, outside: { readonly net: string }, te
   };
   const commands = (
     ms: number
-  ): Omit<Areas, 'list' | 'room' | 'used' | 'persisted' | 'full' | 'busy' | 'policy' | 'knowsWifi'> => ({
+  ): Omit<Areas, 'list' | 'room' | 'used' | 'persisted' | 'full' | 'busy' | 'policy' | 'knowsWifi' | 'inTab'> => ({
     weigh: extent => (outside.net === 'off' ? blank('offline') : ready(weigh(extent))),
     covering: extent => coveringIn(list, extent),
     forLaunch(at) {
@@ -190,6 +191,7 @@ export function createAreas(first: number, outside: { readonly net: string }, te
         busy: isBusy(list),
         policy,
         knowsWifi: true,
+        inTab: iosBrowserTab(),
         ...commands(ms)
       };
       return now;
