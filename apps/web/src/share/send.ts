@@ -1,6 +1,6 @@
 /** Sends pictures and links: with the share sheet of the device, or else by saving the picture and copying the link. */
 import { act, clockNow, routeRun, S, toast } from '@av/state';
-import { prepareLink, routeExport, type Sending } from '@av/state/link/write';
+import { prepareLink, routeExport, stampLink, type Sending } from '@av/state/link/write';
 import { beginCopy } from '../dom/clipboard.ts';
 import { saveFile } from '../dom/files.ts';
 import type { Shot } from './shot/card.ts';
@@ -17,7 +17,12 @@ export function linkTo(how: Omit<Sending, 'run'>): string | null {
   const { kind, url } = viewLink(how);
   return kind === 'unavailable' ? null : url;
 }
-export const copyLink = (url: string): void => act(`copy-link:${url}`);
+const copyLink = (url: string): void => act(`copy-link:${url}`);
+export function shareForecast(preview: string, action: 'copy' | 'send', text?: string): void {
+  const url = stampLink(preview, Date.now());
+  if (action === 'copy') copyLink(url);
+  else void sendLink(url, text);
+}
 export const hasShareSheet = (): boolean => typeof navigator.share === 'function';
 /** False if there is no share sheet, or if it does not open. Closing it counts as shared. */
 async function offer(data: ShareData): Promise<boolean> {

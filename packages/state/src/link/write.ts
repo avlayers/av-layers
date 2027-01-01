@@ -98,21 +98,20 @@ function placeParts(state: State): Parts {
   };
 }
 /** A shared link has the limits of the sender. The address keeps them for a reader without own limits, so that they survive a reload. */
-function limitParts(state: State, sent: number | undefined): Parts {
-  if (sent === undefined && (state.hasLimits || !state.senderLimits)) return {};
+function limitParts(state: State, shared: boolean): Parts {
+  if (!shared && (state.hasLimits || !state.senderLimits)) return {};
   const { wind, gust } = limitsOf(state);
   const unit = limitUnit(state);
   return {
     /* Rounding the converted limit can move a warning boundary by a whole mph. */
     limits: `${toKmh(wind)},${toKmh(gust)}`,
-    limitUnit: unit === METRIC.wind ? undefined : unit,
-    sent: sent === undefined ? undefined : minuteText(sent)
+    limitUnit: unit === METRIC.wind ? undefined : unit
   };
 }
 
 export interface Sending {
-  /** The time of a shared forecast, epoch ms. */
-  readonly sent?: number;
+  /** Epoch ms. A preview captures the sender's limits and gets its timestamp on Copy or Send. */
+  readonly sent?: number | 'preview';
   /** Opens the page for the driver. */
   readonly toDriver?: boolean;
   /** The arrival that the driver was told, epoch ms, on a driver link. read.ts reads it. */
@@ -132,6 +131,7 @@ export function writeLink(state: State, clock: Clock, how: Sending = {}): string
   if (query === null) throw new Error('Cannot encode a route mid-edit');
   return query;
 }
+export const stampLink = (url: string, sent: number): string => `${url}&sent=${minuteText(sent)}`;
 function serialize(
   state: State,
   clock: Clock,
@@ -144,7 +144,7 @@ function serialize(
     ...mapParts(state),
     ...windParts(state),
     ...(routeParts(state, clock, schedule) ?? glideParts(state) ?? placeParts(state)),
-    ...limitParts(state, sent),
+    ...limitParts(state, sent !== undefined),
     driver: flag(toDriver),
     routeArrive: arrival == null ? undefined : minuteText(arrival)
   };
@@ -152,5 +152,6 @@ function serialize(
     Object.entries(parts).flatMap(([name, value]) => (value === undefined ? [] : [[name, value]]))
   );
   /* commas and colons are valid in a query, and the link is easier to read */
-  return `?${query.toString().replace(/%2C/g, ',').replace(/%3A/g, ':')}`;
+  const link = `?${query.toString().replace(/%2C/g, ',').replace(/%3A/g, ':')}`;
+  return typeof sent === 'number' ? stampLink(link, sent) : link;
 }

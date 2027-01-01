@@ -5,7 +5,7 @@ import type { IconRef } from '@av/tokens/icons';
 import { paneIcons } from '@av/tokens/pane-icons';
 import { Icon, Loading, spoken, Svg, Word } from '@av/ui';
 import { PageHead } from '../parts/Head.tsx';
-import { copyLink, hasShareSheet, viewLink, sendLink, sendPicture } from './send.ts';
+import { hasShareSheet, sendPicture, shareForecast, viewLink } from './send.ts';
 import { shotNow, type Shot } from './shot/index.ts';
 
 type OptionProps = {
@@ -78,7 +78,7 @@ function ShareBody({ url, version, unscheduled }: ShareProps) {
       <div class="share-options">
         {canSend && (
           <Option
-            onClick={() => url && void sendLink(url, shot?.text)}
+            onClick={() => url && shareForecast(url, 'send', shot?.text)}
             disabled={!url}
             icon={paneIcons.message}
             word="Send"
@@ -87,7 +87,7 @@ function ShareBody({ url, version, unscheduled }: ShareProps) {
           />
         )}
         <Option
-          onClick={() => url && copyLink(url)}
+          onClick={() => url && shareForecast(url, 'copy')}
           disabled={!url}
           icon={paneIcons.link}
           word="Link"
@@ -101,8 +101,7 @@ function ShareBody({ url, version, unscheduled }: ShareProps) {
   );
 }
 export function Share() {
-  const [sent] = useState(() => Date.now());
-  const { url, kind } = viewLink({ sent });
+  const { url, kind } = viewLink({ sent: 'preview' });
   return (
     <>
       <PageHead />
