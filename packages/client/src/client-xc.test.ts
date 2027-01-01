@@ -5,7 +5,8 @@ import { streamResponse, untilAbort } from '~tests/client-fetch';
 import { cleanOriginName } from '@av/contracts/xc-route';
 import { encodeXcTile } from '@av/contracts/xc-file';
 import { createForecastRequestScheduler, ForecastCapacityError, type ForecastRequestSpec, type PinnedBuild } from './index.ts';
-import { decodeValidatedXcTile, XcTileCapacityError, fetchRouteEstimate, fetchXcTile, routeEstimateQuery, validateXcTile } from './client-xc.ts';
+import { XcTileCapacityError, fetchRouteEstimate, fetchXcTile, routeEstimateQuery } from './client-xc.ts';
+import { decodeValidatedXcTile, validateXcTile } from './xc-tile.ts';
 
 const NOW = Date.parse('2026-12-27T12:00:00.000Z');
 const mockBuild = {

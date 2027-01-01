@@ -1,7 +1,7 @@
 import { deflateRawSync } from 'node:zlib';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { deferred } from '~tests/client-fetch';
-import { decodeValidatedXcTile } from '@av/client/xc';
+import { decodeValidatedXcTile } from '@av/client/xc-tile';
 import { xcTileBytes } from '@av/client/xc-sample';
 import { encodeXcTile, xcTileBounds } from '@av/contracts/xc-file';
 import { buildOf, CYCLE, firstHours } from '../../../test/served.ts';
