@@ -84,3 +84,18 @@ it('keeps writers in v1 wiring and the existing client restrictions in its views
   for (const path of ['@av/web', '@av/forecast', '@av/contracts/models'])
     expect(await problems(`import '${path}';`, leaf)).toContain('no-restricted-imports');
 });
+
+it.each([VIEW, 'apps/preview/src/features/point/point-card.tsx'])('allows typed variables in %s and keeps declarations in CSS',async path=>{
+  const code = "const vars = { '--offset': '1px' } satisfies Record<`--${string}`, string>; export const Label=()=> <span style={vars} />;";
+  expect(await problems(code,path)).toEqual([]);
+  for (const attr of ['style="color:red"', 'style={{color: tone}}', "style={{'font-size': size}}"]) {
+    expect(await problems(`export const Label=()=> <span ${attr} />;`, path)).toContain('no-restricted-syntax');
+  }
+});
+
+it('distinguishes an element selector from a hardcoded colour in a view',async()=>{
+  expect(await problems("document.querySelector('#face');")).toEqual([]);
+  for(const colour of ['#face', 'rgb(1 2 3)']) {
+    expect(await problems(`export const Dot=()=> <circle fill="${colour}" />;`)).toContain('no-restricted-syntax');
+  }
+});
