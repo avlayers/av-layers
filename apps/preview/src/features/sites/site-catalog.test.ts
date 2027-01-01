@@ -42,6 +42,15 @@ it('resolves one bucket on a cold link and uses the full index as fallback and w
   expect(fetcher).not.toHaveBeenCalled();
 });
 
+it('keeps a saved translation only if it still names the launch', () => {
+  const catalog = new LaunchCatalog(async () => null);
+  const site = { name: 'Montagne', lat: 46, lon: 7 };
+  const saved = { ...site, english: 'Mountain' };
+  expect(launchDetails(catalog, site, saved).site.english).toBe('Mountain');
+  expect(launchDetails(catalog, { ...site, name: 'Col' }, saved).site.english).toBeUndefined();
+  expect(launchDetails(catalog, { ...site, name: 'Col', english: 'Pass' }, saved).site.english).toBe('Pass');
+});
+
 it('borrows directions only for a missing column at the same launch and drops them on an authoritative empty tile', async () => {
   const site = { name: 'Hill', lat: 46, lon: 7 };
   const saved = { ...site, wind: 2, windEstimated: true as const, own: true as const };

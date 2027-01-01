@@ -15,19 +15,24 @@ export interface LaunchDetails {
 export function launchDetails(catalog: LaunchCatalog, current: Site, saved: Site | null = current): LaunchDetails {
   const key = siteTileAt(current.lat, current.lon);
   const resolved = catalog.hasDirections(current), loaded = catalog.hasLoadedTile(key);
-  if (loaded && !resolved) current = catalog.launchAt(current) ?? current;
+  // A saved coordinate can reopen offline after the directory has already supplied a restriction.
+  if (!resolved && (loaded || (current === saved && catalog.worldLoaded))) {
+    const known = catalog.launchAt(current);
+    if (known && (loaded || paraglidingExcludedName(known.name))) current = known;
+  }
   const excluded = paraglidingExcludedName(current.name);
   const pending = !current.wind && !excluded && !resolved && !loaded && hasSiteTile(key);
   let site = current;
   if (saved && saved !== current && saved.lat === current.lat && saved.lon === current.lon) {
-    const { own: _, wind, windEstimated, ...metadata } = saved;
+    const { own: _, english, wind, windEstimated, ...metadata } = saved;
+    const translated = english && saved.name === current.name ? { english } : {};
     const prior = pending && wind ? { wind, ...(windEstimated ? { windEstimated } : {}) } : {};
-    site = { ...metadata, ...prior, ...current };
+    site = { ...metadata, ...translated, ...prior, ...current };
   }
   // An older pack can contain sectors alongside a restriction in its own name.
-  if (excluded && (site.wind || site.windEstimated)) {
-    const { wind: _, windEstimated: __, ...restricted } = site;
-    site = restricted;
+  if (excluded) {
+    const { wind: _, windEstimated: __, english, ...restricted } = site;
+    site = english && paraglidingExcludedName(english) ? { ...restricted, english } : restricted;
   }
   return { kind: 'ready', site, directions: pending ? 'pending' : site.wind ? 'known' : 'empty' };
 }

@@ -3747,11 +3747,32 @@ describe('LaunchPage missing launch directions (#1936)', () => {
     expect(host.querySelector('.rose-unknown')).toBeNull();
   });
 
+  it('shows a preloaded directory restriction over a saved coordinate and its old translation offline', async () => {
+    setupForecast();
+    mocks.hasPacks.mockReturnValue(true);
+    mocks.savedLaunch.mockResolvedValue({ ...SITE, english: 'Old English name', wind: 2 });
+    const name = SITE.name + ' (no PG)';
+    const { lat, lon } = TILE_BODY.pge;
+    const fetch = vi.fn(async () => ({ pge: { lat, lon, name: [name] } }));
+    const catalog = new LaunchCatalog(fetch);
+    await catalog.loadWorld();
+    Object.defineProperty(win.navigator, 'onLine', { value: false, configurable: true });
+    const spot = { lat: SITE.lat, lon: SITE.lon };
+    mountPage({ catalog, route: makeRoute({ slug: '@45.80600,6.24600', spot }) });
+    await flushEffects();
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(catalog.hasLoadedTile(TILE_KEY)).toBe(false);
+    expect(host.querySelector('#point-rose')?.getAttribute('aria-label')).not.toContain('Good wind');
+    expect(host.querySelector('.rose-unknown')).toBeNull();
+    expect(host.querySelector('h1')?.textContent).toBe(name);
+    expect(document.title).toContain(name);
+  });
+
   it('honors the saved exclusion while offline even when an old pack still carries sectors', async () => {
     setupForecast();
     mocks.hasPacks.mockReturnValue(true);
     const name = SITE.name + ' (no PG)';
-    mocks.savedLaunch.mockResolvedValue({ ...SITE, name, wind: 2, windEstimated: true });
+    mocks.savedLaunch.mockResolvedValue({ ...SITE, name, english: 'Old English name', wind: 2, windEstimated: true });
     Object.defineProperty(win.navigator, 'onLine', { value: false, configurable: true });
     mountPage({ catalog: new LaunchCatalog(async () => null), route: makeRoute({ slug: SLUG }) });
     await flushEffects();
