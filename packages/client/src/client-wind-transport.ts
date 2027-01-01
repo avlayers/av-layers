@@ -311,6 +311,8 @@ export class WindTransport implements WindOwner {
       } catch (error) {
         for (const item of allocated) this.cache.unallocate(item);
         responseLease?.release(); responseLease = undefined;
+        // A reader that just made room must not join this failed fill while its rejection settles.
+        if (error instanceof WindCapacityError) for (const item of pending.entries) item.expiresAt = 0;
         throw error;
       }
     }
