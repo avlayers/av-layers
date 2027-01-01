@@ -4,35 +4,41 @@ import { latLon, type LatLon, type Pos, type Spot } from '@av/pilot';
 import type { Device } from '../dom/device.ts';
 import { HOUR_MS, minBy } from '@av/air/math';
 
-/** Directions in the maps app of the device. */
-export function directions(at: Pos): string {
-  const { lat, lon } = latLon(at);
-  return `https://www.google.com/maps/dir/?api=1&destination=${lat.toFixed(5)}%2C${lon.toFixed(5)}`;
-}
-
 interface MapsApp {
   /** `Apple Maps`, or '' for the app that the device picks. */
   readonly app: string;
   readonly href: string;
 }
 /**
- * A place in the maps apps that the device can open. Android gives a `geo:` link to the default maps app or asks which
- * (RFC 5870; the label in brackets is Android's addition, so brackets in a name would end it). iOS opens no `geo:`
- * link, so it gets Apple Maps and Google Maps, whose link opens the app if installed. A computer gets Google Maps.
- * 5 decimals are about 1 m.
+ * A place, or with `isDrive` driving directions to it, in the maps apps that the device can open. Android gives a `geo:`
+ * link to the default maps app or asks which (RFC 5870; the label in brackets is Android's addition, so brackets in a
+ * name would end it); it shows the place, with the app's own Directions. iOS opens no `geo:` link, so it gets Apple Maps
+ * and Google Maps, whose link opens the app if installed. A computer gets Google Maps. 5 decimals are about 1 m.
  */
-export function mapsApps({ lat, lon }: LatLon, name: string, device: Device): readonly MapsApp[] {
+export function mapsApps({ lat, lon }: LatLon, name: string, device: Device, isDrive = false): readonly MapsApp[] {
   const at = `${lat.toFixed(5)},${lon.toFixed(5)}`;
   const label = name.replace(/[()]/g, '').trim();
+  const query = encodeURIComponent(at);
   const google = {
     app: 'Google Maps',
-    href: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(at)}`
+    href: isDrive
+      ? `https://www.google.com/maps/dir/?api=1&destination=${query}`
+      : `https://www.google.com/maps/search/?api=1&query=${query}`
   };
   if (device === 'android') return [{ app: '', href: `geo:${at}?q=${at}${label && `(${encodeURIComponent(label)})`}` }];
   if (device === 'other') return [google];
-  /* `ll` puts the pin on the point and `q` names it: https://developer.apple.com/library/archive/featuredarticles/iPhoneURLScheme_Reference/MapLinks/MapLinks.html */
-  return [{ app: 'Apple Maps', href: `https://maps.apple.com/?ll=${at}&q=${encodeURIComponent(label || at)}` }, google];
+  /*
+   * `ll` puts the pin on the point and `q` names it: https://developer.apple.com/library/archive/featuredarticles/iPhoneURLScheme_Reference/MapLinks/MapLinks.html
+   * The old `daddr` stopped routing on iOS 18.4+, which has `/directions`: https://developer.apple.com/documentation/mapkit/unified-map-urls
+   */
+  const apple = isDrive
+    ? `https://maps.apple.com/directions?destination=${at}&mode=driving`
+    : `https://maps.apple.com/?ll=${at}&q=${encodeURIComponent(label || at)}`;
+  return [{ app: 'Apple Maps', href: apple }, google];
 }
+
+/** Driving directions in Google Maps, for a page with room for one link. */
+export const directions = (at: Pos): string => mapsApps(latLon(at), '', 'other', true)[0]!.href;
 
 /** The pressure level nearest to a height. */
 const levelAt = (levels: readonly number[], z: number): number =>

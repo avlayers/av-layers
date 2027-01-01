@@ -1,5 +1,6 @@
 /** The page for the driver: where and when to pick up the pilot. */
 import { drawing } from '@av/sky/svg';
+import { latLon } from '@av/pilot';
 import { format, S, timeText } from '@av/state/view';
 import { Button, Icon, Sign, Svg } from '@av/ui';
 import { glideNow } from '../glide/model.ts';
@@ -8,7 +9,9 @@ import { miniMap } from '../map/mini.ts';
 import { nameOfTurn } from '../map/near.ts';
 import { PageHead, RoughTime } from '../parts/Head.tsx';
 import { Nothing } from '../parts/Nothing.tsx';
-import { directions } from '../places/elsewhere.ts';
+import { deviceNow } from '../dom/device.ts';
+import { mapsApps } from '../places/elsewhere.ts';
+import { opening } from '../places/InMaps.tsx';
 import { endNow, inTens, type Arrival, type End, zoneLabel } from './landing.ts';
 import { weatherNote, type Note } from './landingweather.ts';
 import { paneIcons } from '@av/tokens/pane-icons';
@@ -57,19 +60,31 @@ const MAP = { width: 358, height: 250 };
 function Meeting(end: End) {
   const { at, t } = end;
   const note = t === null ? null : weatherNote(at, t);
+  const name = nameOfTurn(at);
+  /* with a choice of apps each button names its app */
+  const ways = mapsApps(latLon(at), name, deviceNow(), true);
   return (
     <>
-      <h2>{nameOfTurn(at)}</h2>
+      <h2>{name}</h2>
       {end.t === null ? <p class="pickup-when">Arrival unavailable</p> : <When {...end} />}
       <div class="pickup-map">
         <Svg of={drawing('', { ...MAP, label: 'Map of the landing' }, miniMap(at, MAP.width, MAP.height))} />
       </div>
       {note && <NoteLine {...note} />}
       <div class="pickup-doors">
-        <a class="button" data-tone="plan" href={directions(at)} target="_blank" rel="noreferrer">
-          <Icon id={paneIcons.car} size="lg" />
-          Directions
-        </a>
+        {ways.map(({ app, href }, i) => (
+          <a
+            key={href}
+            class="button"
+            data-tone={i === 0 ? 'plan' : undefined}
+            href={href}
+            aria-label={app ? `Directions in ${app}` : 'Directions in the maps app'}
+            {...opening(href)}
+          >
+            <Icon id={paneIcons.car} size="lg" />
+            {ways.length > 1 ? app : 'Directions'}
+          </a>
+        ))}
         {t !== null && (
           <button
             class="button"
