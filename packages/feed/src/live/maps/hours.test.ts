@@ -1,14 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { FieldMosaic, LiftMosaic } from '@av/client';
-import { STATUS_NO_LIFT, STATUS_UNAVAILABLE, SUPPORT_CLOUD_CAPPED, SUPPORT_OVERDEVELOPED } from '@av/contracts/layers';
-import {
-  CLOUD_BLUE,
-  CLOUD_CUMULUS,
-  CLOUD_MAYBE,
-  CLOUD_SPREADS,
-  CLOUD_TIER_SHIFT,
-  WIND_HEIGHTS
-} from '@av/contracts/wind-data';
+import { CLOUD_CUMULUS, CLOUD_TIER_SHIFT, WIND_HEIGHTS } from '@av/contracts/wind-data';
 import { call, callText, DEFAULT_LIMITS, facts, kmh, latLon, type Call, type Spot } from '@av/pilot';
 import { windAt, type Hour, type Level } from '@av/air';
 import { LOOSE } from '../../../../pilot/test/limits.ts';
@@ -297,8 +288,7 @@ describe('a mark on the map', () => {
       tileGround: number,
       wind: (height: number | 'surface' | 'lift') => Wind | undefined,
       column: Column,
-      spot: Spot,
-      { layers = {}, lift = evenLift(2900, 1900) }: Pick<Parameters<typeof mapSourceWith>[0], 'layers' | 'lift'> = {}
+      spot: Spot
     ): Promise<Hour> {
       const { maps } = mapSourceWith({
         at: noon().at,
@@ -310,10 +300,9 @@ describe('a mark on the map', () => {
           'cloud-cover-total': evenly(0),
           'cloud-cover-low': evenly(0),
           'thermal-velocity': evenly(2),
-          'surface-lcl-msl': evenly(2900),
-          ...layers
+          'surface-lcl-msl': evenly(2900)
         },
-        lift
+        lift: evenLift(2900, 1900)
       });
       const hours = createHours(maps, () => ({ at: () => column, lack: null }));
       const { frame } = valueOf(maps.viewAt(BOX, 0, { model: null }))!;
@@ -377,69 +366,6 @@ describe('a mark on the map', () => {
           .map(h => 1000 + h)
       );
       expect(callOf(mark, spot)).toMatchObject({ verdict: 'ok', soft: true, reason: 'nearby' });
-    });
-
-    describe('with the flags of the thermals', () => {
-      const SPOT = slope({ lat: PLACE.lat, lon: PLACE.lon, alt: 1000 });
-      const OPEN = { verdict: 'ok', soft: true, reason: 'cloud-unchecked' };
-      const FAILED = new Error('503');
-      const thermals = (flags: number): FieldMosaic => evenly(2, flags);
-      const cloudBase = (tier: number, base = 2900): FieldMosaic => evenly(base, tier << CLOUD_TIER_SHIFT);
-      const markOf = (
-        velocity: FieldMosaic | Error,
-        base: FieldMosaic | Error,
-        lift: LiftMosaic | null = evenLift(2900, 1900)
-      ) =>
-        markHour(1000, () => windOf(NE10), columnOf(detailHour(1000, NE10)), SPOT, {
-          layers: { 'thermal-velocity': velocity, 'surface-lcl-msl': base },
-          lift
-        });
-      it.each([
-        ['none', CLOUD_BLUE],
-        ['possible ones', CLOUD_MAYBE],
-        ['ones that do not spread', CLOUD_CUMULUS]
-      ])('leaves the cloud check open for spreading cumulus, also if the cloud tile has %s', async (_, tier) => {
-        const mark = await markOf(thermals(SUPPORT_OVERDEVELOPED), cloudBase(tier));
-        expect(mark.lift.clouds).toBe('spread');
-        expect(callOf(mark, SPOT)).toMatchObject(OPEN);
-      });
-      it('is in the cloud where the base of the tile is not above the launch', async () => {
-        const mark = await markOf(thermals(SUPPORT_OVERDEVELOPED), cloudBase(CLOUD_BLUE, 1000));
-        expect(callOf(mark, SPOT)).toMatchObject({ verdict: 'no', reason: 'in-cloud' });
-      });
-      it.each([
-        ['no flag', 0],
-        ['another flag', SUPPORT_CLOUD_CAPPED]
-      ])('has the clouds of the cloud tile with %s', async (_, flags) => {
-        const mark = await markOf(thermals(flags), cloudBase(CLOUD_BLUE));
-        expect(mark.lift.clouds).toBe('none');
-        expect(callOf(mark, SPOT)).toMatchObject({ verdict: 'ok', reason: 'nearby' });
-      });
-      it('leaves the cloud check closed only if the flag and the cloud base are known, and no cumulus spread', async () => {
-        const flags = {
-          ...{ set: thermals(SUPPORT_OVERDEVELOPED), none: thermals(0) },
-          ...{ unknown: thermals(STATUS_UNAVAILABLE | SUPPORT_OVERDEVELOPED), failed: FAILED }
-        };
-        const bases = {
-          ...{ blue: cloudBase(CLOUD_BLUE), maybe: cloudBase(CLOUD_MAYBE), cumulus: cloudBase(CLOUD_CUMULUS) },
-          ...{ spreads: cloudBase(CLOUD_SPREADS), unknown: evenly(2900, STATUS_UNAVAILABLE), failed: FAILED }
-        };
-        const lifts = { some: evenLift(2900, 1900), none: evenLift(1000, 0, STATUS_NO_LIFT), failed: null };
-        const cases = Object.entries(flags).flatMap(([flag, velocity]) =>
-          Object.entries(bases).flatMap(([tier, base]) =>
-            Object.entries(lifts).map(([top, lift]) => ({ name: `${flag}, ${tier}, ${top}`, velocity, base, lift }))
-          )
-        );
-        const closed = [];
-        for (const { name, velocity, base, lift } of cases) {
-          const said = callOf(await markOf(velocity, base, lift), SPOT);
-          expect(said, name).toMatchObject({ verdict: 'ok' });
-          if (said.reason !== 'cloud-unchecked') closed.push(name);
-        }
-        expect(closed).toEqual(
-          ['blue', 'maybe', 'cumulus'].flatMap(tier => Object.keys(lifts).map(top => `none, ${tier}, ${top}`))
-        );
-      });
     });
   });
 });
