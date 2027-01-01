@@ -1,4 +1,10 @@
 @layer app {
+  @media (forced-colors: active) {
+    .map-stage,
+    .key-colours {
+      forced-color-adjust: none;
+    }
+  }
   .map,
   .map-stage {
     position: absolute;
@@ -425,12 +431,13 @@
   .relief-lack {
     position: absolute;
     top: calc(var(--wm-rim-top) + var(--wm-hit) + var(--wm-space-sm));
-    left: 50%;
-    display: flex;
-    align-items: center;
-    gap: var(--wm-space-2xs);
+    left: var(--r3d-cx);
+    width: max-content;
+    max-width: calc(var(--r3d-free-w) - 2 * (var(--wm-rim) + var(--wm-hit) + var(--wm-space-sm)));
+    text-align: center;
+    text-wrap: balance;
     padding: var(--wm-space-xs) var(--wm-space-lg);
-    border-radius: var(--wm-radius-round);
+    border-radius: var(--wm-radius-lg);
     background: var(--wm-paper);
     color: var(--wm-ink);
     font-size: var(--wm-text-sm);

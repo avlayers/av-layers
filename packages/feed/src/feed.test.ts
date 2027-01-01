@@ -78,7 +78,7 @@ describe('the feed before the live one has loaded', () => {
     const ask = Object.values(doors) as unknown as readonly (() => unknown)[];
     expect(ask.map(source => source())).toEqual(ask.map(() => LOADING));
     expect(clock({ lat: 0, lon: 0 }).zone).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
-    expect([online, finds, savesAreas, invented]).toEqual([true, ['launch'], true, undefined]);
+    expect([online, finds, savesAreas, invented]).toEqual([true, ['launch'], false, undefined]);
     expect([subscribe(() => {})(), beginDraw(), endDraw(), retry()]).toEqual(Array(4).fill(undefined));
   });
 });
