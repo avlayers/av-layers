@@ -43,7 +43,7 @@ defineLazy(['glide-from'], panes.glide.load);
 defineLazy(['route', 'route-set', 'route-load', 'route-from'], panes.route.load);
 defineLazy(['route-xc'], () => Promise.all([panes.route.load(), xcFinder.load()]));
 defineLazy(['zone'], panes.zone.load);
-defineLazy(['frame'], panes.frame.load);
+defineLazy(['frame', 'area-retry'], panes.frame.load);
 defineLazy(['relief', 'stand', 'north', 'relief-aim', 'relief-zoom', 'relief-step', 'relief-tap'], relief.load);
 defineLazy(['units', 'words'], pages.settings.load);
 defineLazy(['guide'], pages.guide.load);
