@@ -14,7 +14,6 @@ import {
   type CommandName
 } from '@av/state';
 import { sliderOf } from '../../dom/touch.ts';
-import { onStoryScroll } from '../../parts/pane/index.ts';
 import { isOnMap, isStray, rememberTap } from './doubletap.ts';
 import type { Gesture } from './gesture.ts';
 import { endHold, hideSoon, hover, leaveHold, moveHold, showName, showPart, startHold, consumeHold } from './hold.ts';
@@ -191,12 +190,5 @@ export function listen(root: HTMLElement): void {
   root.addEventListener('contextmenu', event => {
     if (!(event.target as Element).closest('a,input,textarea')) event.preventDefault();
   });
-  root.addEventListener(
-    'scroll',
-    ({ target }) => {
-      if ((target as Element).classList?.contains('story')) onStoryScroll();
-    },
-    true
-  );
   render();
 }

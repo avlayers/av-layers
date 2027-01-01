@@ -1,7 +1,7 @@
 /** All charts of the open launch in two or three columns, in place of the map. */
 import type { ComponentChildren } from 'preact';
 import type { Spot } from '@av/pilot';
-import { assess, frame, isPaneFull, listWidth, S, type LaunchPage } from '@av/state/view';
+import { assess, frame, listWidth, S, type LaunchPage } from '@av/state/view';
 import { IconButton, Svg } from '@av/ui';
 import { LaunchHead, RouteButton, SaveButton, ShareButton } from '../../launch/LaunchHead.tsx';
 import { Page } from '../../launch/pages.tsx';
@@ -20,13 +20,13 @@ const [LEFT, ...OTHERS]: readonly (readonly LaunchPage[])[] = [
 ];
 const HIGH_PICTURE = 160;
 
-export const WideHead = ({ spot }: { readonly spot: Spot }) => (
+export const WideHead = ({ spot, full }: { readonly spot: Spot; readonly full: boolean }) => (
   <LaunchHead spot={spot}>
     <SaveButton spot={spot} />
     {/* the charts cover the button of the map */}
-    {isPaneFull() && !S.words && !offerBelow() && <RouteButton />}
+    {full && !S.words && !offerBelow() && <RouteButton />}
     <ShareButton />
-    {isPaneFull() ? (
+    {full ? (
       <IconButton act="whole" icon={paneIcons.shrink} label="Back to the map" word="Map" />
     ) : (
       <IconButton act="whole" icon={paneIcons.grow} label="All charts" word="Charts" />
@@ -64,15 +64,12 @@ export function Everything({ spot }: { readonly spot: Spot }) {
   const columns = [LEFT!, ...(frame.w >= THIRD_FROM ? OTHERS : [OTHERS.flat()])];
   const w = Math.floor((frame.w - listWidth()) / columns.length);
   return (
-    <>
-      <WideHead spot={spot} />
-      <div class="wide-columns">
-        {columns.map((pages, i) => (
-          <Column key={i} spot={spot} w={w} pages={pages}>
-            {i === 2 && <Picture spot={spot} w={w} h={HIGH_PICTURE} />}
-          </Column>
-        ))}
-      </div>
-    </>
+    <div class="wide-columns">
+      {columns.map((pages, i) => (
+        <Column key={i} spot={spot} w={w} pages={pages}>
+          {i === 2 && <Picture spot={spot} w={w} h={HIGH_PICTURE} />}
+        </Column>
+      ))}
+    </div>
   );
 }

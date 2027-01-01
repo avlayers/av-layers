@@ -56,6 +56,43 @@ describe('a pane', () => {
       await go('step');
     }
   });
+  it('tracks the section being read in landscape without snapping back, and lets a tab return to its start', async () => {
+    // Start on the last page so every section is mounted before assigning its measured position.
+    await open('open:elfer', 'page:info');
+    resize({ w: 844, h: 390 });
+    await settle();
+    const story = find('.story[data-scroll]');
+    Object.defineProperties(story, { scrollHeight: { value: 3000 }, clientHeight: { value: 400 } });
+    findAll('.story > [data-section]').forEach((part, i) =>
+      Object.defineProperty(part, 'offsetTop', { value: 500 * i })
+    );
+    story.scrollTop = 1100;
+    story.dispatchEvent(new Event('scroll'));
+    await settle();
+    expect(S.page).toBe('sounding');
+    expect(story.scrollTop).toBe(1100);
+    await tap('[data-act="page:sounding"]');
+    expect(story.scrollTop).toBe(1000);
+    await tap('[data-act="page:models"]');
+    expect([S.page, story.scrollTop]).toEqual(['models', 1500]);
+    // The next deliberate scroll counts even if it comes immediately after a tap.
+    story.scrollTop = 100;
+    story.dispatchEvent(new Event('scroll'));
+    expect(S.page).toBe('windgram');
+  });
+  it('ignores a scroll from a departing panel while the next launch is open', async () => {
+    await open('open:elfer', 'page:sounding', 'step');
+    const story = find('.story');
+    const leaving = story.cloneNode(true) as HTMLElement;
+    leaving.dataset['leaving'] = '';
+    story.after(leaving);
+    try {
+      leaving.dispatchEvent(new Event('scroll'));
+      expect(S.page).toBe('sounding');
+    } finally {
+      leaving.remove();
+    }
+  });
   it('draws nothing while a finger rests in a drag of the time', async () => {
     await open('open:elfer');
     S.still = false;

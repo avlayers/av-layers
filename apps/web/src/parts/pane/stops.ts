@@ -49,9 +49,6 @@ export function setBody(el: HTMLElement | null): void {
   body = el;
 }
 const page = (): HTMLElement | null => body && findPresent(body, '[data-pane-page]');
-/** An element of the open page. */
-export const findIn = (query: string): HTMLElement | null => page()?.querySelector<HTMLElement>(query) ?? null;
-
 let bar = BAR;
 /** Height of the open page, px. Rows of a list are added up, because the list itself scrolls. */
 let content = 0;

@@ -3,7 +3,7 @@
  * are closed at first.
  */
 import { useLayoutEffect, useRef } from 'preact/hooks';
-import { BIG, isIn3d, isPaneFull, S } from '@av/state/view';
+import { BIG, isIn3d, isPaneFull, paneWidth, S } from '@av/state/view';
 import { Fab } from '@av/ui';
 import { Key } from '../../layers/Key.tsx';
 import { layersPane } from '../../layers/Layers.tsx';
@@ -20,7 +20,8 @@ import { WeekLine } from '../../timebar/WeekLine.tsx';
 import { SettingsButton } from '../SettingsButton.tsx';
 import { Signal } from '../Signal.tsx';
 import { Launches, ListButton } from './Launches.tsx';
-import { Side } from './Side.tsx';
+import { LaunchSide } from './Side.tsx';
+import { Waiting } from '../../parts/Waiting.tsx';
 
 /** Every button stays in place whatever is open: those of one pane are before the others, those of the 3D view below them. */
 const Tools = ({ view }: { readonly view: PaneView | null }) => (
@@ -36,9 +37,9 @@ const Tools = ({ view }: { readonly view: PaneView | null }) => (
     </div>
   </div>
 );
-const Corner = () => (
+const Corner = ({ hasList }: { readonly hasList: boolean }) => (
   <div class="corner" data-side="left">
-    {!S.hasList && <ListButton />}
+    {!hasList && <ListButton />}
     <SettingsButton word="Settings" />
     <Fab act="show:search" icon="search" label="Search" word="Search" />
   </div>
@@ -46,13 +47,14 @@ const Corner = () => (
 export function Wide() {
   const { pane, hasList, isPicking } = S;
   const view = paneView(pane);
+  const full = isPaneFull();
   const side = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     attachPane(side.current);
     return () => attachPane(null);
   }, []);
   return (
-    <div class="wide" data-big={isPaneFull() ? '' : undefined}>
+    <div class="wide" data-big={full ? '' : undefined}>
       <Pointer />
       {hasList && (
         <aside class="wide-list">
@@ -63,7 +65,7 @@ export function Wide() {
       )}
       <main>
         <Signal />
-        <Corner />
+        <Corner hasList={hasList} />
         {!view?.isAlone && <Tools view={view} />}
         {isPicking && (
           <div class="wide-layers" data-pane-page="layers">
@@ -78,7 +80,15 @@ export function Wide() {
       </main>
       <aside class="wide-side" data-pane-page={pane ?? 'none'} ref={side}>
         <Safe head={<Head />}>
-          <Side />
+          {pane === 'launch' ? (
+            <LaunchSide full={full} />
+          ) : (
+            pane && (
+              <div class="wide-tool" data-scroll>
+                {view ? <view.Body w={paneWidth()} /> : <Waiting />}
+              </div>
+            )
+          )}
         </Safe>
       </aside>
       <WeekLine />

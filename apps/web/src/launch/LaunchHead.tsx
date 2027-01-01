@@ -9,7 +9,6 @@ import {
   isIn3d,
   isLandscape,
   launchBars,
-  paneWidth,
   S,
   zonesOver,
   type Command
@@ -46,21 +45,21 @@ export function FromHere() {
   const offer = offerBelow();
   return offer ? <Fab act="offer" icon="plus" label={offer.label} word="Add" from /> : <Tools />;
 }
-export function FromHead() {
+export function FromHead({ w }: { readonly w: number }) {
   if (startsOnMap()) return null;
   const offer = offerBelow();
   if (offer) return <IconButton act="offer" icon={offer.icon} label={offer.label} word="Add" />;
   return (
     <>
       <IconButton act="glide" icon="slope" label="Glide" />
-      {(!S.words || paneWidth() >= 380) && <RouteButton />}
+      {(!S.words || w >= 380) && <RouteButton />}
     </>
   );
 }
 export const ShareButton = () => <IconButton act="show:share" icon={paneIcons.share} label="Share" />;
 
 /** The field for the name of a saved place. */
-function Naming({ spot }: { readonly spot: Spot }) {
+export function Naming({ spot }: { readonly spot: Spot }) {
   const { call } = assessNow(spot);
   const field = (
     <input
@@ -115,7 +114,6 @@ interface LaunchHeadProps {
   readonly children: ComponentChildren;
 }
 export function LaunchHead({ spot, act, children }: LaunchHeadProps) {
-  if (S.naming) return <Naming spot={spot} />;
   const command = spot.kind === 'pin' && isSaved(spot) ? 'rename' : act;
   return (
     <>
