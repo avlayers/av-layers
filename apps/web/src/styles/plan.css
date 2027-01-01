@@ -316,6 +316,17 @@
     font-size: var(--wm-text-sm);
     font-weight: var(--wm-weight-text);
   }
+  .route-offline {
+    display: flex;
+    align-items: center;
+    padding-right: var(--wm-space-md);
+  }
+  .route-offline small {
+    margin-left: var(--wm-space-md);
+  }
+  .route-offline small:not([data-care]) {
+    color: var(--wm-ink-soft);
+  }
   .send {
     display: grid;
     grid-template-columns: auto 1fr;

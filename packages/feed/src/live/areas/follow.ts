@@ -3,7 +3,7 @@
  * v1's `pack-wiring.ts`: 4 s after the first forecast, back at the front after 30 min, and when the policy or the link allows it again.
  */
 import { MINUTE_MS } from '@av/air/math';
-import { launchPack } from '@av/packs/ids';
+import { launchPack, ROUTE_PACK } from '@av/packs/ids';
 import { iosBrowserTab, keepToasted } from '@av/packs/keep';
 import { autoDownload, readPolicy, type SyncPolicy } from '@av/packs/policy';
 import { inRange, type AreaPacks, type SavedPlaces } from '@av/packs/session';
@@ -37,11 +37,17 @@ function firstAreaNotice(packs: AreaPacks, host: OfflineHost) {
   };
 }
 
-function isTracked(host: OfflineHost): boolean {
-  const { launches, route } = host.saved();
-  return host.settings.read(PACKS_KEY) === '1' || launches.length > 0 || route !== null;
-}
+/** A star or a kept route. */
+const hasPlaces = ({ launches, route }: SavedPlaces): boolean => launches.length > 0 || route !== null;
+const isTracked = (host: OfflineHost): boolean => host.settings.read(PACKS_KEY) === '1' || hasPlaces(host.saved());
 
+/** v1's `route(awake)`: a kept route downloads at once, also under Manual; a dropped one, and any offline, only reconcile. */
+function routeWork(packs: AreaPacks, host: OfflineHost): () => Promise<void> {
+  const saved = host.saved();
+  return saved.route === null || host.link().offline
+    ? () => packs.retitle(saved)
+    : () => packs.sync(saved, true, ROUTE_PACK);
+}
 interface FollowOptions {
   readonly packs: AreaPacks;
   readonly host: OfflineHost;
@@ -72,18 +78,15 @@ export function follow({ packs, host, airspaceTag, shown, now, changed }: Follow
     clearTimeout(timer);
     begin(() => (isAuto() ? packs.sync(host.saved()) : packs.retitle(host.saved())));
   };
-  const isQuiet = (): boolean => passes === 0 && !packs.state().busy;
-  const later = (): void => {
+  const later = (): false => {
     clearTimeout(timer);
     timer = setTimeout(check, SYNC_DELAY_MS);
+    return false;
   };
   /* a busy check comes back until the running download ends, unless the link stops allowing it */
   function check(): boolean {
     if (!isTracked(host) || !isAuto() || packs.state().failed === 'full') return false;
-    if (!isQuiet()) {
-      later();
-      return false;
-    }
+    if (passes > 0 || packs.state().busy) return later();
     sync();
     return true;
   }
@@ -116,14 +119,19 @@ export function follow({ packs, host, airspaceTag, shown, now, changed }: Follow
     }
   });
   let isStopped = false;
-  /* a star made before the engine ran lists its area at once where the link allows no download */
-  if (host.saved().launches.length && !isAuto()) begin(() => packs.retitle(host.saved()));
+  /* a star, or a kept route edited while the engine loaded, lists its area at once where the link allows no download */
+  if (hasPlaces(host.saved()) && !isAuto()) begin(() => packs.retitle(host.saved()));
   void shown.then(() => {
     if (!isStopped && isTracked(host) && isAuto()) later();
   });
   return {
     /** Before the pilot's own Download. */
     asked: arm,
+    routeKept(edited = false): void {
+      last = followed(host.saved());
+      if (!edited && host.saved().route) arm();
+      void (edited ? sync() : begin(routeWork(packs, host)));
+    },
     choose(policy: SyncPolicy): void {
       if (policy === readPolicy(host.settings.read)) return;
       host.settings.write(POLICY_KEY, policy);

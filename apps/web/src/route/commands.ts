@@ -59,6 +59,7 @@ import { forgetDays } from './days.ts';
 import { lineNow, rememberLine, rememberTiming, removeSaved, restore, UNDO } from './history.ts';
 import { flightKey, routeSpeedNow, selectedTools, wingNow } from './flight.ts';
 import { moveWing } from './wing.ts';
+import { followOffline, switchOffline } from './offline.ts';
 
 type View = { readonly x: number; readonly y: number; readonly k: number };
 let settledExtent: Extent | null = null;
@@ -143,6 +144,7 @@ function applyLine(points: readonly Pos[], clear?: boolean, controlled?: SavedRo
   const diff = (clear && controlled !== S.route.controlled) || !isSameLine(line, S.route.points);
   const dirty = S.route.own !== null || hasLinked();
   if (diff || (clear && dirty)) {
+    if (!clear) followOffline(S.route.points, line);
     rememberLine(dirty ? 'plan' : 'line');
     if (clear || dirty) update(S.route, { ...ownSpeed(S), own: null, ...NO_SCHEDULE });
     update(S.map, { x: S.map.x + worldShift(line, points) });
@@ -273,8 +275,12 @@ define({
     if (S.route.drawing) closeRelief();
   },
   'route-undo'() {
-    if (restore() === 'line' && !S.route.points.every(inSight)) showLine();
+    const before = S.route.points;
+    if (restore() !== 'line') return;
+    followOffline(before, S.route.points);
+    if (!S.route.points.every(inSight)) showLine();
   },
+  'route-offline': () => switchOffline(S.route.points),
   'route-loop'() {
     const { points } = S.route;
     if (points.length > 2) applyLine([...points, points[0]!]);

@@ -9,14 +9,14 @@ import { readWithdrawals } from '@av/packs/parent';
 import { iosBrowserTab } from '@av/packs/keep';
 import { readPolicy } from '@av/packs/policy';
 import { heldWindgrams, type ListedPack } from '@av/packs/inventory';
-import { ROUTE_PACK } from '@av/packs/ids';
+import { ROUTE_PACK, routePackBounds } from '@av/packs/ids';
 import { packRouteDays } from '@av/packs/route';
 import { createAreaPacks, followsSaved, type AreaPacks, type PacksState, type SavedPlaces } from '@av/packs/session';
 import { hasRoom } from '@av/packs/sizing';
 import { covering, fallbackCycle, listOrder, MAX_TIMER_MS, nextExpiry, packStatus, type Kept } from '@av/packs/status';
 import { keptUntil, packAsOf, packCoverage, packMap, packRetained, servedBuilds, type Pack } from '@av/packs/store';
 import { MINUTE_MS } from '@av/air/math';
-import { xy, type Box, type Pos } from '@av/pilot';
+import { latLon, xy, type Box, type Pos } from '@av/pilot';
 import type { Areas, Extent, SavedArea, Weight } from '../../areas.ts';
 import { aroundLaunch, boundsOf } from '../../bounds.ts';
 import { blank, LOADING, ready, type Reading } from '../../reading.ts';
@@ -153,7 +153,7 @@ function areasIn(m: Moment, kept: Kept | null, host: OfflineHost): Omit<Areas, '
     }
   };
 }
-type Commands = Pick<Areas, 'keep' | 'refresh' | 'stop' | 'retry' | 'drop' | 'choose'>;
+type Commands = Pick<Areas, 'keep' | 'refresh' | 'stop' | 'retry' | 'drop' | 'choose' | 'routeFits' | 'routeKept'>;
 
 /** Rejects when `signal` aborts, also while the estimate waits on a run that ignores it. */
 const until = <T>(work: Promise<T>, signal: AbortSignal): Promise<T> =>
@@ -316,9 +316,11 @@ function commandsOf(
   packs: AreaPacks,
   keeping: ReturnType<typeof createKeeping>,
   host: OfflineHost,
-  { asked, choose }: ReturnType<typeof follow>
+  { asked, choose, routeKept }: ReturnType<typeof follow>
 ): Commands {
   return {
+    routeFits: line => routePackBounds(line.map(latLon)) !== null,
+    routeKept,
     keep(name, extent) {
       asked();
       keeping.keep(name, extent, host.saved());

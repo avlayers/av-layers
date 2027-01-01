@@ -72,6 +72,13 @@ export interface Areas {
   /** Does nothing for an area that follows a launch or the route. */
   drop(id: string): void;
   choose(policy: SyncPolicy): void;
+  /** Whether a route fits one area, which the kept route needs. */
+  routeFits(line: readonly Pos[]): boolean;
+  /**
+   * The pilot kept the route offline in this tab, or stopped: its area downloads at once where the link allows, else lists or goes.
+   * After an `edited` kept route, or an edit that drops it, as v1's `route(false)`, it downloads only where the policy downloads by itself.
+   */
+  routeKept(edited?: boolean): void;
 }
 
 /** Width saved on each side of a route, units: about 6 km. */
