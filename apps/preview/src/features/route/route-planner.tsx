@@ -40,8 +40,12 @@ import { AIRSPACE_TAG } from '../airspace/airspace-release';
 const WIND_STEP_M = 250, WIND_ABOVE_M = 1000;
 const EDITED_KEY = 'av.route.edited', SHEET_KEY = 'av.route.sheet', STEPS = 50;
 const GROUND_SAMPLES = 200;
-const readSpeed = (): number => { const value = Number(readStored(ROUTE_SPEED_KEY)); return value >= MIN_SPEED_KMH && value <= MAX_SPEED_KMH ? value : DEFAULT_SPEED_KMH; };
-const readSpeedMode = (): SpeedMode => readStored(ROUTE_MODE_KEY) === 'ground' ? 'ground' : 'air';
+/** A linked speed applies only to the line it came with. */
+function speedOf({ routeSpeed, routeSpeedMode }: RouteBriefing): readonly [number, SpeedMode] {
+  if (routeSpeed != null) return [routeSpeed, routeSpeedMode ?? 'air'];
+  const value = Number(readStored(ROUTE_SPEED_KEY));
+  return [value >= MIN_SPEED_KMH && value <= MAX_SPEED_KMH ? value : DEFAULT_SPEED_KMH, readStored(ROUTE_MODE_KEY) === 'ground' ? 'ground' : 'air'];
+}
 
 const readSheet = (): Sheet => { const value = readStored(SHEET_KEY); return value === 'peek' || value === 'full' ? value : 'half'; };
 /** A leg wind under this shows no arrow. */
@@ -105,7 +109,9 @@ export function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[
   readonly autoSuggest: boolean;
 }): RoutePlanner {
   const { view } = host;
-  const points = signal<readonly Turnpoint[]>(initial), previewPoints = signal<readonly Turnpoint[] | null>(null), xcOpen = signal(false), speedKmh = signal(briefing.routeSpeed ?? readSpeed()), speedMode = signal<SpeedMode>(briefing.routeSpeed != null ? (briefing.routeSpeedMode ?? 'air') : readSpeedMode());
+  const points = signal<readonly Turnpoint[]>(initial), previewPoints = signal<readonly Turnpoint[] | null>(null), xcOpen = signal(false);
+  const [initialSpeed, initialMode] = speedOf(briefing);
+  const speedKmh = signal(initialSpeed), speedMode = signal(initialMode);
   // The search option belongs to this planner. Only the warning follows the chosen route.
   const controlled = signal<RouteEstimateResponse['controlled']>(undefined), routeControlled = signal(!!briefing.routeControlled);
   const schedule = signal(parseSchedule(initial, briefing, view.intent.peek().requestedRun ?? null));
@@ -994,16 +1000,20 @@ export function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[
     },
     restoreBriefing(briefing, replacement) {
       batch(() => {
-        if (replacement) resetPoints(replacement, true);
-        else cancelReseed();
+        if (replacement) {
+          while (editor.cancel()) { /* end a gesture and any drawing or add mode behind it */ }
+          resetPoints(replacement, true);
+          followedMs = null;
+        } else cancelReseed();
         shownMs = msOf(frame.peek()); shownBuild = build.peek()?.manifest.buildId; shownRequested = briefing.validTime ?? view.intent.peek().requestedTime;
         controlled.value = undefined;
         pick.value = null;
         routeControlled.value = !!briefing.routeControlled;
-        if (briefing.routeAt) startMs.value = Date.parse(briefing.routeAt);
-        if (briefing.routeSpeed != null) {
-          speedFor = speedKmh.value = briefing.routeSpeed;
-          speedMode.value = briefing.routeSpeedMode ?? 'air';
+        if (replacement || briefing.routeAt) startMs.value = briefing.routeAt ? Date.parse(briefing.routeAt) : shownMs;
+        if (replacement || briefing.routeSpeed != null) {
+          const [speed, mode] = speedOf(briefing);
+          speedFor = speedKmh.value = speed;
+          speedMode.value = mode;
         }
         schedule.value = parseSchedule(points.peek(), briefing, view.intent.peek().requestedRun ?? null);
       });

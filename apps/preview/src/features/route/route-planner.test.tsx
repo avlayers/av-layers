@@ -11,7 +11,7 @@ import { CLIMB_BANDS, climbBandForNet, thermalVelocityForNetClimb } from '@av/co
 import { starReasonCode } from '@av/soaring';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Window } from 'happy-dom';
-import { ROUTE_CONTROLLED_KEY, ROUTE_KEY, ROUTE_RECENT_KEY } from '@av/versions';
+import { ROUTE_CONTROLLED_KEY, ROUTE_KEY, ROUTE_MODE_KEY, ROUTE_RECENT_KEY, ROUTE_SPEED_KEY } from '@av/versions';
 import { offlineRoute, packStates, ROUTE_PACK, setOfflineRoute } from '../../app/pack-wiring';
 import { northbound, departureBuild, delayedStorm } from '~tests/route-flight-fixture';
 import { mockMap, viewBounds } from '~tests/route-map-fixture';
@@ -430,6 +430,31 @@ it('restores a different link in the open planner, replacing both the briefing a
   }
 });
 
+it('keeps partial edits on the same line but starts a different one from the current hour and saved speed', () => {
+  vi.stubGlobal('localStorage', win.localStorage);
+  win.localStorage.setItem(ROUTE_SPEED_KEY, '37');
+  win.localStorage.setItem(ROUTE_MODE_KEY, 'ground');
+  const store = createPreviewStore(createStartup('', null, false).initial);
+  const build = makeBuild('gfs', '2026-03-30T00:00:00Z', 24, '20260330T000000Z-00000000-0000-4000-8000-000000000003');
+  store.writer.forecast({ build, selectedFrame: 'h12' });
+  const session = createRouteSession(routeContext(store, mockMap(root)), { writeUrl: vi.fn() }, {
+    root, hint: vi.fn(), snap: () => null, launch: () => null,
+    selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+  });
+  const first = encodeRoute(northbound), next = encodeRoute([...northbound].reverse());
+  const routeAt = '2026-03-30T12:15:00.000Z';
+  try {
+    session.restore(first, false, { routeAt, routeSpeed: 55, routeSpeedMode: 'ground', routeLaunchDwellS: 900, routeScheduleBuildId: build.manifest.buildId });
+    expect(session.briefing().routeLaunchDwellS).toBe(900);
+    session.restore(first, false, { routeSpeed: 33 });
+    expect(session.briefing()).toEqual({ routeAt, routeSpeed: 33, routeSpeedMode: 'air' });
+    session.restore(next, false, { routeAt: null, routeSpeed: null });
+    expect(session.briefing()).toEqual({ routeAt: build.manifest.frames[12]!.validTime, routeSpeed: 37, routeSpeedMode: 'ground' });
+  } finally {
+    session.restore(null, false);
+  }
+});
+
 it.each(['available', 'blocked', 'full'])('resumes an unchanged shared briefing until another departure or route, storage %s', storage => {
   vi.stubGlobal('localStorage', win.localStorage);
   if (storage === 'full') vi.stubGlobal('localStorage', {
@@ -715,6 +740,16 @@ it('discards cancelled or two-finger strokes while keeping the route and Undo', 
     expect(session.escape()).toBe(true);
     await waitFor(() => expect(strip.getAttribute('data-sheet')).toBe('half'));
     expect(enable).toHaveBeenCalledTimes(3);
+
+    // A history entry wins over a stroke that started on the preceding route.
+    host.querySelector<HTMLButtonElement>('[aria-label="Draw"]')!.click();
+    touch('pointerdown', 80); touch('pointermove', 120);
+    const replacement = encodeRoute([...northbound].reverse());
+    session.restore(replacement, false);
+    touch('pointerup', 120);
+    expect(session.encoded()).toBe(replacement);
+    expect(root.querySelector('.route-draw')).toBeNull();
+    expect(enable).toHaveBeenCalledTimes(4);
   } finally {
     session.restore(null, false);
   }
