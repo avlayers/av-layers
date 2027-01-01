@@ -7,7 +7,8 @@ import { WG_THEME_STORAGE_KEY, DEFAULT_CHART_THEME, parseChartTheme } from '../t
 import type { Site } from '../features/sites/site-catalog';
 import { removeStored } from '../platform/storage';
 import { RECENT_SITES, parseSites, withSite } from '@av/packs/places';
-import { RECENT_SITES_KEY } from '@av/versions';
+import { RECENT_SITES_KEY, WIPE_KEY } from '@av/versions';
+import { createFixStore, type FixStore } from '../features/location/last-fix';
 import { firstVisitCamera } from '../features/navigation/query-model';
 import { previewQuery } from '../features/navigation/url-state';
 import { bareOpen, clearStoredView, readStoredView, storeView, type StorageLike } from '../features/navigation/stored-view';
@@ -147,6 +148,7 @@ interface StartupSnapshot {
   /** The camera the map opens on: the link's, on a bare open the stored view's, else a first visit's area. `query.camera` alone marks a view link. */
   readonly camera: PreviewQuery['camera'];
   readonly preferences: Preferences;
+  readonly fixes: FixStore;
   readonly initial: PreviewInitialState;
   readonly browserZone: string;
 }
@@ -165,8 +167,22 @@ interface StartupEnv {
   readonly zone?: string;
 }
 
+/** A pending fix, map move or site lookup can finish before another tab's wipe event arrives. */
+function visitStorage(storage: StorageLike | null): StorageLike | null {
+  if (!storage) return null;
+  let marker: string | null;
+  try { marker = storage.getItem(WIPE_KEY); } catch { return null; }
+  const current = () => storage.getItem(WIPE_KEY) === marker;
+  return {
+    getItem: key => storage.getItem(key),
+    setItem(key, value) { if (current()) storage.setItem(key, value); },
+    removeItem(key) { if (current()) storage.removeItem?.(key); }
+  };
+}
+
 /** URL, stored preferences and defaults in their established precedence. */
-export function createStartup(search: string, storage: StorageLike | null, offline = offlineFixture, env: StartupEnv = {}): StartupSnapshot {
+export function createStartup(search: string, device: StorageLike | null, offline = offlineFixture, env: StartupEnv = {}): StartupSnapshot {
+  const storage = visitStorage(device);
   const { first = null, now = Date.now(), reducedMotion = prefersReducedMotion(), language = '', zone = browserTimeZone() } = env;
   const read = (key: string): string | null => { try { return storage?.getItem(key) ?? null; } catch { return null; } };
   const write = (key: string, value: string): void => { try { storage?.setItem(key, value); } catch { /* ignore */ } };
@@ -239,5 +255,5 @@ export function createStartup(search: string, storage: StorageLike | null, offli
     location: { message: '', detail: '', busy: false },
     notices: { error: '', horizon: '', hint: '', freshness: 'Loading latest run…', runAge: '', newRun: '', newRunState: 'offered', skyStatus: {}, cloudNote: '', scaleWidth: 1, scaleText: '', airspaceFar: false, basemapDown: false }
   };
-  return { query, camera, preferences, initial, browserZone, firstVisit, Example: area?.Example };
+  return { query, camera, preferences, fixes: createFixStore(storage), initial, browserZone, firstVisit, Example: area?.Example };
 }

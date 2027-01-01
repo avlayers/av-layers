@@ -4,8 +4,6 @@ import { WIPE_KEY } from '@av/versions';
 import type { LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
 import { publishClearances } from '../features/controls/clearances';
-import { createFixStore } from '../features/location/last-fix';
-import { safeStorage } from '../features/navigation/stored-view';
 import { createLocationController } from '../features/location/location-controller';
 import { BasemapChannel, ensureSatelliteMeta, resolveSatelliteMode, SATELLITE_SOURCE_ID, satelliteActive, satelliteCreditsForView, showTerrain } from '../features/map/basemap';
 import { closeCredits, createMap, createMapCamera, maplibregl, setModelCredit } from '../features/map/map-controller';
@@ -546,7 +544,7 @@ export function createPreviewApp(options: {
       },
       isAborted: ctx.aborted,
       isMapFailed: ctx.mapFailed,
-      fixes: createFixStore(safeStorage()),
+      fixes: startup.fixes,
       onJump: commands.autoAfterJump
     });
     live.locationController.prime(!startup.firstVisit);

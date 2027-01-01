@@ -1,6 +1,4 @@
 import { copyText } from '../features/navigation/share-link';
-import { FIX_KEY } from '@av/versions';
-import { removeStored, safeStorage } from '../platform/storage';
 import type { XcSettings } from '../features/xc/xc-settings';
 import { RIDGE_BUILD } from '../features/ridge/ridge-release';
 import { packsOpen } from './pack-wiring';
@@ -444,7 +442,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     locate() { live.locationController?.locate(); },
     clearLocationData() {
       // Without a map (no WebGL), fixes and routes can still be on this device.
-      const fix = live.locationController ? live.locationController.clear() : removeStored(safeStorage(), FIX_KEY);
+      const fix = live.locationController?.clear() ?? ctx.startup.fixes.forget();
       const camera = preferences.clearView(new URLSearchParams(window.location.search));
       const sites = preferences.clearRecentSites(live.point?.openSession());
       const routes = live.route ? live.route.forget() : clearStoredRoutes(false);
