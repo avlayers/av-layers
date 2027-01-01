@@ -1,3 +1,10 @@
+import { h, render } from 'preact';
+import { act } from 'preact/test-utils';
+import { SiteSearch } from '../features/sites/site-search-box';
+import { createDismissStack } from '../app/dismiss-stack';
+import { installShortcuts } from '../app/shortcuts';
+import type { PreviewStore } from '../stores/app-store';
+import type { PreviewCommands } from '../app/preview-commands';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Window } from 'happy-dom';
 import { sunriseSunsetInRange } from '@av/solar';
@@ -99,6 +106,42 @@ function world(options: { link?: TimelineLink; hours?: number; tail?: number; ho
     selected: () => selected
   };
 }
+
+it('uses the first day tap to dismiss launch search and the next to choose the day', async () => {
+  const { doc, window, timeline, week, chips, calls, pointer } = world();
+  vi.stubGlobal('document', doc);
+  vi.stubGlobal('window', window);
+  const rail = doc.createElement('div'), controller = new AbortController();
+  doc.body.appendChild(rail);
+  const popovers = createDismissStack(doc, controller.signal);
+  installShortcuts({
+    root: doc.body, signal: controller.signal, store: { view: {} } as PreviewStore, commands: {} as PreviewCommands, popovers,
+    point: { isOpen: () => false, back() {} }, stepFrame: () => false
+  });
+  try {
+    await act(() => render(h(SiteSearch, {
+      units: 'metric', disabled: false, onPrepare: async () => true, onFind: () => [], onMarks: () => null, onLocate() {}, onOpen() {}
+    }), rail));
+    await act(() => rail.querySelector<HTMLButtonElement>('#site-search-open')!.click());
+    expect(popovers.depth).toBe(1);
+    const tap = async () => {
+      await act(() => pointer(chips()[3]!, 'pointerdown', chipX(3)));
+      pointer(week, 'pointerup', chipX(3));
+      return week.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }) as unknown as Event);
+    };
+    expect(await tap()).toBe(false);
+    expect(popovers.depth).toBe(0);
+    expect(calls).toEqual([]);
+    expect(await tap()).toBe(true);
+    expect(calls).toEqual(['78:push']);
+  } finally {
+    controller.abort();
+    render(null, rail);
+    timeline.destroy();
+    vi.unstubAllGlobals();
+    window.close();
+  }
+});
 
 it('shows scrubbed hours uncommitted and commits the release once', () => {
   const clock = world();

@@ -99,6 +99,8 @@ export function createDismissStack(doc: Pick<Document, 'addEventListener'>, sign
     stack = stack.filter(live);
     stack.push({ el: details, popover: details, close: () => { details.open = false; } });
   }, { capture: true, signal });
+  const allowed = (target: EventTarget | null, reason: 'gesture' | 'popover' | 'modal') =>
+    (target as Element | null)?.closest?.(reason === 'popover' ? 'summary, [aria-haspopup="dialog"]' : 'summary');
   // The click after a closing press would press whatever lay under the popover; another popover's summary still opens, and after a popover (not a sheet) so does a sheet's button.
   doc.addEventListener('click', event => {
     if (!guard || !isNode(event.target)) return;
@@ -108,7 +110,7 @@ export function createDismissStack(doc: Pick<Document, 'addEventListener'>, sign
     const { until, reason } = guard;
     guard = null;
     if (performance.now() >= until) return;
-    if ((event.target as Element).closest?.(reason === 'popover' ? 'summary, [aria-haspopup="dialog"]' : 'summary')) return;
+    if (allowed(event.target, reason)) return;
     event.preventDefault();
     event.stopPropagation();
   }, { capture: true, signal });
@@ -148,6 +150,13 @@ export function createDismissStack(doc: Pick<Document, 'addEventListener'>, sign
     get open() { return stack.flatMap(layer => layer.popover?.open ? [layer.popover] : []); },
     get depth() { return depth(); }
   };
+  // Own the whole dismissing press, including controls that commit on pointerup before click.
+  doc.addEventListener('pointerdown', event => {
+    stackApi.pressOutside(event.target);
+    if (!guard || allowed(event.target, guard.reason)) return;
+    event.preventDefault();
+    event.stopPropagation();
+  }, { capture: true, signal });
   current = stackApi;
   signal.addEventListener('abort', () => { if (current === stackApi) current = null; }, { once: true });
   return stackApi;
