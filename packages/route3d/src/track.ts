@@ -481,17 +481,8 @@ export function buildFlightTrack(
   return { points, thermals, totalDurationS, totalMetres: Math.max(1, totalMetres) };
 }
 
-/** Least forecast climb or wave that lifts a wing, m/s. */
-const MIN_CLIMB_MPS = 0.2;
-type Flown = Pick<TrackPoint, 'phase' | 'varioMps'> & { readonly sample: Pick<Route3DSample, 'climbMps' | 'waveW'> };
-
-/** Climb of the planned height, m/s; null where it only follows rising ground. */
-export function planClimbMps({ varioMps, sample }: Flown): number | null {
-  return varioMps > 0 && Math.max(sample.climbMps ?? 0, sample.waveW) < MIN_CLIMB_MPS ? null : varioMps;
-}
-
 /** Distance over the ground per height lost, from the wing's ground speed and sink; null in a climb or without progress. */
-export function glideRatioOf({ phase, varioMps }: Flown, groundMps: number | null, sinkMps: number, isPlanned: boolean): number | null {
+export function glideRatioOf({ phase, varioMps }: Pick<TrackPoint, 'phase' | 'varioMps'>, groundMps: number | null, sinkMps: number, isPlanned: boolean): number | null {
   const isClimbing = phase === 'dwell' || phase === 'thermal' || (isPlanned && varioMps > 0);
   return isClimbing || !groundMps ? null : groundMps / sinkMps;
 }

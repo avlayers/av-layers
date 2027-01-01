@@ -15,7 +15,6 @@
     --r3d-no: var(--av-error);
     --r3d-none: var(--av-text-faint);
     --r3d-up: var(--av-info);
-    --r3d-down: var(--av-warn);
     --r3d-hit: var(--av-hit);
     --r3d-gap: var(--av-space-3);
     --r3d-radius: 10px;

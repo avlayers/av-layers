@@ -237,7 +237,7 @@ export interface Route3DTelemetry {
   readonly groundSpeedMps: number;
   readonly headingDeg: number;
   readonly courseDeg: number;
-  /** Climb, m/s: of the planned flight, or the forecast's where the host plans none. Null without either. */
+  /** Forecast climb at a place, m/s; null on a flight or without one. */
   readonly varioMps: number | null;
   /** Distance over the ground for each metre the wing sinks; null in a climb or for an unknown wing. */
   readonly glideRatio: number | null;
@@ -314,14 +314,6 @@ export const ROUTE3D_QUALITIES: readonly (readonly [Route3DQuality, string])[] =
   ['medium', 'Med'],
   ['high', 'High']
 ];
-
-type Route3DVarioTone = 'up' | 'down' | 'flat';
-
-export function varioToneOf(mps: number): Route3DVarioTone {
-  if (mps >= 0.2) return 'up';
-  if (mps <= -0.2) return 'down';
-  return 'flat';
-}
 
 export const DEFAULT_ROUTE3D_THEME: Omit<Route3DTheme, 'heightTiles' | 'imagery'> = {
   verdict: {

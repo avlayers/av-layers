@@ -13,7 +13,6 @@ import {
   isWet,
   sampleWindAtAltitude,
   glideRatioOf,
-  planClimbMps,
   playEndS,
   speedsAt
 } from './track.ts';
@@ -109,7 +108,7 @@ describe('the planner flies it', () => {
     expect(glide([9, 0]).wingMps).toBeCloseTo(Math.sqrt(19), 3);
     expect(glide([10, 0]).wingMps).toBeNull();
     expect(glide([0, -9.5]).wingMps).toBeNull();
-    expect(glideRatioOf({ phase: 'glide', varioMps: -1, sample: glide([0, -9.5]).sample }, null, 1.25, false)).toBeNull();
+    expect(glideRatioOf({ phase: 'glide', varioMps: -1 }, null, 1.25, false)).toBeNull();
   });
 
   it('turns back where the planner stops making progress, also at launch', () => {
@@ -312,16 +311,10 @@ describe('buildFlightTrack without a way', () => {
 });
 
 describe('telemetry', () => {
-  const at = { phase: 'glide', varioMps: -1.2, sample: known } as const;
+  const at = { phase: 'glide', varioMps: -1.2 } as const;
   it('names a glide ratio only while the wing sinks', () => {
     expect(glideRatioOf(at, 10, 1.25, true)).toBeCloseTo(8);
     expect(glideRatioOf({ ...at, varioMps: 1 }, 10, 1.25, true)).toBeNull();
     expect(glideRatioOf({ ...at, phase: 'thermal' }, 10, 1.25, false)).toBeNull();
-  });
-  it('shows no climb where the plan only follows rising ground', () => {
-    const still = { ...known, climbMps: 0, waveW: 0 };
-    expect(planClimbMps({ ...at, varioMps: 2, sample: still })).toBeNull();
-    expect(planClimbMps({ ...at, varioMps: 2, sample: { ...still, waveW: 1 } })).toBe(2);
-    expect(planClimbMps({ ...at, sample: still })).toBe(-1.2);
   });
 });

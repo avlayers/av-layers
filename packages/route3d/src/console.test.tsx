@@ -53,13 +53,14 @@ describe('Route3DConsole', () => {
     expect(on).toEqual(['h11']);
   });
 
-  it('reads the glide ratio and climb, and leaves out what the flight lacks', () => {
+  it('reads the glide ratio and ground speed of a flight, and no climb', () => {
     show({ flight });
-    const text = () => [host.querySelector('[title="Glide ratio over ground"]')?.textContent, host.querySelector('[title="Climb"]')?.textContent];
-    expect(text()).toEqual(['7.5L/D', '-1.2m/s']);
-    expect([...host.querySelectorAll('.r3d-metrics > span')].map(e => (e as HTMLElement).title).slice(0, 3)).toEqual(['Altitude', 'Glide ratio over ground', 'Climb']);
-    show({ flight: { ...flight, varioMps: null, glideRatio: null } });
-    expect(text()).toEqual([undefined, undefined]);
+    const text = () => [host.querySelector('[title="Glide ratio over ground"]')?.textContent, host.querySelector('[title="Ground speed"]')?.textContent];
+    expect(text()).toEqual(['7.5L/D', '32km/h N']);
+    expect([...host.querySelectorAll('.r3d-metrics > span')].map(e => (e as HTMLElement).title).slice(0, 3)).toEqual(['Altitude', 'Glide ratio over ground', 'Ground speed']);
+    expect(host.querySelector('[title="Climb"]')).toBeNull();
+    show({ flight: { ...flight, glideRatio: null } });
+    expect(text()).toEqual([undefined, '32km/h N']);
   });
 
   it('folds the controls on a narrow view, and remembers how the pilot left them', () => {

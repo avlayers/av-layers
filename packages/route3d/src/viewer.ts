@@ -77,8 +77,7 @@ import {
   isWet,
   sampleWindAtAltitude,
   type BuiltTrack,
-  glideRatioOf,
-  planClimbMps
+  glideRatioOf
 } from './track.ts';
 
 const RAD = THREE.MathUtils.DEG2RAD;
@@ -500,7 +499,7 @@ export function createRoute3DViewer(
   const clockAt = (metres: number, timeMs: number): number | null => (reaches(metres, data?.reachM) && !(data?.untimed && metres > 1) ? timeMs : null);
   /** Tells the host only what changed, so a resting view never redraws the app. */
   const tell = (t: Route3DTelemetry) => {
-    const key = `${t.timeMs}|${Math.round(t.metres)}|${Math.round(t.altM)}|${Math.round(t.groundM)}|${t.varioMps}|${Math.round(t.headingDeg)}`;
+    const key = `${t.timeMs}|${Math.round(t.metres)}|${Math.round(t.altM)}|${Math.round(t.groundM)}|${t.varioMps}|${t.groundSpeedMps}|${Math.round(t.headingDeg)}`;
     if (key === lastTelemetryKey) return;
     lastTelemetryKey = key;
     callbacks.onTelemetry?.(t);
@@ -1528,7 +1527,7 @@ export function createRoute3DViewer(
           groundSpeedMps,
           headingDeg: pt.headingDeg,
           courseDeg: pt.courseDeg,
-          varioMps: data.way ? planClimbMps(pt) : pt.sample.climbMps,
+          varioMps: null,
           glideRatio: data.sinkMps ? glideRatioOf(pt, wingGroundMps, data.sinkMps, !!data.way) : null,
           windSpeedMps: hasWind ? Math.hypot(pt.windU!, pt.windV!) : null,
           windFromDeg: hasWind ? windFromDeg(pt.windU!, pt.windV!) : null,
