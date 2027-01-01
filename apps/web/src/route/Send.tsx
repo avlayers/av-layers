@@ -1,10 +1,15 @@
 /** Export of a route: a QR code and a link for XCTrack, task files, and coordinates to copy. */
+import type { ComponentChildren } from 'preact';
 import { encode } from 'uqr';
 import { TASK_FORMATS } from '@av/client/route/model';
 import { xctrackCode, xctrackLink } from '@av/client/route/tasks';
+import type { Areas, SavedArea } from '@av/feed';
 import { drawing, path } from '@av/sky/svg';
-import { Icon, Svg } from '@av/ui';
+import { isOnline, S } from '@av/state/view';
+import { Icon, IconButton, Svg, Switch } from '@av/ui';
+import { paneIcons } from '@av/tokens/pane-icons';
 import { turnpoints } from './export.ts';
+import { isOffline, keptArea, offlineAreas } from './offline.ts';
 
 /** Size of the QR code, px, and its quiet zone in modules. */
 const CODE = 168;
@@ -21,34 +26,75 @@ function qrCode(text: string): string | null {
     return null;
   }
 }
+/** The state of the kept route's area: what it shows, and what a screen reader says. */
+function held(area: SavedArea | null, fits: boolean): readonly [ComponentChildren, string] {
+  if (!fits) return [<small data-care="">Too wide</small>, 'too wide'];
+  if (!area) return [null, ''];
+  const { status, progress, routeDays } = area;
+  if (status === 'active') {
+    const share = `${Math.floor((progress ?? 0) * 100)}%`;
+    return [<small>{share}</small>, share];
+  }
+  if (status === 'waiting') return [<Icon id="clock" size="xs" />, 'waiting'];
+  if (status === 'stopped') return [<small data-care="">Stopped</small>, 'stopped'];
+  return [
+    <small>
+      <Icon id={paneIcons.check} size="xs" />
+      {routeDays && `${routeDays.held}/${routeDays.total} d`}
+    </small>,
+    routeDays ? `downloaded, ${routeDays.held} of ${routeDays.total} days` : 'downloaded'
+  ];
+}
+/** Keeps the route offline, with v1. */
+function Offline({ areas }: { readonly areas: Areas }) {
+  const { points } = S.route;
+  const area = keptArea(areas, points);
+  const [shown, said] = held(area, areas.routeFits(points));
+  return (
+    <div class="route-offline">
+      <Switch act="route-offline" label={said ? `Keep offline, ${said}` : 'Keep offline'} on={isOffline(points)}>
+        <Icon id="save" />
+        <span>Offline {shown}</span>
+      </Switch>
+      {/* offline a retry could not start */}
+      {area?.status === 'stopped' && isOnline() && (
+        <IconButton act="area-refresh:route" icon="refresh" label="Retry route download" word="Retry" size="md" />
+      )}
+    </div>
+  );
+}
 export function Send() {
   const places = turnpoints();
   const text = xctrackCode(places);
   const code = text && qrCode(text);
+  const areas = offlineAreas();
   return (
-    <div class="send">
-      {code ? (
-        <Svg of={code} />
-      ) : (
-        <span class="send-none" style={{ '--code': `${CODE}px` }}>
-          <Icon id="phone" size="xl" />
-        </span>
-      )}
-      <div>
-        <a class="button" data-tone="plan" href={xctrackLink(places)} target="_blank" rel="noreferrer">
-          <Icon id="phone" />
-          XCTrack
-        </a>
-        <button class="button" data-act="route-copy">
-          <Icon id="copy" />
-          Coordinates
-        </button>
-        {TASK_FORMATS.map(format => (
-          <button key={format} class="button" data-act={`route-file:${format}`}>
-            <Icon id="file" />.{format}
+    <>
+      {areas && <Offline areas={areas} />}
+      <div class="send">
+        {code ? (
+          <Svg of={code} />
+        ) : (
+          <span class="send-none" style={{ '--code': `${CODE}px` }}>
+            <Icon id="phone" size="xl" />
+          </span>
+        )}
+        <div>
+          <a class="button" data-tone="plan" href={xctrackLink(places)} target="_blank" rel="noreferrer">
+            <Icon id="phone" />
+            XCTrack
+          </a>
+          <button class="button" data-act="route-copy">
+            <Icon id="copy" />
+            Coordinates
           </button>
-        ))}
+          {TASK_FORMATS.map(format => (
+            <button key={format} class="button" data-act={`route-file:${format}`}>
+              <Icon id="file" />.{format}
+            </button>
+          ))}
+        </div>
       </div>
-    </div>
+    </>
   );
 }

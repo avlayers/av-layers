@@ -119,6 +119,8 @@ interface Arguments {
   'route-load': string;
   'route-keep': null;
   'route-forget': string;
+  /** Keeps the open route offline, or stops. */
+  'route-offline': null;
   'route-draw': null;
   'route-undo': null;
   'route-loop': null;

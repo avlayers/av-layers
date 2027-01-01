@@ -70,24 +70,30 @@ describe('the areas of stars and new runs', () => {
     star({ launches: [NATTERS, ELFER] });
     expect([calls.retitle.mock.calls.length, calls.sync.mock.calls.length]).toEqual([2, 0]);
   });
-  it('lists the area of a star made before it ran, without a download on cellular under Wi-Fi only', () => {
-    const fake = session();
-    const host = hostOf();
-    host.link.wifi = false;
-    host.star({ launches: [ELFER] });
-    const areas = createLiveAreas({
-      api: 'https://api.test',
-      airspaceTag: '',
-      host: host.host,
-      foreground: () => false,
-      isOnline: () => true,
-      onChange: () => {},
-      shown: Promise.resolve(),
-      packs: fake.packs
-    });
-    expect([fake.calls.retitle.mock.calls.length, fake.calls.sync.mock.calls.length]).toEqual([1, 0]);
-    areas.dispose();
-  });
+  it.each([
+    ['a star', { launches: [ELFER] }],
+    ['a kept route', { route: [ELFER, NATTERS] }]
+  ] as const)(
+    'lists the area of %s from before it ran, without a download on cellular under Wi-Fi only',
+    (_, places) => {
+      const fake = session();
+      const host = hostOf();
+      host.link.wifi = false;
+      host.star(places);
+      const areas = createLiveAreas({
+        api: 'https://api.test',
+        airspaceTag: '',
+        host: host.host,
+        foreground: () => false,
+        isOnline: () => true,
+        onChange: () => {},
+        shown: Promise.resolve(),
+        packs: fake.packs
+      });
+      expect([fake.calls.retitle.mock.calls.length, fake.calls.sync.mock.calls.length]).toEqual([1, 0]);
+      areas.dispose();
+    }
+  );
   it('downloads the area of a new star where the policy allows it', () => {
     const { calls, star, host } = start();
     star({ launches: [ELFER] });
@@ -180,5 +186,45 @@ describe('the areas of stars and new runs', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('the kept route', () => {
+  const ROUTE = [ELFER, NATTERS];
+  it('downloads at once on the switch, also under Manual, and follows it without another pass', async () => {
+    const { areas, calls, star, settings, on, later } = start();
+    settings.set(POLICY_KEY, 'manual');
+    star({ route: ROUTE }, false);
+    areas.read().routeKept();
+    const saved = calls.sync.mock.calls.at(-1);
+    on().saved();
+    await later(4000);
+    expect([saved?.[1], saved?.[2], calls.sync.mock.calls.length, calls.retitle.mock.calls.length]).toEqual([
+      true,
+      'route',
+      1,
+      0
+    ]);
+  });
+  it.each([
+    ['dropped', null, false],
+    ['kept offline', ROUTE, true]
+  ] as const)('only reconciles a route %s', (_, route, offline) => {
+    const { areas, calls, star, link } = start({ tracked: false });
+    link.offline = offline;
+    star({ route }, false);
+    areas.read().routeKept();
+    expect([calls.sync.mock.calls.length, calls.retitle.mock.calls.length]).toEqual([0, 1]);
+  });
+  it.each([
+    ['only reconciles', 'manual', [0, 1]],
+    ['syncs as a star would', 'any', [1, 0]]
+  ] as const)('after an edit %s under %s, without the switch download', (_, policy, counts) => {
+    const { areas, calls, star, settings } = start();
+    settings.set(POLICY_KEY, policy);
+    star({ route: ROUTE }, false);
+    areas.read().routeKept(true);
+    expect([calls.sync.mock.calls.length, calls.retitle.mock.calls.length]).toEqual(counts);
+    expect(calls.sync.mock.calls.flat()).not.toContain(true);
   });
 });

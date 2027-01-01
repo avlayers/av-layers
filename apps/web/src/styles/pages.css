@@ -53,7 +53,8 @@
   }
   .line small :is([data-old], [data-care]),
   .usage [data-care],
-  .sizer [data-care] {
+  .sizer [data-care],
+  .route-offline [data-care] {
     padding: 0 var(--wm-space-sm);
     border-radius: var(--wm-radius-sm);
     background: var(--wm-care);

@@ -109,7 +109,10 @@ export function hostOf(serving = true) {
     watchServing: listen => {
       watch = listen ?? (() => {});
     },
-    settings: { read: key => settings.get(key) ?? null, write: (key, value) => void settings.set(key, value ?? '') },
+    settings: {
+      read: key => settings.get(key) ?? null,
+      write: (key, value) => void (value === null ? settings.delete(key) : settings.set(key, value))
+    },
     knowsWifi: true,
     holdReloads: vi.fn(),
     stopWith: () => {},
@@ -127,10 +130,10 @@ export function hostOf(serving = true) {
     serving = true;
     watch();
   };
-  /** Stars, opened launches and the kept route change. */
-  const star = (next: Partial<SavedPlaces>): void => {
+  /** Stars, opened launches and the kept route change, told through the watch or, with `isTold` false, by the caller. */
+  const star = (next: Partial<SavedPlaces>, isTold = true): void => {
     places = { ...places, ...next };
-    on.saved();
+    if (isTold) on.saved();
   };
   return { host, settings, serve, link, star, on: () => on };
 }

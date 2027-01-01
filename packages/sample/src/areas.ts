@@ -13,7 +13,8 @@ import {
 import { covers } from '@av/packs/cover';
 import { iosBrowserTab } from '@av/packs/keep';
 import type { SyncPolicy } from '@av/packs/policy';
-import { boxOf, distance, xy, type Box, type Pos } from '@av/pilot';
+import { boxOf, distance, latLon, xy, type Box, type Pos } from '@av/pilot';
+import { routePackBounds } from '@av/packs/ids';
 import { DAY_MS, HOUR_MS } from '@av/air/math';
 import { LAUNCHES, ROUTES } from './region.ts';
 
@@ -166,8 +167,7 @@ export function createAreas(first: number, outside: { readonly net: string }, te
       return own ? shown(own) : null;
     },
     keep(name, extent) {
-      count++;
-      const id = `area${count}`;
+      const id = `area${++count}`;
       put([areaOf(first, id, name, extent, 0, { made: null, until: null, status: 'waiting', windgrams: 0 }), ...list]);
       queue(ms, one => one.id === id);
     },
@@ -184,7 +184,9 @@ export function createAreas(first: number, outside: { readonly net: string }, te
     choose(to) {
       policy = to;
       put(list);
-    }
+    },
+    routeFits: line => routePackBounds(line.map(latLon)) !== null,
+    routeKept: () => put(list)
   });
   return {
     now(ms: number): Areas {

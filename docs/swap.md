@@ -103,12 +103,11 @@ has the same links on a phone and a desktop, and the steps for each question of 
 
 ## Before the swap
 
-- [ ] Downloads in v2 ([#1696](https://github.com/avlayers/av-layers/issues/1696)) over
+- [x] Downloads in v2 ([#1696](https://github.com/avlayers/av-layers/issues/1696)) over
       [`@av/packs`](../packages/packs/README.md): v2 saves areas and keeps them up to date,
       with starred launches, like v1.
-- [ ] Keeping a route offline from v2's planner
-      ([#2522](https://github.com/avlayers/av-layers/issues/2522)). Until then v2 keeps and
-      refreshes the route that v1 kept, and cannot keep or drop one.
+- [x] Keeping a route offline from v2's planner
+      ([#2522](https://github.com/avlayers/av-layers/issues/2522)).
 - [x] Download on v2's launch page ([#2523](https://github.com/avlayers/av-layers/issues/2523)).
 - [ ] A week of use on an iPhone and an Android phone: 3D view, dragging the time over
       several days, the installed app
