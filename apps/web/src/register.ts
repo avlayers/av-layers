@@ -36,7 +36,7 @@ export const pages: Views['pages'] = {
   install: page('Install app', more('install'))
 };
 registerViews({ panes, pages, relief });
-const keys = part(() => import('./shell/keys.ts'));
+const keys = part(() => import('./shell/keys.ts').then(m => m.listenKeys));
 
 /* Only commands available before their view opens need a loader. View-local commands arrive with the feature itself. */
 defineLazy(['page', 'span'], panes.launch.load);
@@ -54,7 +54,7 @@ defineLazy(['wipe'], () => import('./shell/wipe.ts'));
 
 /** The shortcuts, requested beside the forecast. A failed load is tried again, and stays missing for the reload at the next online event. */
 export const listenKeysSoon = (root: HTMLElement): Promise<void> =>
-  loadWithRetry(keys.load).then(({ listenKeys }) => listenKeys(root));
+  loadWithRetry(keys.load).then(listenKeys => listenKeys(root));
 /** Loads one after the other while the app is idle, so they open at once and work offline. */
 export async function warmUp(): Promise<void> {
   for (const view of [...Object.values(panes), ...Object.values(pages), relief, onDemand])
