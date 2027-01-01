@@ -3910,6 +3910,33 @@ describe('LaunchPage missing launch directions (#1936)', () => {
     expect(label).toContain('Lee aloft');
   });
 
+  it.each(['failed', 'preloaded'])('replaces a starred coordinate’s estimated sectors when a stalled tile reports a restriction (%s directory)', async directory => {
+    setupForecast();
+    const spot = { lat: SITE.lat, lon: SITE.lon };
+    const stalled = deferred<unknown>();
+    const catalog = new LaunchCatalog(async url => {
+      if (url.endsWith(`/${TILE_KEY}.json`)) return stalled.promise;
+      if (directory === 'preloaded' && url.endsWith('index.json')) return {};
+      throw new Error('Directory unavailable');
+    });
+    if (directory === 'preloaded') await catalog.loadWorld();
+    catalog.setSaved([{ ...spot, name: 'Hill', own: true, wind: 2 }]);
+    mountPage({ catalog, route: makeRoute({ slug: '@45.80600,6.24600', spot }) });
+    await flushEffects(2);
+    await vi.advanceTimersByTimeAsync(8_000);
+    await flushEffects();
+    const label = () => host.querySelector('#point-rose')?.getAttribute('aria-label');
+    expect(label()).toContain('Good wind N (from terrain)');
+
+    const name = 'Hill (no PG)';
+    stalled.resolve({ pge: { ...TILE_BODY.pge, name: [name] } });
+    await flushEffects();
+    expect(host.querySelector('h1')?.textContent).toBe(name);
+    expect(label()).not.toContain('Good wind');
+    expect(host.querySelector('.rose-unknown')).toBeNull();
+    expect(mocks.seriesLoad).toHaveBeenCalledOnce();
+  });
+
   it('reaches the forecast within 8 s on a coordinate link with a stalled tile, shows "?", and recovers when the tile arrives', async () => {
     setupForecast();
     const stalled = deferred<unknown>();

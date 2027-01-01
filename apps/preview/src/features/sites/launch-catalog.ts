@@ -21,12 +21,13 @@ export function launchDetails(catalog: LaunchCatalog, current: Site, saved: Site
     if (known && (loaded || paraglidingExcludedName(known.name))) current = known;
   }
   const excluded = paraglidingExcludedName(current.name);
-  const pending = !current.wind && !excluded && !resolved && !loaded && hasSiteTile(key);
+  // A starred coordinate can already carry a terrain estimate while its tile is still loading.
+  const pending = !excluded && !resolved && !loaded && hasSiteTile(key);
   let site = current;
   if (saved && saved !== current && saved.lat === current.lat && saved.lon === current.lon) {
     const { own: _, english, wind, windEstimated, ...metadata } = saved;
     const translated = english && saved.name === current.name ? { english } : {};
-    const prior = pending && wind ? { wind, ...(windEstimated ? { windEstimated } : {}) } : {};
+    const prior = pending && !current.wind && wind ? { wind, ...(windEstimated ? { windEstimated } : {}) } : {};
     site = { ...metadata, ...translated, ...prior, ...current };
   }
   // An older pack can contain sectors alongside a restriction in its own name.
