@@ -57,7 +57,7 @@ describe('the offline page', () => {
     });
     use(withAreas({ list: [area('new', now + 1, false), area('past', now, false), area('kept', now + 1, true)] }));
     await open('show:offline');
-    expect(findAll('.line small > span:nth-child(2)').map(one => one.hasAttribute('data-old'))).toEqual([
+    expect(findAll('.line small > span:nth-child(3)').map(one => one.hasAttribute('data-old'))).toEqual([
       false,
       true,
       true

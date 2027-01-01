@@ -36,20 +36,24 @@ function Age({ made, until, cycle, retained }: SavedArea) {
     </span>
   );
 }
+const FOLLOWS = {
+  launch: { icon: 'star', name: 'Saved launch' },
+  route: { icon: 'route', name: 'Kept route' }
+} as const;
 const windgrams = (count: number): string => `${count} Windgram${count === 1 ? '' : 's'}`;
 const route = (days: SavedArea['routeDays']): string => (days?.held ? `Route ${days.held} d` : 'No route');
 function Details(area: SavedArea) {
-  const { extent, routeDays, map } = area;
+  const { extent, routeDays, map, follows } = area;
   const size = 'box' in extent ? sidesText(extent.box) : route(routeDays);
   return (
     <small>
-      <span>
-        {size} · {windgrams(area.windgrams)}
-      </span>
+      <span>{size}</span>
+      <span>{windgrams(area.windgrams)}</span>
+      {follows && <Sign icon={FOLLOWS[follows].icon} name={FOLLOWS[follows].name} />}
       <Age {...area} />
       {!map && (
         <span data-care="">
-          <Icon id="top" size="xs" />
+          <Icon id="layers" size="xs" />
           No map
         </span>
       )}
@@ -67,10 +71,6 @@ function State({ id, status, progress }: SavedArea) {
     </>
   );
 }
-const FOLLOWS = {
-  launch: { icon: 'star', name: 'Saved launch' },
-  route: { icon: 'route', name: 'Kept route' }
-} as const;
 /** Deleted areas download again only by hand, so the trash asks first and a second button deletes. */
 function Delete({ id }: SavedArea) {
   const [isAsked, ask] = useState(false);
@@ -100,7 +100,7 @@ function Area(area: SavedArea) {
       </b>
       <span>
         <State {...area} />
-        {follows ? <Sign icon={FOLLOWS[follows].icon} name={FOLLOWS[follows].name} /> : <Delete {...area} />}
+        {!follows && <Delete {...area} />}
       </span>
     </div>
   );
