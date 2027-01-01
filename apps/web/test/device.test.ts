@@ -54,6 +54,16 @@ describe('the storage', () => {
     await settle();
     expect(S.saved.map(({ name }) => name)).toEqual(['Theirs']);
   });
+  it('keeps saving after a rejected address change', async () => {
+    const blocked = vi.spyOn(history, 'replaceState').mockImplementation(() => {
+      throw new DOMException('limited', 'SecurityError');
+    });
+    await go('open:elfer', 'save');
+    await pass(REST_MS);
+    expect(blocked).toHaveBeenCalled();
+    expect(places()).toContain('47.0986');
+    blocked.mockRestore();
+  });
   it('receives a limit that was set with the arrow keys', async () => {
     const limits = (): unknown => JSON.parse(localStorage.getItem('wm.pilot.v1') ?? '{}').limits;
     await go('show:settings');
@@ -183,6 +193,41 @@ describe('deleting all data', () => {
     expect([S.saved, places()]).toEqual([[], '']);
     expect(reopen).toHaveBeenCalledWith(location.pathname);
   });
+  it('waits for IndexedDB and offers a retry after a blocked deletion, even when unregister fails', async () => {
+    const reopen = vi.spyOn(location, 'replace').mockImplementation(() => {});
+    const ask = vi.fn().mockReturnValueOnce(true).mockReturnValue(false);
+    vi.stubGlobal('confirm', ask);
+    const unregister = vi.fn().mockRejectedValueOnce(new Error('worker')).mockResolvedValue(true);
+    vi.stubGlobal('navigator', { ...navigator, serviceWorker: { getRegistrations: async () => [{ unregister }] } });
+    const clear = vi.fn(async () => true);
+    vi.stubGlobal('caches', { keys: async () => ['av-forecast'], delete: clear });
+    const events: { onblocked?: () => void; onsuccess?: () => void }[] = [];
+    const drop = vi.fn(() => {
+      const request = {};
+      events.push(request);
+      return request;
+    });
+    vi.stubGlobal('indexedDB', {
+      databases: vi
+        .fn()
+        .mockRejectedValueOnce(new Error('listing'))
+        .mockResolvedValue([{ name: 'av-packs' }]),
+      deleteDatabase: drop
+    });
+    await open('wipe');
+    await pass(REST_MS);
+    expect(drop).toHaveBeenCalledWith('av-packs');
+    expect(clear).toHaveBeenCalledWith('av-forecast');
+    expect(reopen).not.toHaveBeenCalled();
+    events[0]!.onblocked!();
+    await pass(REST_MS);
+    expect(ask).toHaveBeenCalledOnce();
+    expect(drop).toHaveBeenCalledTimes(2);
+    expect(reopen).not.toHaveBeenCalled();
+    events[1]!.onsuccess!();
+    await pass(REST_MS);
+    expect(reopen).toHaveBeenCalledOnce();
+  });
   it('leaves only the wipe marker and an empty list for older tabs', async () => {
     for (const { databases, expected } of [
       { databases: async () => [{ name: 'packs' }], expected: 'packs' },
@@ -197,7 +242,12 @@ describe('deleting all data', () => {
         delete: async (name: string) => deleted.push(name)
       });
       vi.stubGlobal('indexedDB', {
-        deleteDatabase: (name: string) => void deleted.push(name),
+        deleteDatabase(name: string) {
+          deleted.push(name);
+          const request = { onsuccess: () => {} };
+          queueMicrotask(() => request.onsuccess());
+          return request;
+        },
         ...(databases && { databases })
       });
       vi.stubGlobal('navigator', { ...navigator, serviceWorker: { getRegistrations: async () => [{ unregister }] } });
@@ -208,7 +258,8 @@ describe('deleting all data', () => {
       expect(reopen).toHaveBeenCalledWith(location.pathname);
       expect([localStorage.length, places()]).toEqual([2, '[]']);
       expect(localStorage.getItem(WIPE_KEY)).toBeTruthy();
-      expect([deleted, unregister.mock.calls.length]).toEqual([['av-forecast', expected], 1]);
+      expect(new Set(deleted)).toEqual(new Set(['av-forecast', expected]));
+      expect(unregister).toHaveBeenCalledOnce();
     }
   });
 });

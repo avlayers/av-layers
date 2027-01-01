@@ -24,8 +24,13 @@ export function writeBack(root: HTMLElement, store: Store | null): void {
     const run = routeRun();
     pending = run === undefined;
     if (pending) return;
-    if (writeLink) history.replaceState(history.state, '', `${location.pathname}${writeLink(S, clockNow(), { run })}`);
-    else void loading!.then(soon);
+    if (!writeLink) return void loading!.then(soon);
+    const address = `${location.pathname}${writeLink(S, clockNow(), { run })}`;
+    try {
+      history.replaceState(history.state, '', address);
+    } catch {
+      /* Rate-limited. The next change writes the current address. */
+    }
   };
   function soon(): void {
     clearTimeout(waiting);

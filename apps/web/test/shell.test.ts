@@ -288,6 +288,19 @@ it('every command in the list is defined', () => {
   expect(names.length).toBeGreaterThan(100);
   expect(names.filter(name => !isCommand(name))).toEqual([]);
 });
+it('never leaves the app on pane close after a rejected history entry', async () => {
+  await open();
+  await pass(100);
+  const push = vi.spyOn(history, 'pushState').mockImplementation(() => {
+    throw new DOMException('limited', 'SecurityError');
+  });
+  const back = vi.spyOn(history, 'back').mockImplementation(() => {});
+  await go('open:elfer', 'close');
+  expect(push).toHaveBeenCalled();
+  expect(back).not.toHaveBeenCalled();
+  push.mockRestore();
+  back.mockRestore();
+});
 it('the back button closes pages and panes one after another', async () => {
   await open();
   await pass(100);
