@@ -139,8 +139,9 @@ describe('the grid of a glide', () => {
     const within = (units: number): Relief => ({ at: at => (Math.abs(at - x) < units ? 600 : null) });
     const high = from(9000, within(689));
     expect([high.cell, high.side * high.cell]).toEqual([8, 688]);
-    /* past the grid, also where it rounds to its edge cell, and not where the ground is known */
+    /* past the grid, also over known ground and where an unknown goal rounds to its edge cell; inside it, not */
     expect([720, 690, 600].map(units => isPastGround(high, eastOf(units)))).toEqual([true, true, false]);
+    expect([700, 690].map(units => isPastGround(from(9000), eastOf(units)))).toEqual([true, false]);
     /* the inner half of the edge cell is inside the grid */
     const inner: Relief = { at: at => (Math.abs(at - x - 686) < 1 || Math.abs(at - x) >= 689 ? null : 600) };
     expect(isPastGround(from(9000, inner), eastOf(686))).toBe(false);

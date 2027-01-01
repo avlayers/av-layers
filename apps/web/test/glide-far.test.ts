@@ -17,8 +17,8 @@ let ridgeKm: number | null = null;
 /** The coarse ground is still loading. */
 let isCoarseLoading = false;
 /**
- * Flat ground in every box that is asked for, as from its tiles: the fine ground reaches past its box by half its width, and the coarse ground ends
- * with its box. Records the boxes and their cells.
+ * Flat ground in every box that is asked for, as from its tiles, which reach past it: the fine ground by half its width, the coarse one by a
+ * quarter. Records the boxes and their cells.
  */
 function groundIn(asked: (readonly [Box, number])[]): Partial<Feed> {
   return {
@@ -26,7 +26,7 @@ function groundIn(asked: (readonly [Box, number])[]): Partial<Feed> {
       asked.push([box, cell]);
       const isFine = cell <= GROUND_CELL;
       if (!isFine && isCoarseLoading) return LOADING;
-      const past = isFine ? (box[2] - box[0]) / 2 : 0;
+      const past = (box[2] - box[0]) / (isFine ? 2 : 4);
       const [x0, y0, x1, y1] = [box[0] - past, box[1] - past, box[2] + past, box[3] + past];
       const [ex, ey] = elfer();
       const ridge = isFine && ridgeKm !== null ? ex - (ridgeKm * 1000) / metresPerUnit(ey) : null;
