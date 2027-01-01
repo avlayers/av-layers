@@ -1,12 +1,12 @@
 /** The layout on a phone: the map with its buttons, one pane, and the time bar. */
 import { useLayoutEffect, useRef } from 'preact/hooks';
-import { inPane, isIn3d, isInvented, paneWidth, S } from '@av/state';
+import { inPane, isIn3d, paneWidth, S } from '@av/state';
 import { Fab } from '@av/ui';
 import { Key } from '../layers/Key.tsx';
 import { WindHeight } from '../layers/WindHeight.tsx';
 import { Starts } from '../map/starts.tsx';
 import { LayersButton, ReliefButton, ReliefTools, WayOut } from '../parts/doors.tsx';
-import { attachPane, buttonRows, hasLegend } from '../parts/pane/index.ts';
+import { attachPane, buttonRows, hasLegend, hidesMap } from '../parts/pane/index.ts';
 import { paneView, type PaneView } from '../parts/panes.ts';
 import { Safe } from '../parts/Safe.tsx';
 import { Waiting } from '../parts/Waiting.tsx';
@@ -47,7 +47,13 @@ const Corners = ({ view }: { readonly view: View }) => {
 function Floats({ view }: { readonly view: View }) {
   const pane = inPane();
   const rows = buttonRows();
-  if (view?.isAlone || isIn3d() || rows < 1) return null;
+  if (view?.isAlone || isIn3d() || hidesMap()) return null;
+  if (rows < 1)
+    return (
+      <div class="floats">
+        <Credit />
+      </div>
+    );
   return (
     <div class="floats">
       <div data-side="left">
@@ -64,7 +70,7 @@ function Floats({ view }: { readonly view: View }) {
         <LayersButton />
       </div>
       {hasLegend() && <Key />}
-      {(!pane || isInvented()) && <Credit />}
+      <Credit />
     </div>
   );
 }

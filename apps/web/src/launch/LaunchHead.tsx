@@ -4,7 +4,6 @@ import { valueOf } from '@av/feed';
 import { VERDICTS, type Pos, type Spot } from '@av/pilot';
 import {
   assessNow,
-  canSaveAreas,
   dayOf,
   goodHours,
   isIn3d,
@@ -25,12 +24,11 @@ import { paneIcons } from '@av/tokens/pane-icons';
 
 export function SaveButton({ spot }: { readonly spot: Spot }) {
   const saved = isSaved(spot);
-  const label = canSaveAreas() ? 'Saved for offline use' : 'Saved';
   return (
     <IconButton
       act="save"
       icon="star"
-      label={saved ? label : 'Save'}
+      label={saved ? 'Saved' : 'Save'}
       word={saved ? 'Saved' : 'Save'}
       pressed={saved}
       filled={saved}

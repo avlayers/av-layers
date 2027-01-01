@@ -1,5 +1,6 @@
 /** The switch between the versions of the app. It opens the same view in the other one (docs/swap.md). */
 import { useEffect, useState } from 'preact/hooks';
+import { canSaveAreas } from '@av/state';
 import { loadVersions, type AppVersion } from '@av/versions';
 import './commands.ts';
 import { Row } from './Row.tsx';
@@ -21,6 +22,7 @@ export function Versions() {
           ))}
         </div>
       </Row>
+      {!canSaveAreas() && versions.some(({ name }) => name === 'v1') && <p class="words">Use v1 for offline areas.</p>}
     </section>
   );
 }
