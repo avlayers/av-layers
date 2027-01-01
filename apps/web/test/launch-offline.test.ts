@@ -1,7 +1,7 @@
 /** Download on the Info page of a starred launch, over the launch's area. */
 import { afterEach, expect, it, vi } from 'vitest';
 import { ready, valueOf, type Areas, type SavedArea } from '@av/feed';
-import { S } from '@av/state';
+import { S } from '@av/state/testing';
 import { changed, find, fullFeed, go, has, nameOf, use } from './app.ts';
 
 const all = valueOf(fullFeed.areas())!;
