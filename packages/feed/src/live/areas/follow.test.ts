@@ -117,6 +117,23 @@ describe('the areas of stars and new runs', () => {
     expect(calls.sync).toHaveBeenCalledTimes(2);
     areas.dispose();
   });
+  it.each(['full', 'network', null] as const)(
+    'rechecks storage after Wi-Fi returned during a transfer (%s)',
+    async failed => {
+      const { calls, change, later, on, link, areas } = start();
+      link.wifi = false;
+      await later(5000);
+      expect(calls.sync).not.toHaveBeenCalled();
+      change({ ...idle, busy: true });
+      link.wifi = true;
+      on().link();
+      await later(2000);
+      change({ ...idle, failed });
+      await later(2000);
+      expect(calls.sync).toHaveBeenCalledTimes(failed === 'full' ? 0 : 1);
+      areas.dispose();
+    }
+  );
   it('uses the last stored policy if the local write fails', () => {
     const { calls, areas, host, link } = start();
     link.wifi = false;

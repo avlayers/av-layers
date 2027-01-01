@@ -79,7 +79,7 @@ export function follow({ packs, host, airspaceTag, shown, now, changed }: Follow
   };
   /* a busy check comes back until the running download ends, unless the link stops allowing it */
   function check(): boolean {
-    if (!isTracked(host) || !isAuto()) return false;
+    if (!isTracked(host) || !isAuto() || packs.state().failed === 'full') return false;
     if (!isQuiet()) {
       later();
       return false;
