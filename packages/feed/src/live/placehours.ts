@@ -13,7 +13,7 @@ import { cellAt, centreOf, cellOf, nativeGrid } from './cells.ts';
 import { createPairCache } from './paircache.ts';
 import { atPlace, layersOf, loadCell } from './point.ts';
 import { DELAY_MS, type RequestCache } from './requests.ts';
-import { nameOf, runsWith, type RunAtMoment, type Runs } from './runs/index.ts';
+import { beyondRuns, nameOf, runsWith, type RunAtMoment, type Runs } from './runs/index.ts';
 import { isExcluded } from './runs/reach.ts';
 import { createSheets, type Samples, type SheetReading } from './sheets.ts';
 import { createHourOf, type Weeks } from './weeks.ts';
@@ -67,7 +67,8 @@ const standsIn =
     const clock = clockOf(place);
     const [first] = runsWith(chain.value, ms, clock);
     const cell = first && cellOf(first.run.build, place);
-    return first && cell ? ready({ ...first, place, cell, clock }) : blank('outside');
+    if (first && cell) return ready({ ...first, place, cell, clock });
+    return beyondRuns(chain);
   };
 /** Whether the cells of places are less to load than the tiles of the map. A saved area has the tiles, and the forecasts of few places. */
 function createAreFew(standAt: StandAt, few: number): (asked: Asked) => boolean {

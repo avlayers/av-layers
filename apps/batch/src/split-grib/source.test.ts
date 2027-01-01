@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { getProduct } from '@av/contracts/models';
 import { describe, expect, it, vi } from 'vitest';
 import { coverageIndices, setBit, sparseCoverageFromDense, STATUS_MASK, STATUS_VALID, type CoverageMask } from '@av/contracts';
-import { deriveFrame, resolveProductFrameHours, validateNormalizedFrame } from '@av/forecast';
+import { deriveFrame, validateNormalizedFrame } from '@av/forecast';
 import { prepareShardedSamplePackLayout } from '@av/records/sample-pack';
 import { SPLIT_PRODUCT } from '~tests/model-fixtures.js';
 import { gribMessage, gribSection, gribSurface, gribTime, signed16, type GribField } from '~tests/sources-grib.js';
@@ -751,16 +751,13 @@ describe('DWD ICON-EU native adapter', () => {
     expect(await readdir(cacheDir)).toEqual([]);
   });
 
-  it('loads the bundled icon-eu-land-v1 coverage mask, passes build admission, and filters dark regional hours before acquisition', async () => {
+  it('loads the bundled icon-eu-land-v1 coverage mask, and passes build admission', async () => {
     const mask = await loadCoverage(profile.model), indices = coverageIndices(mask);
     const sparse = sparseCoverageFromDense({ width: mask.grid.width, height: mask.grid.height, wrapLongitude: mask.grid.wrapLongitude, gridHash: 'a'.repeat(64),
       output: mask.output, halo: mask.halo });
     expect([indices.output.length, indices.active.length, prepareShardedSamplePackLayout(mask.grid, sparse.blockIds, 1).storedCells]).toEqual([399913,
       409684, 528650]);
-    const regionalProduct = { ...profile.model, capabilities: { ...profile.model.capabilities, daylightFrames: 'regional-daylight' as const } };
-    // Night hours over Europe (00..01 UTC and 19..24 UTC in October) are omitted before acquisition
-    expect(resolveProductFrameHours(regionalProduct, mask, CYCLE, { outputIndices: indices.output })).toEqual(Array.from({ length: 18 }, (_, i) => i + 2));
-    expect(() => assertForecastInputs(mask, regionalProduct)).not.toThrow();
+    expect(() => assertForecastInputs(mask, profile.model)).not.toThrow();
   });
 });
 

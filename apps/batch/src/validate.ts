@@ -6,7 +6,6 @@ import { resolve } from 'node:path';
 import { getProduct } from '@av/contracts/models';
 import { CELL_BYTES, STATUS_OUTSIDE, SAMPLE_BLOCK_SIZE, encodeBoundedJson, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, publishesNativeProfiles, sourceIntervalHours, mapFrameCount, sameGrid, manifestV5Schema, matchesFrameIntervals, RETENTION_DAYS, validateSampleCell, assertSampleLayoutBindingV5, assertProfileLayoutBindingV5, sparseCoverageLookup, createWholeDomainDescriptors, TERRAIN_CLEARANCE_METHOD, terrainColumnMethodForProduct, type CoverageMask, type ManifestV5, type ProductDefinition } from '@av/contracts';
 import { prepareShardedSamplePackLayout, type ShardedSampleBlock } from '@av/records/sample-pack';
-import { resolveProductFrameHours } from '@av/forecast';
 import { validateProfileRecord } from '@av/records/profile-pack';
 import { describeCoverage, describeSparseCoverage, loadCoverage, readSparseCoverage } from './coverage.js';
 import { localPath, readLocalFile, type createLocalFileReader, sha256 } from './local-file.js';
@@ -93,9 +92,9 @@ export async function validateBuild(root: string, raw: unknown, mask: CoverageMa
   if (registered && registered.id === product.id && describeCoverage(mask, product).hash !== describeCoverage(await loadCoverage(product), product).hash) throw new Error('Native coverage identity mismatch');
   const cycle = Date.parse(manifest.cycle), created = Date.parse(manifest.createdAt), expiry = Date.parse(manifest.expiresAt);
   if (!Number.isFinite(cycle) || !(created < expiry) || expiry > created + RETENTION_DAYS * DAY_MS) throw new Error('Invalid build timestamps');
-  const hours = resolveProductFrameHours(product, mask, manifest.cycle);
+  const hours = product.frameHours;
   if (hours.length !== manifest.frames.length) throw new Error('Incomplete frame set');
-  if ((manifest.mapFrameCount ?? manifest.frames.length) !== mapFrameCount({ ...product, frameHours: hours })) throw new Error('Invalid map frame prefix');
+  if ((manifest.mapFrameCount ?? manifest.frames.length) !== mapFrameCount(product)) throw new Error('Invalid map frame prefix');
   for (let i = 0; i < hours.length; i++) {
     const frame = manifest.frames[i], end = cycle + hours[i] * HOUR_MS;
     if (frame.id !== `f${String(hours[i]).padStart(3, '0')}` || Date.parse(frame.intervalStart) !== end - sourceIntervalHours(product, hours[i]!) * HOUR_MS

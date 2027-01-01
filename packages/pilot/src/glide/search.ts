@@ -13,6 +13,8 @@ export interface Wing {
   readonly speed: number;
   readonly sink: number;
 }
+/** Sink of a wing in still air, m/s. */
+export const sinkOf = ({ speed, ratio, sink }: Wing): number => speed / ratio + sink;
 /** A square grid of heights, `n` cells wide (odd) with `cell` metres each, first row in the north. The start is the middle cell. */
 export interface Ground {
   readonly n: number;
@@ -51,7 +53,7 @@ export const isLeaving = (metres: number, ground: number, start: number): boolea
 /** Height loss per metre in the direction (dx, dy), a unit vector. Infinity without progress. */
 export function loss(wing: Wing, u: number, v: number, dx: number, dy: number): number {
   const over = speedOver(wing.speed, u, v, dx, dy);
-  return over ? (wing.speed / wing.ratio + wing.sink) / over : NO_PROGRESS;
+  return over ? sinkOf(wing) / over : NO_PROGRESS;
 }
 
 /** Lower than any ground, also below the sea. */

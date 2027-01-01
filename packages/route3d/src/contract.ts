@@ -14,12 +14,12 @@ export interface Route3DSample {
   readonly lon: number;
   /** Distance from launch along route, m. */
   readonly metres: number;
-  /** Valid arrival time at this station, epoch ms. */
+  /** The planner's time at this station, epoch ms, which the fly-along's clock follows; at the first, the wing sets off after its launch dwell. */
   readonly timeMs: number;
   readonly groundM: number;
   /** Planned flying altitude, m MSL. */
   readonly altM: number;
-  /** Forecasted ground speed for this stretch, m/s (optional; when absent, derived from airspeed + altitude wind). */
+  /** The planner's ground speed on this stretch, m/s; left out where the planner has none. */
   readonly speedMps?: number;
   /** Wind `(altM) => [uEast, vNorth]` m/s at a height; null where the forecast has none there. */
   readonly windAtAlt?: ((altM: number) => readonly [number, number] | null) | null;
@@ -179,14 +179,16 @@ export interface Route3DData {
   readonly launchDwellS?: number;
   /** Exact sawtooth flight profile `[metres, altM]` (thermal climbs + glides) when supplied by the planner. */
   readonly way?: readonly (readonly [metres: number, altM: number])[];
-  /** Pilot cruise airspeed in still air, m/s (used for wind-triangle crab & altitude-wind ground speed). */
+  /** The wing's airspeed in still air, m/s: its crab, and its glide ratio in the wind flown. */
   readonly airspeedMps?: number;
   /** Airspeed that the samples' `speedMps` were planned at, m/s; left out where it varies. */
   readonly planAirspeedMps?: number;
   /** Sink of the pilot's wing in still air, m/s. */
   readonly sinkMps?: number;
-  /** Where headwind stops the wing, m from the start. No clock runs past it. */
+  /** Where headwind stops the wing, m from the start: no clock runs past it, and the fly-along turns back there. */
   readonly reachM?: number | null;
+  /** No clock past the launch: the planner has no arrival times. */
+  readonly untimed?: boolean;
   readonly format: Route3DFormat;
   readonly turnpoints: readonly Route3DTurnpoint[];
   readonly samples: readonly Route3DSample[];
@@ -414,7 +416,7 @@ export function dataKey(d: Route3DData): string {
   any(theme);
   any(layers);
   for (const v of [d.mode, d.routeKey, d.lacks, d.format.key, d.glideColor, d.groundOverlay?.key]) str(v);
-  for (const v of [d.totalMetres, d.startMs, d.endMs, d.launchDwellS, d.airspeedMps, d.planAirspeedMps, d.sinkMps, d.reachM ?? null]) num(v);
+  for (const v of [d.totalMetres, d.startMs, d.endMs, d.launchDwellS, d.airspeedMps, d.planAirspeedMps, d.sinkMps, d.reachM ?? null, +!!d.untimed]) num(v);
   for (const s of d.samples) {
     for (const v of [s.lat, s.lon, s.metres, s.timeMs, s.groundM, s.altM, s.speedMps, s.topM, s.lclM, s.lowBaseM, s.climbMps]) num(v);
     for (const v of [s.windU, s.windV, s.groundWind?.[0], s.groundWind?.[1], s.gustMps, s.waveW, s.cloudLow, s.cloudMid, s.cloudHigh, s.cape, s.precipRate]) num(v);

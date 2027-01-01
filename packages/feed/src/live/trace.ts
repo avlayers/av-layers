@@ -1,39 +1,10 @@
-/** Lines in a grid of values: ridges of high values, and the smoothing that isobars trace on. Positions are in grid steps. */
-import { clamp } from '@av/air/math';
-
+/** Lines in a grid of values: ridges of high values. Positions are in grid steps. */
 export interface Lattice {
   readonly cols: number;
   readonly rows: number;
   readonly v: ArrayLike<number>;
 }
 export type Dot = readonly [x: number, y: number];
-
-/** A curve from `b` to `c` with the slopes of its neighbours, limited to the range between the two. At the edge of the values it ends level. */
-function rounded(before: number, b: number, c: number, after: number, share: number): number {
-  if (!share) return b;
-  const a = Number.isNaN(before) ? b : before;
-  const d = Number.isNaN(after) ? c : after;
-  const curve =
-    0.5 *
-    (2 * b + (c - a) * share + (2 * a - 5 * b + 4 * c - d) * share * share + (3 * b - a - 3 * c + d) * share ** 3);
-  return Math.min(Math.max(b, c), Math.max(Math.min(b, c), curve));
-}
-/** The surface with a resolution `finer` times higher. All original values are kept. */
-export function smoothed({ cols, rows, v }: Lattice, finer: number): Lattice {
-  const wide = (cols - 1) * finer + 1;
-  const high = (rows - 1) * finer + 1;
-  const read = (i: number, j: number) => v[clamp(j, 0, rows - 1) * cols + clamp(i, 0, cols - 1)]!;
-  const out = new Float64Array(wide * high);
-  for (let y = 0; y < high; y++)
-    for (let x = 0; x < wide; x++) {
-      const i = Math.min(cols - 2, Math.floor(x / finer));
-      const j = Math.min(rows - 2, Math.floor(y / finer));
-      const across = (row: number) =>
-        rounded(read(i - 1, row), read(i, row), read(i + 1, row), read(i + 2, row), x / finer - i);
-      out[y * wide + x] = rounded(across(j - 1), across(j), across(j + 1), across(j + 2), y / finer - j);
-    }
-  return { cols: wide, rows: high, v: out };
-}
 
 /** A weighted mean of every value and its eight neighbours. NaN at the edge. */
 function blurred({ cols, rows, v }: Lattice): Float64Array {

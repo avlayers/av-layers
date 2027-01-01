@@ -4,6 +4,7 @@ import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { renderedFrames, type ModelId } from '@av/contracts/publication';
 import { midnightOf, type Clock } from '../../clock.ts';
 import type { Run } from '../../feed.ts';
+import { blank, lackOf, type Blank, type Reading } from '../../reading.ts';
 import { momentIn, type Moment } from '../frames.ts';
 
 /** Grid of a model that is not in the list, m. */
@@ -58,6 +59,9 @@ export function inOrder(chain: readonly LiveRun[], ms: number, clock: Clock): re
   const isWhole = ({ end }: LiveRun): boolean => end >= afternoon;
   return [...chain.filter(isWhole), ...chain.filter(run => !isWhole(run))];
 }
+/** The answer where no run of a chain serves a moment: the state of a later run that may serve it (loading, or failed), else `none`. */
+export const beyondRuns = (chain: Reading<readonly LiveRun[]>, none: Blank = blank('outside')): Reading<never> =>
+  lackOf(chain) ?? none;
 /** The runs that have a moment. */
 export const runsWith = (chain: readonly LiveRun[], ms: number, clock: Clock): readonly RunAtMoment[] =>
   inOrder(chain, ms, clock).flatMap(run => {

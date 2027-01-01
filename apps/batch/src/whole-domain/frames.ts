@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { assertWholeDomainDonorsActive, isStarRatingLayer, matchesFrameIntervals, mapFrameCount, sourceIntervalHours, type ProvenanceFrameReference, type LayerId, type ManifestV5 } from '@av/contracts';
-import { deriveFrame, prepareNativeProfiles, starRatingModel, terrainReference, resolveProductFrameHours, validateNormalizedFrame, type TerrainReference } from '@av/forecast';
+import { deriveFrame, prepareNativeProfiles, starRatingModel, terrainReference, validateNormalizedFrame, type TerrainReference } from '@av/forecast';
 import { writeProfileRecord } from '@av/records/profile-pack';
 import type { GridField } from '@av/records/sampler';
 import type { ShardedSamplePackLayout } from '@av/records/sample-pack';
@@ -87,14 +87,14 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
   };
   try {
     const nativeLayers = prepared.nativeSurfaceLayers.length, fineLayers = prepared.fineSurfaceLayers.length;
-    const capacityInput = wholeDomainCapacityInput(product, provider, prepared, [options.hours ?? product.frameHours], Boolean(options.onNumericFrame));
-    const admission = planWholeDomainCapacity(capacityInput);
-    if (admission.capacity.violations.length) throw new Error(`Whole-domain build exceeds capacity: ${admission.capacity.violations.join('; ')}`);
+    const hours = options.hours ?? product.frameHours, mapFrames = mapFrameCount({ ...product, frameHours: hours });
+    const { capacity, layouts, profileLayout, assemblyBufferBytes } = planWholeDomainCapacity(wholeDomainCapacityInput(product, provider, prepared, [hours], Boolean(options.onNumericFrame)));
+    if (capacity.violations.length) throw new Error(`Whole-domain build exceeds capacity: ${capacity.violations.join('; ')}`);
     phase = 'load-terrain';
     const stars = product.layers.some(isStarRatingLayer);
     const loadTerrain = () => loadSparsePreparedTerrain({ ref: prepared.terrain, out: root, grid: prepared.plan.fine,
       coverage: prepared.fine.mask.coverage, coverageDescriptor: prepared.fine.bytes, signal });
-    const terrainData = capacityInput.mapFrames ? await loadTerrain() : undefined;
+    const terrainData = mapFrames ? await loadTerrain() : undefined;
     // Shards without map frames load only the precomputed reference when present, falling back to fine DEM + inline compute.
     let reference: TerrainReference | undefined;
     if (stars) {
@@ -126,11 +126,6 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
     const cycle = new Date(acquisition.cycle).toISOString();
     if (options.cycle && Date.parse(cycle) !== Date.parse(options.cycle)) throw new Error('Provider cycle differs from requested cycle');
     const outputIndices = indicesOf(mask);
-    const hours = options.hours ?? resolveProductFrameHours(product, mask, cycle, { ...deriveOptions, outputIndices });
-    const mapFrames = mapFrameCount({ ...product, frameHours: hours });
-    const { capacity, layouts, profileLayout, assemblyBufferBytes } = hours.length === capacityInput.frames && mapFrames === capacityInput.mapFrames
-      ? admission : planWholeDomainCapacity(wholeDomainCapacityInput(product, provider, prepared, [hours], Boolean(options.onNumericFrame)));
-    if (capacity.violations.length) throw new Error(`Whole-domain build exceeds capacity: ${capacity.violations.join('; ')}`);
     const writer = (surface: 'native' | 'fine', layout: ShardedSamplePackLayout, coverage: typeof prepared.fine.mask.coverage) => {
       const surfaceFrames = surface === 'fine' ? mapFrames : hours.length;
       const role = options.sampleGroup !== undefined || surfaceFrames > 24 ? 'hour' as const : 'serving' as const;

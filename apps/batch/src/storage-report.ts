@@ -134,7 +134,7 @@ export async function storageReport(store: ObjectStorage, model: ModelId, now = 
   const current = (await readPointer(store, model, signal)).pointer;
   const kept = current ? retainedIndexedCopies(current, current.latestBuildId) : new Set<string>();
   const series = await classifyIndexedCopies(store, [seriesPrefix(model, '')], 'index.json', Boolean(current), kept, signal);
-  // Transitional v4 + v3 + v2 + v1 classification while v1-v3 drain; remove legacyRouteWeatherPrefixes once `route-weather/v3/` is empty (not before 2027-01-08).
+  // Transitional v4 + v3 + v2 + v1 classification while v1-v3 drain; remove legacyRouteWeatherPrefixes once `route-weather/v3/` is empty and `pnpm release:matrix` clears 'route weather v3' (not before 2027-01-08).
   const routeWeather = await classifyIndexedCopies(
     store, [routeWeatherPrefix(model, ''), ...legacyRouteWeatherPrefixes(model)], routeWeatherKey('').slice(1), Boolean(current), kept, signal
   );

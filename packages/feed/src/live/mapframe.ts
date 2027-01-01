@@ -6,9 +6,9 @@ import { latLon, type Box, type LatLon } from '@av/pilot';
 import { mix } from '@av/air/math';
 import type { Clock } from '../clock.ts';
 import type { Choice } from '../feed.ts';
-import { blank, lackOf, mapReading, ready, unserved, valueOf, type Reading } from '../reading.ts';
+import { lackOf, LOADING, mapReading, ready, unserved, valueOf, type Reading } from '../reading.ts';
 import type { Moment } from './frames.ts';
-import { nameOf, runsWith, type LiveRun, type RunAtMoment, type Runs } from './runs/index.ts';
+import { beyondRuns, nameOf, runsWith, type LiveRun, type RunAtMoment, type Runs } from './runs/index.ts';
 import { viewOf, type View } from './view.ts';
 
 /** A run at a moment. */
@@ -63,9 +63,10 @@ export function createFrameResolver({ runs, clockOf }: ResolverOptions) {
     if (chain.state !== 'ready') return chain;
     const clock = clockOf(place);
     const candidates = runsWith(chain.value, ms, clock);
-    if (!candidates.length) return blank('outside');
+    if (!candidates.length) return beyondRuns(chain);
     const finest = candidates.find(isShown);
-    if (!finest) return unserved('map-days');
+    /* a later run may show the hour once it has loaded; a failed one keeps the gap, after which launches read their own forecasts */
+    if (!finest) return lackOf(chain)?.state === 'loading' ? LOADING : unserved('map-days');
     if (!layer || hasLayer(finest.run, layer)) return ready(frameOf(finest, ms));
     if (choice.model) return unserved('layer');
     const all = runs.over(place);
@@ -85,7 +86,8 @@ export function createFrameResolver({ runs, clockOf }: ResolverOptions) {
   }
   /**
    * The view for Day mode, and its run: the one at `ms`, or at noon if `ms` is not in the chosen day at the middle of the box. A run can start
-   * or end between the two, so the other moment is next.
+   * or end between the two, so the other moment is next. While a later run that may have the first moment loads, it waits; a failed one
+   * falls back to the other moment.
    */
   function dayViewAt(box: Box, ms: number, choice: Choice, day: XcDay): Reading<MapView> {
     const zone = Math.round(normalizeLon(viewOf(box).middle.lon) / 15);

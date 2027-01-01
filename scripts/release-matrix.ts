@@ -12,6 +12,8 @@ import { publishedVariant } from '../apps/api/src/published-variant.js';
  * of past days (`/v1/history`), which never expire, so it stays while one of them needs it.
  */
 const STORM_FALLBACKS = 'no-storm-level fallbacks: @av/windgram meteogram and point-windgram, preview site-hazards and star-hazards';
+/** Runs started from the merge of route weather `v4` (#1987) on write `v4`; earlier ones wrote `v3`. A rerun keeps its run's revision. */
+const ROUTE_WEATHER_V4_FROM = '20261231T224106Z';
 type Capability = { id: string; code: string } & (
   | { device: true; uses: (build: Reading) => boolean }
   | { device: false; uses: (build: Classified) => boolean });
@@ -22,7 +24,9 @@ const CAPABILITIES: readonly Capability[] = [
     uses: b => b.star !== undefined && Number(b.star.slice(1)) < 13 },
   { id: 'star < v19 cautions and 44 km/h gust hazard', code: 'packages/client/src/client-assessment.ts v19Cautions', device: true,
     uses: b => b.star !== undefined && Number(b.star.slice(1)) < 19 },
-  { id: 'no storm level', code: STORM_FALLBACKS, device: true, uses: b => !b.stormLevel }
+  { id: 'no storm level', code: STORM_FALLBACKS, device: true, uses: b => !b.stormLevel },
+  { id: 'route weather v3', code: "apps/api/src/xc-weather.ts copy('v3'), packages/xc/src/route-inputs.ts v3 cells, legacyRouteWeatherPrefixes", device: false,
+    uses: b => b.buildId < ROUTE_WEATHER_V4_FROM }
 ];
 
 /** What device code reads of a build: its star method version (`v19`) and whether it has a storm level. */

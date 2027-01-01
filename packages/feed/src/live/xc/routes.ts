@@ -14,7 +14,7 @@ import type { Choice, Standing, XcEstimate, XcPolar, XcUnflyableDetail, XcWindow
 import { blank, unserved, type Blank, type Reading } from '../../reading.ts';
 import { momentIn } from '../frames.ts';
 import { DELAY_MS, type RequestCache } from '../requests.ts';
-import { inOrder, type LiveRun, type Runs } from '../runs/index.ts';
+import { beyondRuns, inOrder, type LiveRun, type Runs } from '../runs/index.ts';
 import { withXcRoom, type XcServer } from './tiles.ts';
 
 interface XcRoutesOptions {
@@ -111,7 +111,7 @@ export function createXcRoutes({
       time = start.time;
       return start.atMs !== null && momentIn(candidate.build, start.atMs);
     });
-    if (!run) return outside;
+    if (!run) return beyondRuns(chain, outside);
     if (run.isStored) return blank('offline');
     const g = Math.round(place.alt ?? NaN);
     const ground = g >= MIN_LAUNCH_ALT_M && g <= MAX_LAUNCH_ALT_M ? g : undefined;

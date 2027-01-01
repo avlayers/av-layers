@@ -129,14 +129,14 @@ describe('forecast hour-group builds', () => {
     expect(phases.packMs).toBeGreaterThanOrEqual(workerMetrics.reduce((sum, worker) => sum + worker.phasesMs.packMs, 0));
   });
 
-  it('keeps regional model-level lift builds identical while omitting dark-hour acquisition', async () => {
+  it('keeps regional model-level lift builds identical', async () => {
     const regional: ProductDefinition = {
       ...product,
       modelId: 'regional-fixture', id: 'regional-fixture-recipe',
       coverageId: 'regional-fixture-coverage', bounds: [-2, -2, 2, 2],
       grid: { kind: 'regular-latlon', width: 3, height: 3, earthRadiusM: 6371229, lon0: -2, lat0: 2, dx: 2, dy: -2, wrapLongitude: false },
-      frameHours: [2, 8, 14, 22], layers: ['usable-lift-msl', 'usable-lift-agl', 'sfc-temp-c'],
-      capabilities: { verticalCoordinate: 'model-levels', maxVerticalLevels: 3, daylightFrames: 'regional-daylight' }
+      frameHours: [8, 14], layers: ['usable-lift-msl', 'usable-lift-agl', 'sfc-temp-c'],
+      capabilities: { verticalCoordinate: 'model-levels', maxVerticalLevels: 3 }
     };
     const regionalMask: CoverageMask = {
       grid: regional.grid, bounds: regional.bounds, maxZoom: 0,

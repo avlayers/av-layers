@@ -103,7 +103,7 @@ it.each(PRODUCTS)('admits sparse wind alongside configured whole-domain and shar
   const columns = packedTerrainColumnBudget(plan, fine.mask.coverage, active, provider.maxLevels,
     { maxBytes: MAX_PACKED_COLUMN_BYTES, clearanceFallback: 'unsupported', expectedGridHash: fine.descriptor.gridHash });
   const geometry = { plan, native: { mask: nativeSparseMask(mask) }, nativeMask: mask, fine, acquisitionActive: active, columns };
-  const groups = forecastShardGroups(product, product.frameHours), sparsity = { activeIndices: active, fineCoverage: fine.mask.coverage };
+  const groups = forecastShardGroups(product), sparsity = { activeIndices: active, fineCoverage: fine.mask.coverage };
   const admits = (capacity: ReturnType<typeof admitWholeDomain>) => {
     expect(capacity.violations).toEqual([]);
     if (capacity.mapFrames > 0) expect(() => createWindDataWriter('.', product.modelId, 'build', provider.maxLevels, plan, capacity, undefined, sparsity)).not.toThrow();
