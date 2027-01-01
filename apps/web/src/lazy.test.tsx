@@ -36,6 +36,26 @@ it('warms once, shares in-flight work and retries failed imports on the next ope
   expect(feature.value).toBe('view');
   expect(load).toHaveBeenCalledTimes(2);
 });
+it('keeps a shared link open and loads its covered pane on return', async () => {
+  const load = vi.spyOn(panes.launch, 'load').mockRejectedValue(new Error('offline'));
+  vi.spyOn(pages.shared, 'load').mockResolvedValue(() => null);
+  S.pane = 'launch';
+  S.full = 'shared';
+  try {
+    prepareViews();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(load).not.toHaveBeenCalled();
+    expect(S.full).toBe('shared');
+    load.mockResolvedValue({ Body: () => null });
+    S.full = null;
+    prepareViews();
+    expect(load).toHaveBeenCalledOnce();
+  } finally {
+    S.full = null;
+    S.pane = null;
+    await vi.advanceTimersByTimeAsync(0);
+  }
+});
 it('drops a late load failure after navigating away without replacing Undo', async () => {
   const load = vi.spyOn(pages.search, 'load').mockRejectedValue(new Error('offline'));
   S.full = 'search';

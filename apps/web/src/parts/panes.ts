@@ -73,7 +73,7 @@ function prepare(view: Part<unknown>, close: () => void): void {
 export function prepareViews(): void {
   const { panes, pages, relief } = registry;
   const pane = inPane();
-  if (pane) prepare(panes[pane], () => act('leave'));
   if (S.full) prepare(pages[S.full], () => act('shut'));
+  else if (pane) prepare(panes[pane], () => act('leave'));
   if (S.relief) prepare(relief, closeRelief);
 }
