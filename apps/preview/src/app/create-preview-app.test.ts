@@ -55,7 +55,8 @@ vi.mock('../features/lazy', () => ({
     return session;
   },
 }));
-vi.mock('../features/point/point-marker', () => ({ createPointMarker: () => ({ show() {}, sync() {}, clear() {}, dispose() {} }) }));
+const marker = vi.hoisted(() => ({ show: vi.fn(), sync: vi.fn(), clear: vi.fn(), dispose: vi.fn() }));
+vi.mock('../features/point/point-marker', () => ({ createPointMarker: () => marker }));
 vi.mock('../features/map/map-controller', () => ({
   createMap: () => { if (mocks.mapError) throw mocks.mapError; return map; }, closeCredits: () => {}, setModelCredit: () => {},
   createMapCamera: () => ({ home: { lat: 40, lng: -100 }, followsPlace: () => false, sync: () => ({ center: map.getCenter(), changed: false }), offsetMinutes: () => 0, scale: () => ({ width: 1, text: '' }), focusRegion() {} }),
@@ -272,6 +273,40 @@ it('refreshes a stationary hover and reticle when storm data arrives after the F
   reportSky({ rain: 'ready' });
   expect(refreshHover).toHaveBeenCalledOnce();
   expect(refreshReticle).toHaveBeenCalledOnce();
+});
+
+it('keeps the open card and its map marker together through a cached navigation', async () => {
+  marker.show.mockClear();
+  const { app } = await harness();
+  mocks.publishPointOpen = true;
+  map.fire('click', { lngLat: { lat: 42, lng: -103 } });
+  await until(() => expect(app.store.view.point.value.open).toBe(true));
+  expect(marker.show).toHaveBeenLastCalledWith(expect.objectContaining({ lat: 42, lon: -103 }));
+  marker.clear.mockClear();
+  marker.sync.mockClear();
+  for (const name of ['pagehide', 'pageshow']) window.dispatchEvent(Object.assign(new Event(name), { persisted: true }));
+  map.fire('move');
+  expect(app.store.view.point.value.open).toBe(true);
+  expect(marker.clear).not.toHaveBeenCalled();
+  expect(marker.sync).toHaveBeenCalled();
+});
+
+it.each([true, false])('keeps the map within the saved hours while selecting the GFS tail (fromDevice=%s)', async fromDevice => {
+  const cycle = '2026-10-30T00:00:00.000Z';
+  const time = (hour: number) => new Date(Date.parse(cycle) + hour * 3_600_000).toISOString();
+  const frames = [71, 72, 75].map(hour => ({ id: 'f0' + hour, validTime: time(hour), intervalStart: time(hour - 1), intervalEnd: time(hour) }));
+  const build = { ...liveBuild({ model: 'gfs', cycle, mapFrameCount: 3, frames }), fromDevice };
+  const { app } = await harness(false, '?model=gfs&wind=0&t=' + time(72), false, {
+    handoff: { model: 'gfs', result: Promise.resolve(build), controller: new AbortController() }
+  });
+  const { view } = app.store;
+  await until(() => expect(view.forecast.value.selectedFrame).toBe('f072'));
+  map.fire('click', { lngLat: { lat: 40, lng: -100 } });
+  await until(() => expect(mocks.point?.current).toBeTruthy());
+  pointSelect('f075');
+  expect(mocks.point?.frameId).toBe('f075');
+  expect(view.forecast.value.selectedFrame).toBe(fromDevice ? 'f072' : 'f075');
+  expect(view.intent.value.requestedTime).toBe(time(fromDevice ? 72 : 75));
 });
 
 it('resumes one freshness timer after a cached navigation and keeps pinned links through failed updates', async () => {

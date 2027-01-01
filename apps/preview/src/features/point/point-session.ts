@@ -1,8 +1,7 @@
 import {
-  pointCardValues, sameDisplayUnits, type CautionId, type DisplayUnits, type GeoPoint, type PointFrame, type PointHourStars, type PointCardValues, type PointSeriesController, type PinnedBuild, type PointHorizon, type PointSeries, type PointSeriesContext
+  drawableFrames, pointCardValues, sameDisplayUnits, type CautionId, type DisplayUnits, type GeoPoint, type PointFrame, type PointHourStars, type PointCardValues, type PointSeriesController, type PinnedBuild, type PointHorizon, type PointSeries, type PointSeriesContext
 } from '@av/client';
 import { formatSitePlaceTime, resolveSiteTimeZone } from '@av/client/timezone';
-import { renderedFrames } from '@av/contracts/publication';
 import type { ChartLaunch, PointCompareView, PointPanelView, PointViewMode, WindgramTheme } from '@av/windgram';
 import { cardAirspace, frameLimitHour, type CardAirspace, type ChartAirspace } from '@av/windgram/airspace';
 import { renderBuildDetails } from './build-details';
@@ -375,7 +374,7 @@ export function createPointSession(options: PointSessionOptions): PointSession {
   function collapse(): void {
     // The card never shows an outlook hour: it returns to the map's hour.
     const context = series.current, frame = series.frameId;
-    if (context && frame && !renderedFrames(context.build.manifest).some(({ id }) => id === frame)) { series.followMapFrame(options.getSelectedFrame()); updateSelection(); }
+    if (context && frame && !drawableFrames(context.build).some(({ id }) => id === frame)) { series.followMapFrame(options.getSelectedFrame()); updateSelection(); }
     options.onVisibleDaysChange?.(null);
   }
 

@@ -4,12 +4,11 @@ import { RIDGE_BUILD } from '../features/ridge/ridge-release';
 import { packsOpen } from './pack-wiring';
 import { clearStoredRoutes, routeAside } from './route-wiring';
 import { asStartField, CLOUD_COVER_OVERLAY, cloudsPrecluded, convergenceLayer, DEFAULT_OVERLAYS, fieldOf, overlayIntent, overlaysOf, type MoreSet } from '../features/controls/field-overlays';
-import { AUTO_MODEL_ID, normalizePoint, type GeoPoint, type PointHorizon } from '@av/client';
+import { AUTO_MODEL_ID, drawableFrames, normalizePoint, type GeoPoint, type PointHorizon } from '@av/client';
 import { withinGeographicBounds } from '@av/contracts/geometry';
 import { regionBounds } from '../features/controls/topbar-model';
 import { fixture } from './services';
 import { liftLayerFor } from '../layers/registry';
-import { renderedFrames } from '@av/contracts/publication';
 import { validatedCustomLayer } from '../features/forecast/forecast-model';
 import { capSatelliteOpacities, opacityKey } from '../stores/layer-opacity';
 import { satelliteActive } from '../features/map/basemap';
@@ -412,7 +411,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     selectFrame(index, mode) { state.pendingLinkedTime = null; ops.selectIndex(index, mode); },
     selectFrameId(id, mode) {
       state.pendingLinkedTime = null;
-      const build = ctx.build(), index = build ? renderedFrames(build.manifest).findIndex(frame => frame.id === id) : -1;
+      const build = ctx.build(), index = build ? drawableFrames(build).findIndex(frame => frame.id === id) : -1;
       if (index >= 0) ops.selectIndex(index, mode);
     },
     updateRun() {

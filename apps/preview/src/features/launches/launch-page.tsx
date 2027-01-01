@@ -6,6 +6,7 @@ import './launch-page.css';
 import {
   ForecastClient,
   AUTO_MODEL_ID,
+  drawableFrames,
   formatAltitude,
   formatClimbRate,
   formatRunAge,
@@ -30,7 +31,7 @@ import {
 import { resolveSiteTimeZone, shortTimeZoneNameAt } from '@av/client/timezone';
 import { locateSampleCell, withinGeographicBounds } from '@av/contracts/geometry';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
-import { renderedFrames, type CatalogModelEntry, type ModelId } from '@av/contracts/publication';
+import type { CatalogModelEntry, ModelId } from '@av/contracts/publication';
 import { compassPoint, displayedGustSpeed, displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import { solarPosition } from '@av/solar';
 import { formatShortDayLabel, type PointViewMode, type WindgramTheme } from '@av/windgram';
@@ -154,7 +155,7 @@ async function resolvePointHorizonBuild(
 }
 
 function hasMapFrame(build: PinnedBuild | null, frameId: string | null) {
-  return !!build && !!frameId && renderedFrames(build.manifest).some(frame => frame.id === frameId);
+  return !!build && !!frameId && drawableFrames(build).some(frame => frame.id === frameId);
 }
 
 function shouldHandleNav(event: MouseEvent): boolean {

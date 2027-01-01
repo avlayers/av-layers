@@ -2171,6 +2171,19 @@ describe('LaunchPage shared horizon timestamps (#687)', () => {
     expect(hours()).toEqual(['23:00']);
   });
 
+  it.each([true, false])('keeps the GFS chart tail but only offers a live map link (fromDevice=%s)', async fromDevice => {
+    const build = { ...makeOutlookBuild('gfs', GFS_HOURS, GFS_HOURS.length), fromDevice };
+    const frame = build.manifest.frames.find(item => item.id === 'f132')!;
+    mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
+    mocks.latest.mockResolvedValue(build);
+    openHorizon(makeRoute({ model: 'gfs', validTime: frame.validTime, span: '3d' }));
+    await flushEffects(6);
+    expect(mocks.seriesLoad.mock.calls[0]![1]).toBe(frame.id);
+    const link = host.querySelector('.launch-map-btn');
+    expect(link).not.toBeNull();
+    expect(link?.hasAttribute('href')).toBe(!fromDevice);
+  });
+
   it('selects f132 beyond mapFrameCount = 40 for concrete ?model=gfs&t=<day-6-iso>, loads forecast horizon once, and keeps ?t= after 300 ms URL sync', async () => {
     const gfsBuild = makeOutlookBuild('gfs', GFS_HOURS, 40);
     const day6Frame = gfsBuild.manifest.frames.find(f => f.id === 'f132')!;

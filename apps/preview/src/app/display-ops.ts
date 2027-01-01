@@ -2,7 +2,7 @@ import { AUTO_MODEL_ID, drawableFrames, formatBuildFreshness, hourlyFrameCount, 
 import { toUnitPreferences } from '../platform/units';
 import { RIDGE_VISIBLE_ZOOM } from '../features/ridge/ridge-release';
 import { isobarsFar } from '../features/sky/isobars';
-import { renderedFrames, type ModelId } from '@av/contracts/publication';
+import type { ModelId } from '@av/contracts/publication';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { drawable, layerOptions, numericAvailable, validatedCustomLayer } from '../features/forecast/forecast-model';
 import { cloudsPrecluded } from '../features/controls/field-overlays';
@@ -241,12 +241,12 @@ export function createDisplayOps(ctx: PreviewContext, replaceUrl: () => void): D
 
     prepareFrameIndex(index) {
       const current = ctx.build();
-      const frame = current && ctx.forecast().mapReady && !ctx.forecast().expired ? renderedFrames(current.manifest)[index] : undefined;
+      const frame = current && ctx.forecast().mapReady && !ctx.forecast().expired ? drawableFrames(current)[index] : undefined;
       if (frame) ops.prepareFrame(frame.id);
     },
 
     selectIndex(index, mode, fromTimeline = false) {
-      const current = ctx.build(), frames = current ? renderedFrames(current.manifest) : [], frame = frames[index];
+      const current = ctx.build(), frames = current ? drawableFrames(current) : [], frame = frames[index];
       if (!frame) return;
       if (fromTimeline || mode !== 'none') ctx.history.cancelRestore();
       if (!fromTimeline) live.timeline?.cancelGesture();
@@ -264,7 +264,7 @@ export function createDisplayOps(ctx: PreviewContext, replaceUrl: () => void): D
     selectFrameById(id) {
       const cancelled = live.timeline?.cancelGesture();
       const current = ctx.build();
-      const index = current ? renderedFrames(current.manifest).findIndex(frame => frame.id === id) : -1;
+      const index = current ? drawableFrames(current).findIndex(frame => frame.id === id) : -1;
       if (index >= 0) { ops.selectIndex(index, 'replace'); return; }
       if (cancelled?.changed) replaceUrl();
       if (cancelled?.changed && ctx.intent().model === AUTO_MODEL_ID) void ctx.forecastSession.loadAuto();
