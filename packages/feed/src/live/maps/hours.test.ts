@@ -413,7 +413,7 @@ describe('a mark on the map', () => {
       ])('has the clouds of the cloud tile with %s', async (_, flags) => {
         const mark = await markOf(thermals(flags), cloudBase(CLOUD_BLUE));
         expect(mark.lift.clouds).toBe('none');
-        expect(callOf(mark, SPOT)).toMatchObject({ verdict: 'ok', soft: false });
+        expect(callOf(mark, SPOT)).toMatchObject({ verdict: 'ok', reason: 'nearby' });
       });
       it('leaves the cloud check closed only if the flag and the cloud base are known, and no cumulus spread', async () => {
         const flags = {
@@ -434,7 +434,7 @@ describe('a mark on the map', () => {
         for (const { name, velocity, base, lift } of cases) {
           const said = callOf(await markOf(velocity, base, lift), SPOT);
           expect(said, name).toMatchObject({ verdict: 'ok' });
-          if (!said.soft) closed.push(name);
+          if (said.reason !== 'cloud-unchecked') closed.push(name);
         }
         expect(closed).toEqual(
           ['blue', 'maybe', 'cumulus'].flatMap(tier => Object.keys(lifts).map(top => `none, ${tier}, ${top}`))
