@@ -79,9 +79,9 @@ export default defineConfig(({ command, mode }) => ({
     localTiles(process.cwd(), mode),
     /* slightly above the current size: enough for a fix, too little for another library */
     browserBundleBudget({
-      entry: 100_900,
+      entry: 101_100,
       firstForecast: 533_100,
-      lazy: 164_000,
+      lazy: 166_700,
       features: [
         {
           entries: [

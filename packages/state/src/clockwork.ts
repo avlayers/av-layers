@@ -1,11 +1,12 @@
 /** The current time: smooth movement to a new hour, scrubbing, playing, and the days on the time bars. */
+import { isInDay, type Reading } from '@av/feed';
 import { clamp } from '@av/air/math';
 import { nowT } from './clock.ts';
 import { beat, nextFrame, render } from './frames.ts';
 import { isStill } from './motion.ts';
-import { define } from './run.ts';
-import { S, type Pane } from './state.ts';
-import { dayOf, DAYS, firstDay, firstHour, heldToDay, hourOf, lastHour, wholeHour } from './time.ts';
+import { beforeDraw, define } from './run.ts';
+import { isWindShown, S, type Pane } from './state.ts';
+import { dayHours, dayOf, DAYS, firstDay, firstHour, heldToDay, hourOf, lastHour, wholeHour } from './time.ts';
 
 /** Time constant of the movement to a new time, ms. */
 const EASE_MS = 62;
@@ -13,10 +14,10 @@ const EASE_MS = 62;
 const REACHED = 0.012;
 const FAR = 9;
 const HOURS_PER_SECOND = 2.2;
+/** The map allows five seconds for data at first look. Give each hour the same time. */
+const PLAY_WAIT_MS = 5000;
 /** Longest frame, ms, so time continues where it was after a pause. */
 const FRAME_MS = 60;
-/** While playing, a day starts and ends this much outside its hours. */
-const MARGIN = 0.5;
 
 /** The time on the screen while it moves; null while it is `S.t`. */
 let shown: number | null = null;
@@ -74,19 +75,43 @@ export const film = (pane: Pane, is: Film): void => {
 };
 /** The same time, or the next morning when the day is over; null after the last day. */
 function nextT(t: number): number | null {
-  const hour = hourOf(t);
-  if (hour >= firstHour() - MARGIN && hour <= lastHour() + MARGIN) return t;
-  const day = dayOf(shownT()) + 1;
+  if (isInDay(dayHours(), hourOf(t))) return t;
+  const day = dayOf(t) + 1;
   return day < DAYS ? day * 24 + firstHour() - 0.4 : null;
+}
+/** Only an ordinary map film waits for the reported wind. */
+const playingHours = (): boolean => S.play && !S.relief && filmNow() === hours;
+let wind: Reading<unknown>['state'] = 'ready';
+let waitUntil = 0;
+/** Each draw releases the clock unless the visible map needs more time. */
+beforeDraw(() => {
+  wind = 'ready';
+});
+/** Play owns the next read while the map shows wind. Other films keep the ordinary look-ahead. */
+export function paceHours(read: (next: number) => Reading<unknown>): boolean {
+  if (!playingHours() || !isWindShown()) return false;
+  const next = nextT(S.t + 1);
+  if (next !== null) wind = read(wholeHour(next)).state;
+  return true;
 }
 /** The forecast from the current hour to the end of the last day. */
 const hours: Film = {
   start() {
     if (S.t >= (DAYS - 1) * 24 + lastHour()) S.t = dayOf(nowT()) * 24 + firstHour();
     shown = S.t;
+    wind = 'loading';
+    waitUntil = 0;
   },
   step(seconds) {
-    const t = nextT(shownT() + seconds * HOURS_PER_SECOND);
+    /* Finish the blend into the selected hour before waiting there for the next. */
+    const waiting = wind !== 'ready';
+    if (waiting && shownT() >= S.t) {
+      waitUntil ||= performance.now() + PLAY_WAIT_MS;
+      return wind === 'loading' && performance.now() < waitUntil;
+    }
+    waitUntil = 0;
+    const next = shownT() + seconds * HOURS_PER_SECOND;
+    const t = nextT(waiting ? Math.min(next, S.t) : next);
     if (t === null) return false;
     shown = t;
     const whole = wholeHour(t);
@@ -174,23 +199,21 @@ export function firstBarDay(): number {
   return first;
 }
 
-const setHour = (hour: number): void => {
-  S.t = dayOf(S.t) * 24 + heldToDay(hour);
+/** A manual time wins over any pending step of map Play. */
+const selectTime = (t: number): void => {
+  S.t = t;
+  if (playingHours()) stopPlay();
 };
 /** To the next or the previous full hour. */
 export const moveHours = (by: number): void => {
   const hour = hourOf(S.t);
-  setHour((by > 0 ? Math.floor(hour) : Math.ceil(hour)) + by);
+  selectTime(dayOf(S.t) * 24 + heldToDay((by > 0 ? Math.floor(hour) : Math.ceil(hour)) + by));
 };
-const setDay = (day: number): void => {
-  S.t = day * 24 + hourOf(S.t);
-};
+const setDay = (day: number): void => selectTime(day * 24 + hourOf(S.t));
 define({
   play: () => (S.play ? stopPlay() : startPlay()),
   later: by => moveHours(Number(by)),
   day: day => setDay(Number(day)),
   'day-by': by => setDay(clamp(dayOf(S.t) + Number(by), 0, DAYS - 1)),
-  now() {
-    S.t = wholeHour(Math.floor(nowT()));
-  }
+  now: () => selectTime(wholeHour(Math.floor(nowT())))
 });

@@ -1,4 +1,4 @@
-// `pnpm bench:scrub --url <preview url> | --fixture [--profile full|reduced] [--steps 4] [--fast 6] [--gestures] [--out output/preview-scrub.json]`
+// `pnpm bench:scrub --url <preview url> [--touch] | --fixture [--profile full|reduced] [--steps 4] [--fast 6] [--gestures] [--out output/preview-scrub.json]`
 // (docs/preview-performance.md): `--steps` presses of ArrowRight 3.5 s apart, then `--fast` presses
 // 150 ms apart. A fast scrub's skipped hours report no time. `--gestures` then pans out of the
 // loaded box, zooms in, zooms out and pans back, each until in-flight requests settle.
@@ -6,6 +6,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright';
+import { measureTouch } from './preview-scrub-touch.js';
 import { prepareFixtureData, startFixtureStack } from './fixture-stack.js';
 import {
   checkFinalScrubPaint,
@@ -49,7 +50,7 @@ const QUIET_MS = 1_500;
 const QUIET_TIMEOUT_MS = 45_000;
 const FINAL_PAINT_WAIT_MS = 20_000;
 
-async function launchBrowser(): Promise<Browser> {
+async function launchBrowser(touch: boolean): Promise<Browser> {
   const proxy = process.env.HTTPS_PROXY ?? process.env.https_proxy;
   const launchArgs = [
     '--enable-unsafe-swiftshader',
@@ -60,6 +61,7 @@ async function launchBrowser(): Promise<Browser> {
     args: launchArgs,
     ...(proxy ? { proxy: { server: proxy, bypass: 'localhost,127.0.0.1' } } : {})
   };
+  if (touch) return chromium.launch({ ...base, channel: 'chromium' });
   return chromium.launch(base).catch(() => chromium.launch({ ...base, channel: 'chrome' }));
 }
 
@@ -108,9 +110,16 @@ export async function runScrub(options: Options, fixture?: { data: Data; baseUrl
   const baseUrl = fixture
     ? `${fixture.baseUrl}/?lat=40&lon=-100&z=3&t=${encodeURIComponent(fixture.data.frames[0]!.validTime)}`
     : options.url!;
-  const browser = await launchBrowser();
+  const browser = await launchBrowser(options.touch), url = scrubUrl(baseUrl, options.profile);
   try {
-    await measure(browser, options, scrubUrl(baseUrl, options.profile), fixture?.data.buildId ?? null);
+    if (options.touch) {
+      const report = await measureTouch(browser, url);
+      await mkdir(dirname(options.output), { recursive: true });
+      await writeFile(options.output, `${JSON.stringify(report, null, 2)}\n`);
+      console.table(report.actions.map(({ name, frame, contact, coast, release, selection }) => ({
+        name, frame, contact: contact.starts, coast: coast.starts, windMs: release.wind, finalWindMs: selection.wind, launchesMs: release.launches
+      })));
+    } else await measure(browser, options, url, fixture?.data.buildId ?? null);
   } finally {
     await browser.close();
   }
