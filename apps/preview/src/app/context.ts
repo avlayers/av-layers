@@ -97,8 +97,8 @@ export function createPreviewContext(given?: Services, first: FirstVisitArea | n
     search: () => withoutSnowglobeSearch(window.location.search),
     state: () => window.history.state,
     // Safari throws after 100 history writes in 30 s; the URL then catches up on the next write.
-    push: (url, data) => { try { window.history.pushState(data ?? null, '', withSnowglobeUrl(url)); } catch { /* rate-limited */ } },
-    replace: (url, data) => { try { window.history.replaceState(data ?? null, '', withSnowglobeUrl(url)); } catch { /* rate-limited */ } },
+    push: (url, data) => window.history.pushState(data ?? null, '', withSnowglobeUrl(url)),
+    replace: (url, data) => window.history.replaceState(data ?? null, '', withSnowglobeUrl(url)),
     go: delta => window.history.go(delta)
   }, offlineFixture);
   const services = given ?? createServices();

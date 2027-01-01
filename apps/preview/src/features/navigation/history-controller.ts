@@ -155,8 +155,12 @@ export function createHistoryController(host: HistoryHost, offline: boolean): Hi
     host.go?.(-1);
   };
   const later = (work: () => void) => { if (popping) { queue.push(work); return true; } return false; };
+  // Browsers can rate-limit writes. Only a committed entry can own a Back step.
+  const commit = (mode: 'push' | 'replace', url: string, data: unknown): boolean => {
+    try { host[mode](url, data); return true; } catch { return false; }
+  };
   // A reload or a restored tab with a layer's entry current: nothing is open, so the entry becomes a plain one.
-  if (host.state && held(host.state())) host.replace(here(), { ...(host.state() as object), [LAYER]: false });
+  if (host.state && held(host.state())) commit('replace', here(), { ...(host.state() as object), [LAYER]: false });
   const write: HistoryController['write'] = (state, mode, allowed, view) => {
     if (!allowed || active !== null) return false;
     if (later(() => { write(state, mode, allowed, view); })) return mode === 'push';
@@ -164,11 +168,11 @@ export function createHistoryController(host: HistoryHost, offline: boolean): Hi
     const sameUrl = next === here();
     if (sameUrl && (view === undefined || sameView(currentView(), view))) return false;
     const data = view !== undefined ? { avView: view } : undefined;
-    if (view !== undefined) lastView = view;
     // While a layer holds the entry, a replace keeps it held, and a push (a view opened from the layer) takes the entry over.
-    if (armed && mode === 'replace') host.replace(next, { ...data, [LAYER]: true });
-    else if (armed) { armed = false; host.replace(next, data); }
-    else (mode === 'push' ? host.push : host.replace)(next, data);
+    const keep = armed && mode === 'replace';
+    if (!commit(armed ? 'replace' : mode, next, keep ? { ...data, [LAYER]: true } : data)) return false;
+    armed = keep;
+    if (view !== undefined) lastView = view;
     return true;
   };
   const controller: HistoryController = {
@@ -182,8 +186,7 @@ export function createHistoryController(host: HistoryHost, offline: boolean): Hi
     revision() { return revision; },
     holdLayer() {
       if (armed || later(() => controller.holdLayer())) return;
-      armed = true;
-      host.push(here(), { ...(host.state?.() as object | null), [LAYER]: true });
+      armed = commit('push', here(), { ...(host.state?.() as object | null), [LAYER]: true });
     },
     releaseLayer() {
       if (later(() => controller.releaseLayer()) || !armed) return;

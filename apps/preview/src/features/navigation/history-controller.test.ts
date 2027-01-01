@@ -113,6 +113,21 @@ function browser(start: unknown = { avView: { kind: 'point', at: { lat: 45.8, lo
 }
 
 describe('layer entry', () => {
+  it('does not claim a rejected push or lose a held layer on a rejected replace', () => {
+    const { history, host } = browser();
+    const blocked = () => { throw new Error('rate limited'); };
+    host.push.mockImplementationOnce(blocked).mockImplementationOnce(blocked);
+    history.holdLayer();
+    history.releaseLayer();
+    expect(host.go).not.toHaveBeenCalled();
+    expect(history.write(state, 'push', true)).toBe(false);
+    history.holdLayer();
+    host.replace.mockImplementationOnce(blocked);
+    expect(history.write(state, 'push', true)).toBe(false);
+    history.releaseLayer();
+    expect(host.go).toHaveBeenCalledExactlyOnceWith(-1);
+  });
+
   const field = { ...state, layer: 'star-rating' as const };
 
   it('holds one entry for any number of layers; system Back leaves it as a layer pop', () => {
