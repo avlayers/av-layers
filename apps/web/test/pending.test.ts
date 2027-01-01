@@ -1,10 +1,10 @@
 import { expect, it, vi } from 'vitest';
-import { LOADING, ready } from '@av/feed';
+import { blank, LOADING, ready } from '@av/feed';
 import { assessHour, launchHour, S } from '@av/state';
 import { updateLaunches } from '../src/map/launches.ts';
 import { changed, open, use } from './app.ts';
 
-it.each([LOADING, ready([], LOADING)])(
+it.each([LOADING, ready([], LOADING), blank('failed'), ready([], blank('failed'))])(
   'keeps pending airspace over a cached launch until it leaves the map (%j)',
   async pending => {
     await open('open:elfer');

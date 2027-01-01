@@ -65,7 +65,7 @@ function assessmentOf(spot: Spot, hour: Hour): Assessment {
       ? airspaceAt(spot, zones)
       : airspaceBetween(spot.at, spot.alt, [spot.aloft, spot.aloft], zones);
   const assessment = { facts: values, call: call(values, spot, limitsNow(), { airspace }) };
-  return lackOf(zones)?.state === 'loading' ? { ...assessment, keepPending: () => zonesOver(spot.at) } : assessment;
+  return lackOf(zones) ? { ...assessment, keepPending: () => zonesOver(spot.at) } : assessment;
 }
 /** The assessment without an hour. While the hour is loading, the airspace of the launch loads too, not after it. */
 function withoutHour(spot: Spot, hour: null | undefined, hasSignal: boolean): Assessment {
