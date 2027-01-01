@@ -1,6 +1,7 @@
 /** Master framework-agnostic 3D Route Explorer & Fly-Along Viewer (`@av/route3d`). */
 import { EQUATOR_M_PER_DEGREE } from '@av/contracts/geometry';
 import * as THREE from 'three';
+import { connectClouds, linkClouds } from './clouds.ts';
 import { TerrainPointers } from './pointers.ts';
 import { pointTelemetry, reportChanges, windFromDeg } from './telemetry.ts';
 import {
@@ -377,14 +378,6 @@ export function createRoute3DViewer(
   aerial.stbnTexture = stbn;
   Object.assign(aerial, atmoTextures);
 
-  const syncCloudBuffers = () => {
-    aerial.overlay = clouds.atmosphereOverlay;
-    aerial.shadow = clouds.atmosphereShadow;
-    aerial.shadowLength = clouds.atmosphereShadowLength;
-  };
-  clouds.events.addEventListener('change', syncCloudBuffers);
-  syncCloudBuffers();
-
   const toneMapping = new ToneMappingEffect({ mode: ToneMappingMode.AGX });
   const effectPass = new EffectPass(camera, clouds, aerial, toneMapping);
   effectPass.dithering = true;
@@ -392,6 +385,7 @@ export function createRoute3DViewer(
   composer.addPass(new RenderPass(scene, camera));
   composer.addPass(normalPass);
   composer.addPass(effectPass);
+  const disconnectClouds = connectClouds(renderer, composer, clouds, aerial);
 
   // Engine runtime state
   let data: Route3DData | null = null;
@@ -508,10 +502,11 @@ export function createRoute3DViewer(
   /** Lost WebGL contexts so far; what was prepared in one is gone in the next. */
   let losses = 0;
   const prepareAtmosphere = () => {
-    if (precomputeReady || isPreparing) return;
+    if (disposed || contextLost || precomputeReady || isPreparing) return;
     isPreparing = true;
     atmosphereFailed = false;
     const preparedIn = losses;
+    linkClouds(renderer, camera, scene, clouds);
     precomputeGen
       .update()
       .then(
@@ -538,7 +533,6 @@ export function createRoute3DViewer(
     composer.setSize(vw, vh);
     markDirty(20);
     if (q === 'off') return;
-    prepareAtmosphere();
     clouds.qualityPreset = q as CloudsQualityPreset;
     clouds.temporalUpscale = true;
     clouds.lightShafts = q !== 'low';
@@ -550,6 +544,7 @@ export function createRoute3DViewer(
     clouds.shadow.maxIterationCount = 24;
     const sz = q === 'high' ? 1024 : 512;
     clouds.shadow.mapSize.set(sz, sz);
+    prepareAtmosphere();
   };
 
   const emitCamera = (force = false) => {
@@ -1990,7 +1985,7 @@ export function createRoute3DViewer(
       dom.removeEventListener('webglcontextrestored', onContextRestored);
       terrain?.dispose();
       spatialWeather.dispose();
-      clouds.events.removeEventListener('change', syncCloudBuffers);
+      disconnectClouds();
       stbn.dispose();
       cloudShape.dispose();
       cloudShapeDetail.dispose();
