@@ -21,6 +21,15 @@ export const ROUTE_MODE_KEY = 'av.route.speedMode';
 /** v1's recently closed routes, newest first (`route-recent.ts`). */
 export const ROUTE_RECENT_KEY = 'av.route.recent';
 export const PACKS_KEY = 'av.packs';
+/** Offline downloads' network policy: `manual`, `wifi` (absent) or `any`. */
+export const POLICY_KEY = 'av.packs.network';
+/** The route kept offline, encoded as `ROUTE_KEY` stores routes; `1` from older apps means the stored route. */
+export const ROUTE_OFFLINE_KEY = 'av.route.offline';
+/** Launches opened lately, newest first, as `{ name, lat, lon }`: their Windgrams go with the offline areas. */
+export const RECENT_SITES_KEY = 'preview-recent-sites';
+/** Every cache of the app's own files starts with this. A wipe keeps them, so v1 still opens offline in another window. */
+export const SHELL_PREFIX = 'av-shell';
+export const SHELL_CACHE = 'av-shell-v1';
 export const UNIT_KEYS = { system: 'av.units', climb: 'av.climbUnit', wind: 'av.windUnit' } as const;
 export const LEGACY_UNITS_KEY = 'preview-units';
 

@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { onPolicyChange, syncPolicy } from './pack-policy';
-import { autoDownload, online } from '../../platform/network';
+import { automatic, onPolicyChange } from './pack-policy';
+import { online } from '../../platform/network';
 import { launchPacks } from './browser-packs';
 import { hasPacks } from './pack-flag';
-import { iosBrowserTab, keepNoted, keepToasted } from './ios-keep';
+import { iosBrowserTab, keepNoted, keepToasted } from '@av/packs/keep';
 import { KeepNote } from './keep-note';
-import { SHELL_CACHE } from './pack-shell';
+import { SHELL_CACHE } from '@av/versions';
 import { launchPack } from '@av/packs/ids';
 import { hasPoint, keptUntil, withPackStore, pointKey, servedBuilds, type Pack } from '@av/packs/store';
 import { SITE_TILES } from '@av/client/site-version';
@@ -94,7 +94,7 @@ export function LaunchDownload({ site, slug, api, starred, buildId }: { site: Si
   useEffect(() => () => packs.dispose(), [packs]);
   useEffect(() => {
     const sync = () => {
-      if (!autoDownload(syncPolicy())) {
+      if (!automatic()) {
         started.current = false;
         packs.cancel(true);
       } else if (starred && !started.current && !packs.state.peek().busy) start(false);

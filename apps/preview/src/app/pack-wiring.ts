@@ -3,19 +3,20 @@ import type { GeographicBounds } from '@av/contracts/geometry';
 import { signal, type ReadonlySignal } from '@preact/signals';
 import type { ModelId } from '@av/contracts/publication';
 import type { maplibregl } from '../features/map/map-controller';
-import { syncPolicy } from '../features/packs/pack-policy';
+import { automatic } from '../features/packs/pack-policy';
 import { hasPacks } from '../features/packs/pack-flag';
-import { iosBrowserTab, KEEP_TEXT, keepToasted } from '../features/packs/ios-keep';
+import { iosBrowserTab, keepToasted } from '@av/packs/keep';
+import { KEEP_TEXT } from '../features/packs/ios-keep';
 import { launchPack, ROUTE_PACK, routePackBounds } from '@av/packs/ids';
-import { autoDownload, online, onNetworkChange } from '../platform/network';
-import { ROUTE_KEY } from '@av/versions';
+import { online, onNetworkChange } from '../platform/network';
+import { ROUTE_OFFLINE_KEY } from '@av/versions';
+import { keptRoute } from '@av/packs/places';
+import type { PackStatus } from '@av/packs/status';
 import { readStored, writeStored } from '../platform/storage';
 import { PRESENTED_WAIT_MS, whenPresented } from '../platform/trace';
 
 export { launchPack, ROUTE_PACK, routePackBounds };
 
-/** Where a pack stands: downloading, waiting its turn, whole, or stopped short of whole with nothing running. */
-export type PackStatus = 'active' | 'waiting' | 'whole' | 'stopped';
 export interface PackState { readonly status: PackStatus; readonly percent?: number }
 
 /** For the Settings button's mark and per-pack controls: open state, running progress (0–1), failure, whole flag, and per-pack states. */
@@ -26,19 +27,8 @@ export const heldModels = signal<ReadonlySet<ModelId>>(new Set());
 /** Saved area bounds whose stored run the device can draw offline, updated by the packs chunk once loaded. */
 export const heldAreas = signal<readonly GeographicBounds[]>([]);
 
-/**
- * The route kept offline, encoded as the planner stores routes: its pack follows this route, not the one on screen.
- * `1` (an older app's, here or in another tab) meant the planner's stored route: it becomes that route when read, which
- * the planner does before it stores another.
- */
-const ROUTE_OFFLINE_KEY = 'av.route.offline';
-export function offlineRoute(): string | null {
-  const kept = readStored(ROUTE_OFFLINE_KEY);
-  if (kept !== '1') return kept;
-  const route = readStored(ROUTE_KEY);
-  writeStored(ROUTE_OFFLINE_KEY, route);
-  return route;
-}
+/** The route kept offline (`keptRoute`). */
+export const offlineRoute = (): string | null => keptRoute(readStored, writeStored);
 export const routeOfflineEnabled = (): boolean => offlineRoute() !== null;
 export const setOfflineRoute = (route: string | null): void => { writeStored(ROUTE_OFFLINE_KEY, route); };
 /**
@@ -161,7 +151,7 @@ export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progres
     }
   }), (error: unknown) => { loading = null; throw error; });
   const tracked = () => hasPacks() || deps.launches().saved.length > 0 || routeOfflineEnabled();
-  const follows = () => tracked() && autoDownload(syncPolicy());
+  const follows = () => tracked() && automatic();
   // How many syncs this wiring started and has not finished. A check from the timer or the network leaves a running one alone:
   // calling sync again would abort it, and the replacement would not keep the screen lock the first one took.
   let passes = 0;
@@ -215,7 +205,7 @@ export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progres
       const hasSaved = deps.launches().saved.length > 0;
       if (!session && !hasPacks() && !hasSaved) return;
       if (hasSaved) armKeep();
-      if (!autoDownload(syncPolicy())) void ready().then(packs => { if (!deps.signal.aborted) packs.retitle(); }, () => {});
+      if (!automatic()) void ready().then(packs => { if (!deps.signal.aborted) packs.retitle(); }, () => {});
       else runSync();
     },
     retitle: () => { if (session || tracked()) void ready().then(packs => { if (!deps.signal.aborted) packs.retitle(); }, () => {}); },
@@ -223,7 +213,7 @@ export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progres
       const enabled = routeOfflineEnabled();
       if (!session && !hasPacks() && !enabled) return;
       if (enabled) armKeep();
-      if (!online.peek() || (!(enabled && awake) && !autoDownload(syncPolicy()))) void ready().then(packs => { if (!deps.signal.aborted) packs.retitle(); }, () => {});
+      if (!online.peek() || (!(enabled && awake) && !automatic())) void ready().then(packs => { if (!deps.signal.aborted) packs.retitle(); }, () => {});
       else runSync(awake);
     },
     retry: () => { if (online.peek()) begin(packs => packs.retry()); }

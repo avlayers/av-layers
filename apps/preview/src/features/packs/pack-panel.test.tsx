@@ -4,106 +4,24 @@ import { signal } from '@preact/signals';
 import { Window } from 'happy-dom';
 import type { ModelId } from '@av/contracts/publication';
 import type { PackState } from '../../app/pack-wiring';
-import { agoText, fallbackCycle, hasRoom, heldBoxes, RowState, scrim, shade, StorageStatus, through } from './pack-panel';
-import { KEEP_TEXT, keepNoted, keepToasted } from './ios-keep';
+import { agoText, heldBoxes, RowState, scrim, shade, StorageStatus, through } from './pack-panel';
+import { KEEP_TEXT } from './ios-keep';
 import { KeepNote } from './keep-note';
-import { packFetch } from './browser-packs';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
 import { SITE_TILES } from '@av/client/site-version';
-import * as packStore from '@av/packs/store';
-import { servedBuilds, type Pack, type PackBuild } from '@av/packs/store';
+import type { Pack, PackBuild } from '@av/packs/store';
 import type { Packs, PacksState } from '@av/packs/session';
-
-it('waits for foreground reads to drain and lets cancellation interrupt that wait', async () => {
-  vi.useFakeTimers();
-  const read = vi.fn(async () => new Response('asset'));
-  vi.stubGlobal('fetch', read);
-  try {
-    let busy = true;
-    const background = packFetch(() => busy);
-    const stop = new AbortController();
-    const waiting = background('/asset', { signal: stop.signal });
-    await vi.advanceTimersByTimeAsync(250);
-    expect(read).not.toHaveBeenCalled();
-    stop.abort();
-    await expect(waiting).rejects.toMatchObject({ name: 'AbortError' });
-    const next = background('/asset');
-    busy = false;
-    await vi.advanceTimersByTimeAsync(100);
-    expect((await next).ok).toBe(true);
-    expect(read).toHaveBeenCalledTimes(1);
-  } finally { vi.useRealTimers(); vi.unstubAllGlobals(); }
-});
 
 describe('Safari keep line', () => {
   it('is one short line that says what to do', () => {
     expect(KEEP_TEXT).toBe('Add to Home Screen, download there');
     expect(KEEP_TEXT.length).toBeLessThanOrEqual(40);
   });
-  it('shows over the sheet in an iOS browser tab while the device holds packs', () => {
-    expect(keepNoted(true, 1)).toBe(true);
-    expect(keepNoted(true, 0)).toBe(false);
-    expect(keepNoted(false, 3)).toBe(false);
-  });
-  it('follows a download as a toast only when the device held no packs', () => {
-    expect(keepToasted(true, 0)).toBe(true);
-    expect(keepToasted(true, 1)).toBe(false);
-    expect(keepToasted(false, 0)).toBe(false);
-  });
   it('renders the line, or nothing', () => {
     const html = renderToString(<KeepNote shown />);
     expect(html).toContain(KEEP_TEXT);
     expect(html).toContain('data-tone="warn"');
     expect(renderToString(<KeepNote shown={false} />)).toBe('');
-  });
-});
-
-describe('fallbackCycle', () => {
-  const now = Date.parse('2026-12-03T14:00:00.000Z');
-  const build = (patch: Partial<PackBuild>): PackBuild => ({
-    model: 'gfs', buildId: 'gfs-00z', cycle: '2026-12-03T00:00:00.000Z', throughMs: now + 86_400_000, held: true, ...patch
-  });
-  const pack = (id: string, builds: PackBuild[]): Pack => ({ id, name: id, bounds: [0, 0, 1, 1], detail: [], createdAt: 0, builds });
-
-  it('returns the pack cycle only when its live model differs from the globally served build', () => {
-    const gfs00 = build({ buildId: 'gfs-00z', cycle: '2026-12-03T00:00:00.000Z' });
-    const gfs12 = build({ buildId: 'gfs-12z', cycle: '2026-12-03T12:00:00.000Z' });
-    const launchA = pack('site:a', [gfs00]), launchB = pack('site:b', [gfs00]), route = pack('route', [gfs12]);
-    const all = [launchA, launchB, route];
-    expect(fallbackCycle(launchA, all, now)).toBeNull();
-    expect(fallbackCycle(route, all, now)).toBe('12Z');
-    // A refreshed pack that still holds the served run beside the newer one is not on fallback.
-    const refreshed = pack('refreshed', [gfs00, gfs12]);
-    expect(fallbackCycle(refreshed, [launchA, launchB, refreshed], now)).toBeNull();
-    // Expired or unheld builds produce no fallback cycle.
-    expect(fallbackCycle(pack('expired', [build({ throughMs: now - 3_600_001 })]), all, now)).toBeNull();
-  });
-
-  it('reports the fallback cycle for multi-model packs when one model matches served and another falls back', () => {
-    const gfs00 = build({ model: 'gfs', buildId: 'gfs-00z', cycle: '2026-12-03T00:00:00.000Z' });
-    const gfs12 = build({ model: 'gfs', buildId: 'gfs-12z', cycle: '2026-12-03T12:00:00.000Z' });
-    const icon00 = build({ model: 'icon-eu', buildId: 'icon-00z', cycle: '2026-12-03T00:00:00.000Z' });
-    const icon06 = build({ model: 'icon-eu', buildId: 'icon-06z', cycle: '2026-12-03T06:00:00.000Z' });
-    const launchA = pack('site:a', [gfs00, icon00]), launchB = pack('site:b', [gfs00, icon00]);
-    // Multi-model route pack: icon-eu matches served 00Z, but gfs holds fallback 12Z.
-    const mixed = pack('route', [icon00, gfs12]);
-    expect(fallbackCycle(mixed, [launchA, launchB, mixed], now)).toBe('12Z');
-    // Both models match served: no fallback label.
-    expect(fallbackCycle(launchA, [launchA, launchB, mixed], now)).toBeNull();
-    // Both models differ from served: picks the newest fallback cycle.
-    const bothFallback = pack('route-both', [icon06, gfs12]);
-    expect(fallbackCycle(bothFallback, [launchA, launchB, bothFallback], now)).toBe('12Z');
-    // Threading a precomputed served map produces identical results without recomputing servedBuilds.
-    const served = servedBuilds([launchA, launchB, mixed], now);
-    const spy = vi.spyOn(packStore, 'servedBuilds');
-    try {
-      expect(fallbackCycle(mixed, [launchA, launchB, mixed], now)).toBe('12Z');
-      expect(spy).toHaveBeenCalledTimes(1);
-      spy.mockClear();
-      expect(fallbackCycle(mixed, [launchA, launchB, mixed], now, served)).toBe('12Z');
-      expect(fallbackCycle(launchA, [launchA, launchB, mixed], now, served)).toBeNull();
-      expect(spy).not.toHaveBeenCalled();
-    } finally { spy.mockRestore(); }
   });
 });
 
@@ -236,17 +154,6 @@ describe('RowState', () => {
 });
 
 describe('space check and persistence reporting', () => {
-  it('accounts for map, weather, and overlapping-run headroom in hasRoom and allows unknown quota', () => {
-    const size = { map: 10_000_000, weather: 20_000_000, headroom: 20_000_000 };
-    // Fits with headroom (50 MB < 60 MB free).
-    expect(hasRoom(size, 40_000_000, 100_000_000)).toBe(true);
-    // Steady-state (30 MB) would fit in 40 MB free, but overlapping-run headroom (50 MB) does not.
-    expect(hasRoom(size, 60_000_000, 100_000_000)).toBe(false);
-    // Safari < 17 without storage.estimate (null usage/quota) does not block downloads.
-    expect(hasRoom(size, null, null)).toBe(true);
-    expect(hasRoom(null, 99_000_000, 100_000_000)).toBe(true);
-  });
-
   it('renders storage bar and persistence status, including when usage is unavailable', () => {
     expect(renderToString(<StorageStatus usage={null} quota={null} persisted={null} failed={null} />)).toBe('');
 

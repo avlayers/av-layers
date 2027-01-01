@@ -1,6 +1,9 @@
-import { PACKS_KEY } from '@av/versions';
+import { switchedOff } from '@av/packs/off';
+import { PACKS_KEY, SHELL_CACHE } from '@av/versions';
 import { writeStored } from '../../platform/storage';
-import { SHELL_CACHE, SHOWN_MS } from './pack-shell';
+import { SHOWN_MS } from './pack-shell';
+
+export { switchedOff };
 
 interface Opening { activate(worker: ServiceWorker): void; reload(): void }
 
@@ -58,11 +61,6 @@ export async function removeWorker(): Promise<void> {
   for (const registration of await navigator.serviceWorker.getRegistrations()) await registration.unregister();
   await caches.delete(SHELL_CACHE);
 }
-
-/** How long the switch may take to answer; past it, as on any failure, packs stay on. */
-const SWITCH_MS = 10_000;
-/** Whether `/sw-off.json` switches packs off; the worker checks the same switch on every page load. */
-export const switchedOff = (): Promise<boolean> => fetch('/sw-off.json', { cache: 'no-store', signal: AbortSignal.timeout(SWITCH_MS) }).then(response => response.json()).then((body: { off?: unknown }) => body.off === true, () => false);
 
 /** Registers the worker, or removes it while packs are switched off. A first download's worker claims the page, so what downloads is served without a reload. */
 export async function ensureWorker(): Promise<void> {

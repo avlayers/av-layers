@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { homeScreenBrowser } from '../packs/ios-keep';
+import { homeScreenBrowser } from '@av/packs/keep';
 import { installState } from './install-offer';
 
 describe('installState', () => {

@@ -9,3 +9,7 @@ export const storedRatio = (kind: string): number =>
 
 /** Stored bytes per frame of a point forecast with `levels` profile levels; without them, the measured worst case. */
 export const pointFrameBytes = (levels?: number): number => levels ? 2_600 + 170 * levels : 9_200;
+
+/** Whether the device has room for `size`, including overlapping-run headroom; true when quota is unknown. */
+export const hasRoom = (size: { readonly map: number; readonly weather: number; readonly headroom: number } | null, usage: number | null, quota: number | null): boolean =>
+  size === null || usage === null || quota === null || size.map + size.weather + size.headroom < quota - usage;

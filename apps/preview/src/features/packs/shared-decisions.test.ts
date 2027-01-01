@@ -4,7 +4,8 @@ import type { PacksState } from '@av/packs/session';
 import { createSavedPlaces } from '../sites/saved-places';
 import { createStartup } from '../../app/startup';
 import { offlineRoute } from '../../app/pack-wiring';
-import { frameBounds, hasRoom, statusOf } from './pack-panel';
+import { hasRoom } from '@av/packs/sizing';
+import { frameBounds, statusOf } from './pack-panel';
 
 // v1's outputs recorded before the decisions both apps share moved to `@av/packs` (#2456): the move must not change one.
 

@@ -1,24 +1,12 @@
 import type { GeoPoint } from '@av/client';
 import { LEGACY_PLACES_KEY, SAVED_PLACES_KEY, WIPE_KEY } from '@av/versions';
 import { signal, type ReadonlySignal } from '@preact/signals';
-import { lonNear } from '../map/mercator';
+import { defaultName, MAX_NAME, normalizePlace, sameSavedSpot, spotKey, type SavedPlace } from '@av/packs/places';
 import type { StorageLike } from '../navigation/stored-view';
 
-export const UNSAVED_PLACES = 'Places · unsaved';
-/** Half a 5-decimal grid step plus float slack: matches a raw click against its rounded saved coordinates. */
-const SPOT_EPS = 5.5e-6;
-const MAX_NAME = 60;
+export { defaultName, sameSavedSpot, spotKey, type SavedPlace } from '@av/packs/places';
 
-export interface SavedPlace {
-  readonly name: string;
-  /** 5 decimals, the precision `site=` carries. */
-  readonly lat: number;
-  readonly lon: number;
-  /** True for a pilot-saved point that is not a catalog launch. */
-  readonly own?: true;
-  /** Terrain-estimated sectors (`Site.wind`) of a point with no launch; 0 for flat ground, absent until estimated. */
-  readonly wind?: number;
-}
+export const UNSAVED_PLACES = 'Places · unsaved';
 
 interface SavedPlaces {
   /** Saved places, latest first. */
@@ -39,39 +27,6 @@ interface SavedPlaces {
   adoptLaunch(point: GeoPoint, name: string): void;
   /** Adopts other tabs' changes while retaining edits this tab could not write. */
   reload(event?: Pick<StorageEvent, 'key'>): void;
-}
-
-const round5 = (value: number): number => Math.round(value * 1e5) / 1e5;
-
-/** Stable 5-decimal key for a point, longitude wrapped to [-180, 180]. */
-export const spotKey = (point: GeoPoint): string => `${round5(point.lat).toFixed(5)},${round5(lonNear(point.lon, 0)).toFixed(5)}`;
-
-/** Whether two coordinates refer to the same saved place (within 5e-6°). */
-export function sameSavedSpot(a: GeoPoint, b: GeoPoint): boolean {
-  return Math.abs(a.lat - b.lat) <= SPOT_EPS && Math.abs(lonNear(a.lon - b.lon, 0)) <= SPOT_EPS;
-}
-
-/** Default name for a newly starred point without a launch; single place to swap in nearest-town naming later. */
-export function defaultName(point: GeoPoint): string {
-  return `${point.lat.toFixed(3)}°, ${lonNear(point.lon, 0).toFixed(3)}°`;
-}
-
-function normalizePlace(raw: unknown): SavedPlace | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const item = raw as Record<string, unknown>;
-  const lat = item.lat, lon = item.lon;
-  if (typeof lat !== 'number' || typeof lon !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 85) return null;
-  const rounded = { lat: round5(lat), lon: round5(lonNear(lon, 0)) };
-  const given = typeof item.name === 'string' ? item.name.trim().slice(0, MAX_NAME) : '';
-  if (!given) return null;
-  // A coordinate title follows the rounded point, so a click on a rounding boundary does not keep the unrounded thousandth.
-  const name = given === defaultName({ lat, lon }) ? defaultName(rounded) : given;
-  const wind = typeof item.wind === 'number' && Number.isInteger(item.wind) && item.wind >= 0 && item.wind <= 0xffff ? item.wind : undefined;
-  return {
-    name, lat: rounded.lat, lon: rounded.lon,
-    ...(item.own === true ? { own: true as const } : {}),
-    ...(wind !== undefined ? { wind } : {})
-  };
 }
 
 function parseList(raw: string | null): SavedPlace[] {

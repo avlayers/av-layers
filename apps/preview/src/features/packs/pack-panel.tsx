@@ -4,30 +4,32 @@ import { useEffect, useLayoutEffect, useMemo, useState } from 'preact/hooks';
 import { render } from 'preact';
 import { withinGeographicBounds, type GeographicBounds } from '@av/contracts/geometry';
 import type { ModelId } from '@av/contracts/publication';
-import { onPolicyChange, setSyncPolicy, syncPolicy } from './pack-policy';
-import { offlineRoute, ROUTE_PACK, type PackPanelModule, type PackSessionDeps, type PackState, type PackStatus } from '../../app/pack-wiring';
+import type { SyncPolicy } from '@av/packs/policy';
+import { automatic, onPolicyChange, setSyncPolicy, syncPolicy } from './pack-policy';
+import { offlineRoute, ROUTE_PACK, type PackPanelModule, type PackSessionDeps, type PackState } from '../../app/pack-wiring';
 import { apiBaseUrl } from '../../app/services';
 import { browserPacks, type BrowserPacks } from './browser-packs';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
 import { Glyph } from '../../ui/glyphs';
 import type { maplibregl } from '../map/map-controller';
 import { modelLabel } from '../controls/topbar-model';
-import { iosBrowserTab, keepNoted } from './ios-keep';
+import { iosBrowserTab, keepNoted } from '@av/packs/keep';
 import { KeepNote } from './keep-note';
 import { inventory, MAX_EXTRA_POINTS } from '@av/packs/inventory';
 export { nearestHeld } from '@av/packs/inventory';
-import { pointKey, type PackPoint, type RouteDays, keptUntil, packAsOf, packCoverage, packMap, packRetained, packWhole, selectHeldBuilds, servedBuilds, type Pack } from '@av/packs/store';
+import { pointKey, type PackPoint, type RouteDays, packAsOf, packCoverage, packMap, packRetained, packWhole, selectHeldBuilds, servedBuilds, type Pack } from '@av/packs/store';
 import { packRouteDays } from '@av/packs/route';
-import { coverage, covers, uncovered } from '@av/packs/cover';
+import { coverage, MAX_SIDE_KM, sideKm, uncovered } from '@av/packs/cover';
+import { covering, fallbackCycle, formatCycle, listOrder, MAX_TIMER_MS, nextExpiry, packStatus, type Kept, type PackStatus } from '@av/packs/status';
+import { hasRoom } from '@av/packs/sizing';
 import { hasPacks } from './pack-flag';
 import { followsSaved, type PackEstimate, type Packs, type PacksState, type SavedPlaces } from '@av/packs/session';
 import { decodeRoute } from '@av/client/route/model';
-import { autoDownload, canDetectWifi, online, type SyncPolicy } from '../../platform/network';
+import { canDetectWifi, online } from '../../platform/network';
 import './packs.css';
 import { lonNear, METRES_PER_DEGREE } from '../map/mercator';
 
-/** The longest side of a pack; past it the frame goes quiet and Download is off. */
-const MAX_SIDE_KM = 250, KM_PER_DEGREE = METRES_PER_DEGREE / 1000;
+const KM_PER_DEGREE = METRES_PER_DEGREE / 1000;
 /** How long the map rests before the frame's size is asked for. */
 const ESTIMATE_DELAY_MS = 350;
 const SOURCE = 'av-packs', LAYER = 'av-packs-outline', HELD = 'av-packs-held', SCRIM = 'av-packs-scrim';
@@ -35,28 +37,6 @@ const SOURCE = 'av-packs', LAYER = 'av-packs-outline', HELD = 'av-packs-held', S
 const ARMED_MS = 3_000;
 /** The least an area may measure on screen, in pixels, and still carry its mark. */
 const MARK_ROOM = 44;
-/** Maximum delay for a single `setTimeout` call (32-bit signed integer limit). */
-const MAX_TIMER_MS = 2_147_483_647;
-
-/** Earliest upcoming `throughMs` (`past`) or `keptUntil` (expiry) boundary across `packs` after `now`, or null when none remain. */
-function nextExpiry(packs: readonly Pack[], now: number): number | null {
-  let next = Infinity;
-  for (const pack of packs) {
-    let maxHeldThrough = -Infinity;
-    for (const build of pack.builds) {
-      if (build.held) {
-        if (build.throughMs > maxHeldThrough) maxHeldThrough = build.throughMs;
-        const expireAt = keptUntil(build);
-        if (expireAt > now && expireAt < next) next = expireAt;
-      } else if (build.throughMs > now && build.throughMs < next) {
-        next = build.throughMs;
-      }
-    }
-    const pastAt = maxHeldThrough + 1;
-    if (pastAt > now && pastAt < next) next = pastAt;
-  }
-  return Number.isFinite(next) ? next : null;
-}
 
 const megabytes = (bytes: number): string => bytes <= 0 ? '0 MB' : bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`;
 
@@ -66,7 +46,7 @@ export function frameBounds(map: maplibregl.Map, frame: HTMLElement): Geographic
   const corners = ([[box.left, box.top], [box.right, box.top], [box.right, box.bottom], [box.left, box.bottom]] as const).map(([x, y]) => map.unproject([x - origin.left, y - origin.top]));
   const lons = corners.map(corner => corner.lng), lats = corners.map(corner => corner.lat);
   const west = Math.min(...lons), east = Math.max(...lons), south = Math.max(-85, Math.min(...lats)), north = Math.min(85, Math.max(...lats));
-  const side = Math.max(north - south, (east - west) * Math.cos((south + north) / 2 * Math.PI / 180)) * KM_PER_DEGREE;
+  const side = sideKm([west, south, east, north]);
   return box.width < 1 || !(north > south) || !(side > 0) || side > MAX_SIDE_KM ? null : [lonNear(west, 0), south, lonNear(east, 0), north];
 }
 
@@ -100,11 +80,6 @@ const placeName = (bounds: GeographicBounds, launch: PackSessionDeps['launch']):
   const { lat, lon } = centre(bounds);
   const name = launch({ lat, lon }, (bounds[3] - bounds[1]) * KM_PER_DEGREE * 500)?.name;
   return name ?? `${Math.abs(lat).toFixed(1)}°${lat < 0 ? 'S' : 'N'} ${Math.abs(lon).toFixed(1)}°${lon < 0 ? 'W' : 'E'}`;
-};
-
-const formatCycle = (cycle: string): string | null => {
-  const hour = new Date(cycle).getUTCHours();
-  return Number.isFinite(hour) ? `${String(hour).padStart(2, '0')}Z` : null;
 };
 
 /** `just now`, `12 min ago`, `3 h ago`, `2 d ago`. */
@@ -145,11 +120,7 @@ const ready = (pack: Pack, packs: readonly Pack[], now = Date.now(), served: Rea
  */
 const shell = signal(false);
 export const statusOf = (pack: Pack, state: PacksState, now = Date.now(), served: ReadonlyMap<string, string> = servedBuilds(state.packs, now)): PackStatus =>
-  state.active?.id === pack.id ? 'active' : shell.value && ready(pack, state.packs, now, served) ? 'whole' : state.busy ? 'waiting' : 'stopped';
-/** The list's order: what is downloading, what waits, what stopped, then the newest area first. */
-const ORDER: readonly PackStatus[] = ['active', 'waiting', 'stopped', 'whole'];
-const listed = (packs: readonly Pack[], state: PacksState, now = Date.now(), served: ReadonlyMap<string, string> = servedBuilds(state.packs, now)): Pack[] =>
-  [...packs].sort((a, b) => ORDER.indexOf(statusOf(a, state, now, served)) - ORDER.indexOf(statusOf(b, state, now, served)) || b.createdAt - a.createdAt);
+  packStatus(pack, state, now, served, shell.value, AIRSPACE_TAG);
 const percent = (active: NonNullable<PacksState['active']>): string => `${active.total ? Math.floor(active.done / active.total * 100) : 0}%`;
 
 /** Delete takes two presses on the same spot: the first arms it for `ARMED_MS`. */
@@ -163,16 +134,6 @@ function DeleteButton({ name, onDelete }: { name: string; onDelete(): void }) {
     </button>
   );
 }
-
-/** The pack's own cycle label (e.g. `12Z`) when it holds a live run that differs from the globally served one. */
-export const fallbackCycle = (pack: Pack, packs: readonly Pack[], now: number, served: ReadonlyMap<string, string> = servedBuilds(packs, now)): string | null => {
-  const live = pack.builds.filter(build => build.held && keptUntil(build) > now);
-  const satisfied = new Set(live.filter(build => served.get(build.model) === build.buildId).map(build => build.model));
-  const fallback = live.filter(build => !satisfied.has(build.model));
-  if (!fallback.length) return null;
-  const newest = fallback.reduce((best, build) => (build.cycle > best.cycle || (build.cycle === best.cycle && (build.heldAt ?? 0) > (best.heldAt ?? 0)) ? build : best));
-  return formatCycle(newest.cycle);
-};
 
 /** A row's state, in the slot beside its name: the percent over a bar, a waiting mark, the age of what it holds, or retry. */
 export function RowState({ pack, state, onRetry, now = Date.now(), served, status }: {
@@ -227,10 +188,6 @@ function Mark({ pack, state, pending, now, served, place, onRetry }: { pack: Pac
   );
 }
 
-/** Whether the device has room for `size`, including overlapping-run headroom; true when quota is unknown. */
-export const hasRoom = (size: Pick<PackEstimate, 'map' | 'weather' | 'headroom'> | null, usage: number | null, quota: number | null): boolean =>
-  size === null || usage === null || quota === null || size.map + size.weather + size.headroom < quota - usage;
-
 /** Storage bar and persistence status inside the downloads popover. */
 export function StorageStatus({ usage, quota, persisted, failed }: Pick<PacksState, 'usage' | 'quota' | 'persisted' | 'failed'>) {
   if (usage === null && persisted === null) return null;
@@ -254,7 +211,6 @@ export function StorageStatus({ usage, quota, persisted, failed }: Pick<PacksSta
 /** What a download of the frame takes: the map, and the forecasts over it. */
 type Size = Awaited<ReturnType<Packs['estimate']>>;
 /** The frame the last press of Download took, and the pack it made. */
-interface Kept { readonly frame: string; readonly id: string }
 
 const pointName = (deps: PackSessionDeps, point: PackPoint) => deps.launch(point, 1)?.name ?? pointKey(point);
 const THROUGH_CACHE_MAX = 32;
@@ -410,19 +366,14 @@ function Panel({ packs, tab, pin, deps, onPolicy, bounds, bytes, stale, kept, li
   const now = Date.now(), state = packs.state.value, { packs: held, active, failed, usage, quota, persisted, busy } = state;
   const served = servedBuilds(held, now);
   const room = hasRoom(bytes.value, usage, quota);
-  // The pack this frame was downloaded as: the button shows its state in place of its label.
-  // Or an area that covers it and is downloading, or stopped before it held a run: a second press, after a reload too, makes no second area.
-  const mine = (kept.value && bounds.value && kept.value.frame === bounds.value.join() ? held.find(pack => pack.id === kept.value!.id) : undefined)
-    ?? (bounds.value ? held.find(pack => !ready(pack, held, now, served) && (busy || !pack.builds.some(build => build.held)) && covers([pack.bounds], bounds.value!)) : undefined);
-  // Between the press and the pack's first listing the button already waits, so a second press cannot make a second pack.
-  // A frame the held areas already cover has nothing to download.
-  const status = mine ? statusOf(mine, state, now, served) : kept.value && bounds.value && kept.value.frame === bounds.value.join() ? 'waiting'
-    : shell.value && bounds.value && covers(held.filter(pack => ready(pack, held, now, served)).map(pack => pack.bounds), bounds.value) ? 'whole' : null, overall = packs.progress();
+  // The pack this frame was downloaded as, or one covering it, shows its state in place of the label: a second press, after a reload too, makes no second area.
+  const cover = bounds.value ? covering(state, bounds.value, kept.value, now, served, shell.value, AIRSPACE_TAG) : null;
+  const mine = cover?.pack, status = cover?.status ?? null, overall = packs.progress();
   const stopped = !busy && (failed !== null || (held.length > 0 && !shell.value) || held.some(pack => !ready(pack, held, now, served)));
   // Ordered when the list opens or an area comes or goes: a row never moves under the finger as its download ends.
   const ids = held.map(pack => pack.id).join();
   // eslint-disable-next-line react-hooks/exhaustive-deps -- re-ordered only on open or a change of areas, never on progress
-  const order = useMemo(() => listed(held, state, now, served).map(pack => pack.id), [listOpen.value, ids]);
+  const order = useMemo(() => listOrder(held, pack => statusOf(pack, state, now, served)).map(pack => pack.id), [listOpen.value, ids]);
   const [expanded, setExpanded] = useState('');
   const keep = keepNoted(tab, held.length);
   const wifiDetect = canDetectWifi();
@@ -562,20 +513,20 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
   const sync = (route = false) => {
     clock.value = Date.now();
     const places = saved();
-    if (!online.peek() || (!route && !autoDownload(syncPolicy()))) return packs.retitle(places);
+    if (!online.peek() || (!route && !automatic())) return packs.retitle(places);
     return packs.sync(places, route, route ? ROUTE_PACK : undefined);
   };
   const resume = (refresh = false) => {
     const now = Date.now();
     clock.value = now;
     const { packs: held, busy, failed } = packs.state.value;
-    if (!busy && failed !== 'full' && autoDownload(syncPolicy())) {
+    if (!busy && failed !== 'full' && automatic()) {
       const served = !refresh && !failed ? servedBuilds(held, now) : undefined;
       if (refresh || failed || held.some(pack => !ready(pack, held, now, served))) void sync();
     }
   };
   const catchUp = () => {
-    if (!autoDownload(syncPolicy())) packs.cancel(true);
+    if (!automatic()) packs.cancel(true);
     else resume(true);
   };
   const stopNetwork = onPolicyChange(catchUp);
