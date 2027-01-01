@@ -6,12 +6,32 @@ import { mapStage } from '../src/map/MapView.tsx';
 import { buildFlightTrack, elapsedForMetres, interpolateTrackByTime } from '../../../packages/route3d/src/track.ts';
 import { route3dController } from '../src/relief/bridge.ts';
 import { openView } from '../src/relief/open.ts';
-import { find, go, has, open, press, route3dStub, said, settle, tap } from './app.ts';
+import { changed, find, go, has, open, pass, press, route3dStub, said, settle, tap, use } from './app.ts';
 
 const compass = (): number =>
   Number(/rotate\((-?\d+)/.exec(find('[data-act=north] g').getAttribute('transform') ?? '')?.[1] ?? 0);
 
 describe('opens and closes', () => {
+  it('ends the full feed draw even when the 3D data is unchanged', async () => {
+    const calls: string[] = [];
+    use(changed({ beginDraw: () => calls.push('begin'), endDraw: () => calls.push('end') }));
+    await open('open:elfer', 'relief');
+    calls.length = 0;
+    await settle();
+    expect(calls).toEqual(['begin', 'end']);
+  });
+
+  it('stops the flat map clock before entering the point viewer', async () => {
+    await open('play');
+    expect(S.play).toBe(true);
+    await go('relief');
+    expect(S.play).toBe(false);
+    await go('relief');
+    const t = S.t;
+    await pass(1000);
+    expect([S.play, S.t]).toEqual([false, t]);
+  });
+
   it('opens and closes via the 3D button and back navigation, covering the flat map cleanly', async () => {
     await open('open:elfer', 'relief');
     expect([S.relief, mapStage()!.marks.inert, has('.route3d-stage')]).toEqual(['open', true, true]);
@@ -147,6 +167,27 @@ describe('route 3D fly-along & glide handoff', () => {
 
     await go('relief');
     expect(S.relief).toBeNull();
+  });
+
+  it('hands a playing route to 3D and stops it when closing', async () => {
+    await open('route', 'route-load:stubai', 'play');
+    expect(S.play).toBe(true);
+    await go('relief');
+    expect([S.play, route3dStub.playing]).toEqual([true, true]);
+    await go('relief');
+    await pass(1000);
+    expect(S.play).toBe(false);
+  });
+
+  it('ends a 3D flight with its controller, leaving the flat map ready to play', async () => {
+    await open('route', 'route-load:stubai', 'relief');
+    await tap('.r3d-play');
+    expect(S.play).toBe(true);
+    await go('relief');
+    await pass(1000);
+    expect([S.play, route3dStub.disposed]).toEqual([false, true]);
+    await go('play');
+    expect(S.play).toBe(true);
   });
 
   it('moves the wing with the 2D line and flies over every turnpoint', async () => {

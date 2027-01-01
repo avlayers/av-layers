@@ -1,9 +1,9 @@
 /** V2-native 3D Route, Launch & Glide Explorer powered by the shared `@av/route3d` engine. */
-import { useEffect, useRef } from 'preact/hooks';
+import { useLayoutEffect, useRef } from 'preact/hooks';
 import { Loading } from '@av/ui';
 import { free3DGeometry } from './bridge.ts';
 import { FlightConsole } from './route3d-chrome.tsx';
-import { mountRoute3DHost, prepareRoute3DView } from './route3d-host.ts';
+import { mountRoute3DHost, prepareRoute3DView, syncRoute3DView } from './route3d-host.ts';
 import '@av/route3d/console.css';
 import './route3d.css';
 
@@ -38,10 +38,11 @@ export function Route3DStage() {
   const geo = free3DGeometry(s.layout);
   const lacks = s.hasGround ? s.data?.lacks : 'No terrain data';
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const host = hostRef.current;
     return host ? mountRoute3DHost(host) : undefined;
   }, []);
+  useLayoutEffect(() => syncRoute3DView(s), [s]);
 
   return (
     <div

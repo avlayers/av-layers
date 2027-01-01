@@ -12,7 +12,7 @@ import {
   type Route3DTelemetry
 } from '@av/route3d/contract';
 import { dismissMenuOn, type Route3DMenu } from '@av/route3d/console';
-import { act, endDraw, isStill, onBeat, placeText, render, S } from '@av/state';
+import { act, isStill, onBeat, placeText, render, S, stopPlay } from '@av/state';
 import { onResize } from '../dom/measure.ts';
 import { opening } from '../map/tools.ts';
 import { covered, onCover, type Cover } from '../parts/pane/index.ts';
@@ -158,16 +158,19 @@ function bindHostEvents(): () => void {
   };
 }
 
-/** Syncs the latest V2 view/weather data into the mounted `@av/route3d` viewer during draw. */
-export function prepareRoute3DView(): ReliefSessionState {
-  const active = buildActiveData(R3D.basemap, R3D.showLift);
+/** Read the forecast with the rest of the app. Apply it only after the view commits. */
+export function prepareRoute3DView() {
+  return { ...R3D, ...buildActiveData(R3D.basemap, R3D.showLift) };
+}
+
+export function syncRoute3DView(active: BuiltActive): void {
   R3D.isPoint = active.isPoint;
   R3D.data = active.data;
   R3D.selectedMetres = active.selectedMetres;
   hours = active.hours;
   const switched = prevIsPoint !== null && prevIsPoint !== active.isPoint;
   if (switched) {
-    if (active.isPoint) S.play = false;
+    if (active.isPoint) stopPlay();
     R3D.playing = false;
     R3D.activeAnchor = 'overview';
     R3D.cameraMode = 'overview';
@@ -178,7 +181,6 @@ export function prepareRoute3DView(): ReliefSessionState {
   if (active.data && ctrl && sig !== lastDataSig) {
     lastDataSig = sig;
     ctrl.updateData(active.data);
-    if (S.relief === 'open') endDraw();
   }
   if (switched) ctrl?.setState({ playing: false, cameraMode: 'overview', metres: active.selectedMetres });
   if (!R3D.playing && Math.abs(active.selectedMetres - lastFrom3dM) > 25) {
@@ -191,17 +193,13 @@ export function prepareRoute3DView(): ReliefSessionState {
     R3D.playing = S.play;
     ctrl?.setState({ playing: S.play });
   }
-  return R3D;
+  if (switched) render();
 }
 
 function initMountedViewer(next: Route3DController): void {
   ctrl = next;
   setRoute3DController(next);
-  const initial = buildActiveData(R3D.basemap, R3D.showLift);
-  R3D.isPoint = initial.isPoint;
-  R3D.data = initial.data;
-  hours = initial.hours;
-  prevIsPoint = initial.isPoint;
+  const initial = R3D;
   if (initial.data) {
     lastDataSig = dataKey(initial.data);
     next.updateData(initial.data);
@@ -218,7 +216,6 @@ function initMountedViewer(next: Route3DController): void {
     reducedMotion: isStill(),
     padding: compute3DPadding(covered())
   });
-  if (S.relief === 'open') endDraw();
   render();
 }
 
@@ -260,7 +257,10 @@ export function mountRoute3DHost(host: HTMLDivElement): () => void {
         },
         onPlayingChange(nextPlay) {
           R3D.playing = nextPlay;
-          if (!R3D.isPoint && S.play !== nextPlay) S.play = nextPlay;
+          if (!R3D.isPoint) {
+            if (nextPlay) S.play = true;
+            else stopPlay();
+          }
           render();
         },
         onCameraChange: handleCameraChange,
@@ -298,8 +298,16 @@ export function mountRoute3DHost(host: HTMLDivElement): () => void {
     clearReachOverlayCache();
     ctrl?.dispose();
     ctrl = null;
+    if (R3D.playing && !R3D.isPoint && S.play) {
+      stopPlay();
+      render();
+    }
     R3D.ready = false;
+    R3D.playing = false;
     R3D.menu = null;
+    R3D.basemap = null;
+    R3D.showLift = true;
+    R3D.telemetry = null;
   };
 }
 
@@ -315,7 +323,8 @@ export function toggleReliefPlay(): void {
   const next = !R3D.playing;
   R3D.playing = next;
   if (!R3D.isPoint) {
-    S.play = next;
+    if (next) S.play = true;
+    else stopPlay();
     if (next && metresNow() === null) moveWing(0);
     if (next && (R3D.cameraMode === 'overview' || R3D.cameraMode === 'free')) R3D.cameraMode = 'chase';
   }

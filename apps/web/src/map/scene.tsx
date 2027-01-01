@@ -178,14 +178,17 @@ function drawAll(stage: Stage, parts: Parts, inView: readonly Shown[]): void {
   for (const one of [...toolsBelow(), tool]) one?.over?.(stage, top, room);
 }
 export function paint(stage: Stage, parts: Parts): void {
-  if (!isMapCovered() && !isMapHidden()) {
-    drawAll(
-      stage,
-      parts,
-      updateLaunches(at => isOn(stage, at))
-    );
-    if (!paceHours(playWind)) lookAhead();
+  try {
+    if (!isMapCovered() && !isMapHidden()) {
+      drawAll(
+        stage,
+        parts,
+        updateLaunches(at => isOn(stage, at))
+      );
+      if (!paceHours(playWind)) lookAhead();
+    }
+  } finally {
+    /* The full map paint follows the page, including the 3D stage when it covers the map. */
+    if (parts === 'all') endDraw();
   }
-  /* the 3D view is drawn after the map */
-  if (parts === 'all' && S.relief !== 'open') endDraw();
 }
