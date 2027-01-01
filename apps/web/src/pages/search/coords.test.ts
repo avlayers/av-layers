@@ -10,6 +10,7 @@ describe('coordinates in the search', () => {
   it.each([
     '47.2692, 11.4041',
     '47.2692, 11.4041.',
+    '+47.2692 N, +11.4041 E',
     'Meet at 47.2692, 11.4041.',
     "'N 47.2692, E 11.4041'",
     'SW-S 47.2692, 11.4041',
@@ -75,6 +76,16 @@ describe('coordinates in the search', () => {
     "47°16'N 11°24'99''E",
     "47°16.5'10''N 11°24'E",
     '−45.5N, 11.5E',
+    '− 33.4500, -70.6500',
+    '–33.4500, -70.6500',
+    'Meet at —33.4500, -70.6500',
+    '− 33°27′, 70°39′ W',
+    '+33.45 S, 70.65 W',
+    '33.45 S, +70.65 W',
+    '47°16′N 11°24 123″W',
+    '47°16′N 11°24′−3″W',
+    '47°16′N 11°24 12 W',
+    '47°16′N 11°24″W',
     'Elfer',
     'Zinnen 2 3',
     'Startplatz 12',
@@ -115,6 +126,7 @@ describe('coordinates in the search', () => {
     const pad = ' '.repeat(20_000);
     const start = performance.now();
     expect(placeIn(`1.1${pad}x`)).toBeNull();
+    expect(placeIn(`−${pad}33.45, 70.65 W`)).toBeNull();
     expect(placeIn(`47°${pad}x`)).toBeNull();
     expect(placeIn(`47°16${pad}x`)).toBeNull();
     expect(placeIn(`47°16'${pad}x`)).toBeNull();
