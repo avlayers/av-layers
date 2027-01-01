@@ -118,6 +118,21 @@ describe('opens and closes', () => {
     expect([S.play, S.t]).toEqual([false, t]);
   });
 
+  it('pauses the point clock on Share and ignores a late viewer tick', async () => {
+    await open('open:elfer', 'relief', 'relief-play');
+    const { metres, callbacks } = route3dStub;
+    const hour = S.t;
+    expect(route3dStub.playing).toBe(true);
+    await tap('[data-act="show:share"]');
+    callbacks!.onMetresChange!(metres + HOUR_METRES, 0);
+    await settle();
+    expect([S.full, S.t, route3dStub.playing]).toEqual(['share', hour, false]);
+    await go('shut', 'relief-play');
+    callbacks!.onMetresChange!(metres + HOUR_METRES, 0);
+    await settle();
+    expect([S.t, route3dStub.playing]).toEqual([hour + 1, true]);
+  });
+
   it('keeps viewer ticks playing and pauses on a keyboard hour or a new day', async () => {
     await open('open:elfer', 'relief', 'relief-play');
     const tick = route3dStub.callbacks!.onMetresChange!;

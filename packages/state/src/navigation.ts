@@ -7,7 +7,7 @@ import { isBare, type Spot } from '@av/pilot';
 import { clockNow, msOf, showMoment } from './clock.ts';
 import { feed } from './feed.ts';
 import { completeAt, launchOfTurnpoint } from './placeat.ts';
-import { isWide } from './size.ts';
+import { inPane, isWide } from './size.ts';
 import {
   assign,
   cancelRouteDrag,
@@ -25,26 +25,35 @@ import {
 import { wholeHour } from './time.ts';
 
 let visit = 0;
-/** Test a completion against its original visit, including leaving and reopening the same place. */
-export function stillHere(): () => boolean {
+/** A delayed gesture belongs to the view that received it. Successive edits can share that view. */
+export function sameView(): () => boolean {
   const start = visit;
-  const { pane, page, full, isPicking, site, relief } = S;
-  const { points, selected } = S.route;
+  const pane = inPane();
+  const { page, full, isPicking, relief } = S;
   return () =>
     visit === start &&
-    S.pane === pane &&
+    inPane() === pane &&
     S.page === page &&
     S.full === full &&
     S.isPicking === isPicking &&
-    S.relief === relief &&
-    S.route.points === points &&
-    S.route.selected === selected &&
-    (!site || S.site?.id === site.id);
+    S.relief === relief;
+}
+/** A delayed command must also match its original selection. */
+export function stillHere(): () => boolean {
+  const current = sameView();
+  const { site } = S;
+  const { points, selected } = S.route;
+  return () =>
+    current() && S.route.points === points && S.route.selected === selected && (!site || S.site?.id === site.id);
 }
 
 export function showSection(page: typeof S.page): void {
   if (page !== S.page) visit++;
   S.page = page;
+}
+export function toggleLayers(): void {
+  visit++;
+  assign(S, { isPicking: !S.isPicking, more: null });
 }
 export function openPage(page: FullPage): void {
   if (S.full === page) return;

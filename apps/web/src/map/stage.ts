@@ -12,6 +12,7 @@ import {
   positionIn,
   render,
   S,
+  sameView,
   shownLayer
 } from '@av/state';
 import type { LandTheme } from '@av/tokens';
@@ -53,6 +54,7 @@ function create(): Stage {
   const made = new Stage(
     S.map,
     {
+      tapGuard: sameView,
       tap: at => act(tapFor(`tap:${placeText(at)}`)),
       longPress: at => act(`here:${placeText(at)}`),
       pressMark({ dataset: { mark } }) {

@@ -83,6 +83,32 @@ describe('the line', () => {
     await go('route-undo');
     expect(S.routes).toEqual(saved);
   });
+  it.each(['opening Share', 'closing Layers', 'toggling Layers twice'])(
+    'drops a map tap after %s before the double-tap timeout',
+    async action => {
+      await open('route', 'route-load:stubai');
+      const { points } = S.route;
+      if (action === 'closing Layers') await go('layers');
+      finger(find('[data-map]')).down(80, 300).up();
+      if (action === 'opening Share') await tap('[data-act="show:share"]');
+      else {
+        if (action === 'toggling Layers twice') await press('l');
+        await press('Escape');
+      }
+      await pass(400);
+      expect([S.full, S.isPicking]).toEqual([action === 'opening Share' ? 'share' : null, false]);
+      expect(S.route.points).toBe(points);
+    }
+  );
+  it('adds two quick taps at different turnpoints on the same map', async () => {
+    await open('route', 'route-load:stubai');
+    const map = find('[data-map]');
+    finger(map).down(80, 300).up();
+    await pass(100);
+    finger(map).down(180, 300).up();
+    await pass(400);
+    expect(line()).toHaveLength(6);
+  });
   it('guards the hidden route against drag and Undo while Layers covers it', async () => {
     await open('route', 'route-load:stubai', 'layers');
     const { points, history } = S.route;

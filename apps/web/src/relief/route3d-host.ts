@@ -94,8 +94,9 @@ let prevIsPoint: boolean | null = null;
 let hours: readonly { readonly t: number; readonly metres: number }[] = [];
 const northRef = { current: 0 };
 
+const pointClockInterrupted = () => S.t !== pointTime || (R3D.playing && S.full === 'share');
 function syncMetresToHost(metres: number): void {
-  if (R3D.isPoint && (!R3D.playing || S.t !== pointTime)) return;
+  if (R3D.isPoint && (!R3D.playing || pointClockInterrupted())) return;
   lastFrom3dM = metres;
   if (!R3D.isPoint) {
     moveWing(metres);
@@ -168,7 +169,7 @@ function bindHostEvents(): () => void {
 
 /** A manual selection can keep the same playhead distance on another day. */
 function syncPointClock(active: BuiltActive): void {
-  if (active.isPoint && pointTime !== null && pointTime !== S.t) {
+  if (active.isPoint && pointTime !== null && pointClockInterrupted()) {
     R3D.playing = false;
     lastFrom3dM = active.selectedMetres;
     ctrl?.setState({ playing: false, metres: active.selectedMetres });

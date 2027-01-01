@@ -23,6 +23,8 @@ interface GestureHandlers<T> {
   pinch(by: number, middle: Point, dx: number, dy: number): void;
   /** Wheel, or double tap and drag: zooms around a position, or around the centre. */
   zoom(by: number, at: Point | null): void;
+  /** Whether a tap that started now is still valid on release and after the double-tap delay. */
+  tapGuard?(): () => boolean;
   /** A tap outside of marks. */
   tap(target: T): void;
   /** A tap on a mark, or Enter. */
@@ -102,7 +104,8 @@ export class Gestures<T> {
   /** The touch that can still become a long press: its start, and what it does then. */
   private holding: { readonly since: number; press(): void } | null = null;
   /** A tap that waits for a second one. */
-  private firstTap: (Moment & { readonly timer: ReturnType<typeof setTimeout> }) | null = null;
+  private firstTap: (Moment & { readonly timer: ReturnType<typeof setTimeout>; valid(): boolean }) | null = null;
+  private validTap = () => true;
   /** Element rect cached only for active pointers; cleared when touches become empty. */
   private boxFrame: BoxFrame | null = null;
 
@@ -163,6 +166,7 @@ export class Gestures<T> {
     this.isStill = true;
     this.isHeld = false;
     this.start = at;
+    this.validTap = this.handlers.tapGuard?.() ?? (() => true);
     this.trail = [{ t: now, at }];
     this.mark = this.closest(event, this.options.marks);
     this.isButton = this.closest(event, this.options.buttons) !== null;
@@ -171,7 +175,12 @@ export class Gestures<T> {
       return;
     }
     const { firstTap } = this;
-    if (firstTap && !this.mark && now - firstTap.t < DOUBLE_TAP_MS && distance(at, firstTap.at) < DOUBLE_TAP_PX) {
+    if (
+      firstTap?.valid() &&
+      !this.mark &&
+      now - firstTap.t < DOUBLE_TAP_MS &&
+      distance(at, firstTap.at) < DOUBLE_TAP_PX
+    ) {
       clearTimeout(firstTap.timer);
       this.firstTap = null;
       this.mode = 'zoom';
@@ -195,7 +204,7 @@ export class Gestures<T> {
         if (this.holding !== own) return;
         this.holding = null;
         this.isHeld = true;
-        if (mark || this.dragged || !handlers.longPress) return;
+        if (mark || this.dragged || !handlers.longPress || !this.validTap()) return;
         this.mode = 'held';
         handlers.longPress(target);
       }
@@ -285,7 +294,7 @@ export class Gestures<T> {
   /** A touch that did not move. */
   private endTap(at: Point): void {
     const { mode, mark, handlers } = this;
-    if (this.isHeld || this.isButton) return;
+    if (this.isHeld || this.isButton || !this.validTap()) return;
     if (mode === 'zoom') handlers.doubleTap(at);
     else if (mode === 'slide') this.clickRight(at);
     else if (mark) {
@@ -302,11 +311,12 @@ export class Gestures<T> {
   private tap(at: Point): void {
     const target = this.handlers.placeAt(at);
     if (target === null) return;
+    const valid = this.validTap;
     const timer = setTimeout(() => {
-      this.firstTap = null;
-      this.handlers.tap(target);
+      if (this.firstTap?.timer === timer) this.firstTap = null;
+      if (valid()) this.handlers.tap(target);
     }, DOUBLE_TAP_MS);
-    this.firstTap = { t: performance.now(), at, timer };
+    this.firstTap = { t: performance.now(), at, timer, valid };
   }
 
   private wheel(event: WheelEvent): void {

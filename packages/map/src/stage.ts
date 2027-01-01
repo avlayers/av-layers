@@ -54,6 +54,8 @@ export type Parts = 'all' | 'labels';
 /** Something on the map that can be dragged. */
 export type MapDrag = Drag<Pos>;
 interface MapHandlers {
+  /** Capture the view that should receive a delayed tap. */
+  tapGuard?(): () => boolean;
   /** A tap on the map. */
   tap(at: Pos): void;
   /** A tap on a mark, or Enter. */
@@ -135,6 +137,7 @@ export class Stage {
           this.zoom(by, ...middle);
         },
         zoom: (by, at) => this.zoom(by, ...(at ?? [])),
+        ...(handlers.tapGuard && { tapGuard: handlers.tapGuard }),
         tap: at => handlers.tap(at),
         pressMark: mark => handlers.pressMark(mark),
         doubleTap: at => this.zoom(DOUBLE_TAP_ZOOM, ...at),

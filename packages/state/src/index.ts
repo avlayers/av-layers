@@ -52,10 +52,12 @@ export {
   openPage,
   openPane,
   putOverPanes,
+  sameView,
   showMap,
   stillHere,
   showSection,
   timeOf,
+  toggleLayers,
   unfoldPages,
   type Opening
 } from './navigation.ts';
