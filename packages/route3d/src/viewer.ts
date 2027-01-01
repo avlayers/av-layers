@@ -127,7 +127,6 @@ interface LabelAnchor {
   readonly priority: number;
   el: HTMLButtonElement | null;
   shown: boolean;
-  changedAt: number;
   /** Last written opacity and half-pixel position, to skip unchanged style writes. */
   lastOp: string;
   lastX: number;
@@ -865,7 +864,6 @@ export function createRoute3DViewer(
         priority: 100 - idx,
         el: null,
         shown: false,
-        changedAt: 0,
         lastOp: '',
         lastX: Number.NaN,
         lastY: Number.NaN
@@ -885,7 +883,6 @@ export function createRoute3DViewer(
         priority: lm.priority ?? (lm.kind === 'launch' ? 75 : lm.kind === 'peak' ? 55 : 35),
         el: null,
         shown: false,
-        changedAt: 0,
         lastOp: '',
         lastX: Number.NaN,
         lastY: Number.NaN
@@ -1234,8 +1231,8 @@ export function createRoute3DViewer(
     pAttr.needsUpdate = true;
   };
 
-  /** Places the labels; one that would overlap holds its place for 320 ms first. */
-  const projectLabels = (showNonTp: boolean, minDistM: number, now: number) => {
+  /** Place higher-priority labels first. A hidden label needs 4 px of extra room to reappear without flicker. */
+  const projectLabels = (showNonTp: boolean, minDistM: number) => {
     const pad = viewState.padding;
     placedLabelBuf.length = 0;
 
@@ -1263,19 +1260,16 @@ export function createRoute3DViewer(
         }
       }
       if (wantShow) {
+        const gap = anchor.shown ? 0 : 4;
         for (let j = 0; j < placedLabelBuf.length; j += 2) {
-          if (Math.abs(sx - placedLabelBuf[j]!) < 118 && Math.abs(sy - placedLabelBuf[j + 1]!) < 32) {
+          if (Math.abs(sx - placedLabelBuf[j]!) < 118 + gap && Math.abs(sy - placedLabelBuf[j + 1]!) < 32 + gap) {
             wantShow = false;
             break;
           }
         }
       }
-      if (wantShow !== anchor.shown && now - anchor.changedAt < 320 && anchor.shown && projVec.z >= -1 && projVec.z <= 1) {
-        wantShow = true;
-      }
       if (wantShow !== anchor.shown) {
         anchor.shown = wantShow;
-        anchor.changedAt = now;
         anchor.lastOp = '';
         anchor.lastX = Number.NaN;
         el.style.display = wantShow ? 'flex' : 'none';
@@ -1460,7 +1454,7 @@ export function createRoute3DViewer(
         lastQuadNow = now;
         terrain.update(camera, pxPerRadian());
       }
-      projectLabels(true, 180, now);
+      projectLabels(true, 180);
       if (windSilk && data.layers.wind && terrain?.isCovered) {
         windSilk.update(
           viewState.reducedMotion ? 0 : animTimeS,
@@ -1687,7 +1681,7 @@ export function createRoute3DViewer(
         terrain.update(camera, pxPerRadian());
       }
 
-      projectLabels(data.layers.labels, 240, now);
+      projectLabels(data.layers.labels, 240);
 
       if (windSilk && data.layers.wind && terrain?.isCovered) {
         windSilk.update(
