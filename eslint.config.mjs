@@ -73,6 +73,16 @@ const READABLE = {
 };
 // The two front ends share packages, link formats and stored data, but no code (docs/swap.md).
 const NO_V1 = ['**/preview/**', '@av/preview'];
+const OFFLINE_STORAGE = ['caches', 'indexedDB'];
+const VIEW_MESSAGE = 'Keep shared changes outside views (apps/web/README.md, Write a view).';
+const VIEW_ACTIONS = [
+  'feed', 'viewFeed', 'beginDraw', 'endDraw', 'connect',
+  'define', 'defineLazy', 'defineRest', 'beforeDraw', 'provideBars',
+  'act', 'actText', 'assign', 'render', 'toast', 'scrubTo', 'selectTurn',
+  'openPane', 'closePane', 'closeAll', 'openPage', 'closePage', 'showMap', 'foldPages', 'unfoldPages', 'leaveSections',
+  'startScrub', 'endScrub', 'moveHours', 'pickDay', 'stopPlay', 'openRoute', 'keepRoute', 'showLine', 'hold', 'reset',
+  'holdDays', 'putOverPanes', 'moveList', 'firstPlace', 'showMoment', 'setView', 'setKeyboard', 'film', 'animate', 'invalidate', 'syncClock'
+];
 const NOT_FROM_PACKAGES = ['**/apps/**', '**/scripts/**'];
 const STATE_WRITES = {
   selector:
@@ -112,12 +122,6 @@ export default tseslint.config(
     ignores: ['**/*.test.{ts,tsx}'],
     plugins: { av: { rules: { layers, views } } },
     rules: { 'av/layers': 'error' }
-  },
-  {
-    files: ['apps/web/src/**/*.tsx'],
-    // These draw on a canvas or hold one.
-    ignores: ['**/*.test.tsx', 'apps/web/src/map/{MapView,scene}.tsx'],
-    rules: { 'av/views': 'error' }
   },
   {
     files: ['packages/{client,packs,records,windgram,xc}/src/**/*.{ts,tsx}', 'apps/preview/src/**/*.{ts,tsx}'],
@@ -171,8 +175,28 @@ export default tseslint.config(
     files: ['packages/**/*.{ts,tsx}', 'apps/{preview,web}/src/**/*.{ts,tsx}'],
     ignores: ['packages/packs/src/**', 'apps/preview/src/sw/**', 'apps/preview/src/features/packs/**', 'apps/web/src/shell/{wipe,worker}.ts'],
     rules: {
-      'no-restricted-globals': ['error', 'caches', 'indexedDB'],
+      'no-restricted-globals': ['error', ...OFFLINE_STORAGE],
       'no-restricted-properties': ['error', { object: 'navigator', property: 'serviceWorker' }, { object: 'navigator', property: 'storage' }]
+    }
+  },
+  {
+    files: ['apps/web/src/**/*.tsx'],
+    // The map owns its canvas and input. Views inherit the web restrictions as well.
+    ignores: ['**/*.test.tsx', 'apps/web/src/map/{MapView,scene}.tsx'],
+    rules: {
+      'av/views': 'error',
+      'no-restricted-imports': ['error', {
+        paths: [
+          { name: '@av/state', importNames: VIEW_ACTIONS, message: VIEW_MESSAGE },
+          { name: '@av/state/store', importNames: ['choose', 'write'], message: VIEW_MESSAGE }
+        ],
+        patterns: [
+          { group: NO_V1 },
+          { group: ['**/dom/touch.ts'], importNames: ['slider', 'explain'], message: VIEW_MESSAGE },
+          { group: ['**/map/tools.ts'], importNames: ['tool'], message: VIEW_MESSAGE }
+        ]
+      }],
+      'no-restricted-globals': ['error', ...OFFLINE_STORAGE, 'fetch', 'localStorage', 'sessionStorage']
     }
   },
   {
