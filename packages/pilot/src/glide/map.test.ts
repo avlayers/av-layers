@@ -141,8 +141,12 @@ describe('the grid of a glide', () => {
     expect([high.cell, high.side * high.cell]).toEqual([8, 688]);
     /* past the grid, also where it rounds to its edge cell, and not where the ground is known */
     expect([720, 690, 600].map(units => isPastGround(high, eastOf(units)))).toEqual([true, true, false]);
-    /* a range that ends inside its grid keeps a wall */
-    expect(isPastGround(from(1600, within(50)), eastOf(60))).toBe(false);
+    /* a range that ends inside its grid, and a hole in the ground inside it, keep a wall */
+    const holed: Relief = { at: at => (Math.abs(at - x - 300) < 5 || Math.abs(at - x) >= 689 ? null : 600) };
+    expect([isPastGround(from(1600, within(50)), eastOf(60)), isPastGround(from(9000, holed), eastOf(300))]).toEqual([
+      false,
+      false
+    ]);
   });
   it('includes ridges narrower than a cell', () => {
     const narrow: Relief = { at: at => (at > x + 30.4 && at < x + 31.6 ? 3000 : 600) };

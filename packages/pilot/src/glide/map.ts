@@ -93,9 +93,19 @@ const reachesEdge = ({ height, ground: { n } }: Reach): boolean =>
     .flat()
     .some(k => isReached(height[k]!));
 
-/** Whether a goal's ground is not loaded while the range reaches the edge of the largest search: nothing tells if the goal is in reach. */
-export const isPastGround = (map: GlideMap, [x, y]: Pos): boolean =>
-  map.relief.at(x, y) === null && reachesEdge(map.reach);
+/**
+ * Whether a goal lies past the ground of the largest search, which the range reaches in some direction: nothing tells if it is in reach. A
+ * goal in the outer half of the edge cell counts, because its path ends in that cell. Unknown ground inside the grid stays a wall.
+ */
+export function isPastGround(map: GlideMap, [gx, gy]: Pos): boolean {
+  const {
+    at: [x, y],
+    cell,
+    side
+  } = map;
+  const isOut = Math.max(Math.abs(gx - x), Math.abs(gy - y)) > (side - 0.5) * cell;
+  return isOut && map.relief.at(gx, gy) === null && reachesEdge(map.reach);
+}
 
 /** The position of a place, m east and north of a start. */
 function positionIn([x, y]: Pos): (east: number, north: number) => Pos {
