@@ -34,7 +34,7 @@ export function part<T>(load: () => Promise<T>): Part<T> {
 export function request<T>(feature: Part<T>): () => void {
   const controller = new AbortController();
   const { signal } = controller;
-  void loadWithRetry(() => feature.load(), toastNotLoaded, signal).then(
+  void loadWithRetry(feature.load, toastNotLoaded, signal).then(
     () => {
       if (!signal.aborted) render();
     },

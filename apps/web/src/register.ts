@@ -19,7 +19,7 @@ export const panes: Views['panes'] = {
 export const relief: Views['relief'] = part(() => import('./relief/Relief.tsx').then(m => m.reliefParts));
 const more = (id: MorePage) => () => import('./pages/more/index.ts').then(m => m.PAGES[id]);
 function page(name: string, load: () => Promise<ComponentType>) {
-  return { name, view: part(load) };
+  return Object.assign(part(load), { name });
 }
 export const pages: Views['pages'] = {
   search: page('Search', () => import('./pages/search/Search.tsx').then(m => m.Search)),
@@ -45,12 +45,12 @@ defineLazy(['route-xc'], () => Promise.all([panes.route.load(), xcFinder.load()]
 defineLazy(['zone'], panes.zone.load);
 defineLazy(['frame'], panes.frame.load);
 defineLazy(['relief', 'stand', 'north', 'relief-aim', 'relief-zoom', 'relief-step', 'relief-tap'], relief.load);
-defineLazy(['units', 'words'], pages.settings.view.load);
-defineLazy(['guide'], pages.guide.view.load);
+defineLazy(['units', 'words'], pages.settings.load);
+defineLazy(['guide'], pages.guide.load);
 defineLazy(['wipe'], () => import('./shell/wipe.ts'));
 
 /** Loads one after the other while the app is idle, so they open at once and work offline. */
 export async function warmUp(): Promise<void> {
-  for (const view of [...Object.values(panes), ...Object.values(pages).map(entry => entry.view), relief, onDemand])
+  for (const view of [...Object.values(panes), ...Object.values(pages), relief, onDemand])
     await view.load().catch(() => {});
 }

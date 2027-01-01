@@ -3,7 +3,7 @@ import { isWindShown, shownLayer } from '@av/state/view';
 import { part, usePart } from '../parts/lazy.ts';
 import { valueReader, windNow } from './fields.ts';
 
-const centre = part(async () => (await import('./Centre.tsx')).Centre);
+const centre = part(() => import('./Centre.tsx').then(m => m.Centre));
 export function useCentre(): typeof centre.value {
   const id = shownLayer();
   return usePart(centre, !!centre.value || !!(id && valueReader(id)) || !!(isWindShown() && windNow()));

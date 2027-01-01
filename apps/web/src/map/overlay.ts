@@ -3,11 +3,7 @@ import { part, request } from '../parts/lazy.ts';
 export function overlay<T>(load: () => Promise<T>) {
   const feature = part(load);
   let stop: (() => void) | undefined;
-  return {
-    load: feature.load,
-    get value() {
-      return feature.value;
-    },
+  return Object.assign(feature, {
     prepare(wanted: boolean) {
       if (wanted && !feature.value) stop ??= request(feature);
       else if (stop) {
@@ -16,7 +12,7 @@ export function overlay<T>(load: () => Promise<T>) {
       }
       return feature.value;
     }
-  };
+  });
 }
 
 export const onDemand = overlay(() => import('./ondemand.ts').then(m => m.ON_DEMAND));

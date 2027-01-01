@@ -41,7 +41,7 @@ interface ReliefParts {
 }
 export interface Views {
   readonly panes: Readonly<Record<InPane, Part<PaneView>>>;
-  readonly pages: Readonly<Record<FullPage, { readonly name: string; readonly view: Part<ComponentType> }>>;
+  readonly pages: Readonly<Record<FullPage, Part<ComponentType> & { readonly name: string }>>;
   readonly relief: Part<ReliefParts>;
 }
 let registry: Views;
@@ -51,7 +51,7 @@ export function registerViews(views: Views): void {
 export const nameOfPage = (id: FullPage): string | undefined => registry?.pages[id].name;
 export const reliefView = (): ReliefParts | null => S.relief && registry.relief.value;
 export const paneView = (name: InPane | null): PaneView | null => name && registry.panes[name].value;
-export const pageView = (name: FullPage | null): ComponentType | null => name && registry.pages[name].view.value;
+export const pageView = (name: FullPage | null): ComponentType | null => name && registry.pages[name].value;
 
 const opening = new Set<Part<unknown>>();
 function prepare(view: Part<unknown>, close: () => void): void {
@@ -74,6 +74,6 @@ export function prepareViews(): void {
   const { panes, pages, relief } = registry;
   const pane = inPane();
   if (pane) prepare(panes[pane], () => act('leave'));
-  if (S.full) prepare(pages[S.full].view, () => act('shut'));
+  if (S.full) prepare(pages[S.full], () => act('shut'));
   if (S.relief) prepare(relief, closeRelief);
 }

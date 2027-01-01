@@ -20,7 +20,7 @@ afterEach(() => {
 });
 it('reads all descriptors without starting imports, including during layout and Back', () => {
   S.relief = 'open';
-  const loads = [panes.route, pages.share.view, relief].map(feature => vi.spyOn(feature, 'load'));
+  const loads = [panes.route, pages.share, relief].map(feature => vi.spyOn(feature, 'load'));
   expect([paneView('route'), pageView('share'), reliefView()]).toEqual([null, null, null]);
   for (const load of loads) expect(load).not.toHaveBeenCalled();
   S.relief = null;
@@ -37,7 +37,7 @@ it('warms once, shares in-flight work and retries failed imports on the next ope
   expect(load).toHaveBeenCalledTimes(2);
 });
 it('drops a late load failure after navigating away without replacing Undo', async () => {
-  const load = vi.spyOn(pages.search.view, 'load').mockRejectedValue(new Error('offline'));
+  const load = vi.spyOn(pages.search, 'load').mockRejectedValue(new Error('offline'));
   S.full = 'search';
   prepareViews();
   prepareViews();
