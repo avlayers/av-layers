@@ -10,9 +10,9 @@ let cache: MemoryCache;
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW); cache = new MemoryCache(); vi.stubGlobal('caches', { default: cache }); });
 afterEach(() => { vi.useRealTimers(); });
 
-async function call(fixture: Fixture, path: string, options: { app?: ReturnType<typeof createApp>; cache?: 'off'; method?: string; deploymentId?: string; signal?: AbortSignal } = {}): Promise<Response> {
+async function call(fixture: Fixture, path: string, options: { app?: ReturnType<typeof createApp>; cache?: 'off'; method?: string; headers?: HeadersInit; deploymentId?: string; signal?: AbortSignal } = {}): Promise<Response> {
   const owners = waitContext(), env = workerEnv(fixture.bucket, { AV_RESPONSE_CACHE: options.cache, AV_DEPLOYMENT_ID: options.deploymentId });
-  const response = await (options.app ?? fixture.app).fetch(apiRequest(path, { method: options.method, signal: options.signal }), env, owners.ctx);
+  const response = await (options.app ?? fixture.app).fetch(apiRequest(path, { method: options.method, headers: options.headers, signal: options.signal }), env, owners.ctx);
   const bytes = await response.arrayBuffer();
   await Promise.all(owners.owners);
   return new Response(response.status === 304 ? null : bytes, { status: response.status, headers: response.headers });
@@ -38,6 +38,19 @@ it.each(metadata)('reuses bounded edge responses while browsers revalidate: %s',
   expect(cache.puts).toBe(1);
 });
 
+it.each(metadata)('keeps one ETag for a run after the edge entry lapses, so browsers get 304: %s', async path => {
+  const fixture = createV5Fixture();
+  const first = await call(fixture, path);
+  const etag = first.headers.get('etag')!;
+  expect(await first.text()).not.toMatch(/ageSeconds|cycleAgeSeconds|horizonRemainingSeconds/);
+  vi.setSystemTime(NOW + 20_000);
+  const rebuilt = await call(fixture, path, { headers: { 'if-none-match': etag } });
+  expect(rebuilt.headers.get('x-av-response-cache')).toBe('miss');
+  expect(rebuilt.status).toBe(304);
+  expect(rebuilt.headers.get('etag')).toBe(etag);
+  expect(await rebuilt.text()).toBe('');
+});
+
 it('keeps expansion variants separate and caps edge freshness by pointer age', async () => {
   const fixture = createV5Fixture();
   await call(fixture, '/v1/models/gfs/latest');
@@ -55,7 +68,6 @@ it('keeps expansion variants separate and caps edge freshness by pointer age', a
   const refreshed = await call(fixture, '/v1/models/gfs/latest');
   expect(refreshed.headers.get('x-av-response-cache')).toBe('miss');
   expect(refreshed.headers.get('cache-control')).toContain('s-maxage=15,');
-  expect(await refreshed.json()).toMatchObject({ freshness: { ageSeconds: 15 } });
 });
 
 it('changes cached discovery when latest or retained membership changes after refresh', async () => {
