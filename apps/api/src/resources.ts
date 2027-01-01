@@ -152,13 +152,26 @@ interface QueuedRead<T> {
   promise: Promise<T>;
 }
 
+interface ActiveRead<T> {
+  promise: Promise<T>;
+  deadlineError?: Error;
+  group?: { consumers: number; cancel(): void };
+}
+
 /** Share only completed plain values, never an R2 object, response or readable stream. */
 export class MaterializedReads<T> {
-  private pending = new Map<string, { promise: Promise<T>; deadlineError?: Error }>();
+  private pending = new Map<string, ActiveRead<T>>();
   private queued = new Map<string, QueuedRead<T>>();
   private queue: QueuedRead<T>[] = [];
   private waiters = 0;
   constructor(readonly maxPending = 16, readonly timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS, readonly maxWaiters = 1024, readonly maxQueued = 64) {}
+  /** A group owns only waiters on other pools. Abandon those waiters once the last client leaves. */
+  static groups<T>(limit: number): MaterializedReads<T> {
+    const reads = new MaterializedReads<T>(limit, DEFAULT_REQUEST_TIMEOUT_MS, limit, 0);
+    reads.grouped = true;
+    return reads;
+  }
+  private grouped = false;
   run(key: string, load: (signal: AbortSignal) => Promise<T>, ctx?: WaitContext, waiterSignal?: AbortSignal): Promise<T> {
     if (waiterSignal?.aborted) return Promise.reject(waiterSignal.reason);
     const existing = this.pending.get(key);
@@ -166,7 +179,7 @@ export class MaterializedReads<T> {
     if (this.waiters >= this.maxWaiters) return Promise.reject(new ResourceLimitError('Too many concurrent object waiters'));
     if (existing) {
       this.waiters++; if (ctx?.metrics) ctx.metrics.coalesced++;
-      return waitFor(existing.promise, waiterSignal).finally(() => { this.waiters--; });
+      return this.follow(existing, waiterSignal);
     }
     const waiting = this.queued.get(key);
     if (waiting && !waiting.settled) {
@@ -212,12 +225,26 @@ export class MaterializedReads<T> {
   }
   private own(key: string, load: (signal: AbortSignal) => Promise<T>, ctx?: WaitContext, waiterSignal?: AbortSignal): Promise<T> {
     const entry = this.execute(key, load, ctx);
-    return waitFor(entry.promise, waiterSignal).finally(() => { this.waiters--; });
+    return this.follow(entry, waiterSignal);
   }
-  private execute(key: string, load: (signal: AbortSignal) => Promise<T>, ctx?: WaitContext, timeoutMs = this.timeoutMs): { promise: Promise<T>; deadlineError?: Error } {
+  private follow(entry: ActiveRead<T>, signal?: AbortSignal): Promise<T> {
+    const { group } = entry;
+    if (group) group.consumers++;
+    return waitFor(entry.promise, signal).finally(() => {
+      this.waiters--;
+      if (group && --group.consumers === 0 && signal?.aborted) group.cancel();
+    });
+  }
+  private execute(key: string, load: (signal: AbortSignal) => Promise<T>, ctx?: WaitContext, timeoutMs = this.timeoutMs): ActiveRead<T> {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
-    const entry: { promise: Promise<T>; deadlineError?: Error } = { promise: undefined as unknown as Promise<T> };
+    const entry: ActiveRead<T> = { promise: undefined as unknown as Promise<T> };
+    if (this.grouped) entry.group = { consumers: 0, cancel: () => {
+      if (this.pending.get(key) === entry) {
+        this.pending.delete(key);
+        controller.abort();
+      }
+    } };
     const deadline = new Promise<never>((_, reject) => { timer = setTimeout(() => {
       const error = new ResourceLimitError('Object read deadline exceeded');
       entry.deadlineError = error;
@@ -226,7 +253,7 @@ export class MaterializedReads<T> {
     }, timeoutMs); });
     // R2 get() cannot be cancelled. A caller deadline must not release its
     // owner's admission slot while that underlying operation is still alive.
-    const operation = (async () => load(controller.signal))().finally(() => { this.pending.delete(key); this.drain(); });
+    const operation = (async () => load(controller.signal))().finally(() => { if (this.pending.get(key) === entry) this.pending.delete(key); this.drain(); });
     entry.promise = Promise.race([operation, deadline]).catch(error => { controller.abort(error); throw error; }).finally(() => { clearTimeout(timer); });
     this.pending.set(key, entry);
     ctx?.waitUntil(operation.then(() => undefined, () => undefined));

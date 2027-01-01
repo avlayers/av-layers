@@ -5,7 +5,7 @@ import { renderedFrames } from '@av/contracts/publication';
 import { ensureLive } from './http';
 import { fail, UNREADABLE_MAP_DATA } from './problem';
 import { optionalMapData, requireMapData } from './publication';
-import { binaryRead, ByteCache, ISOLATE_CACHE_BUDGETS, perBucket, countCacheHit, mapBounded, reserveOptionalAllocation, MaterializedReads, MAX_BINARY_READ_CONCURRENCY, MAX_BINARY_READ_WAITERS, parseBoundedJson, readVerifiedObject, readVerifiedRange, type WaitContext } from './resources';
+import { binaryRead, ByteCache, ISOLATE_CACHE_BUDGETS, perBucket, countCacheHit, mapBounded, reserveOptionalAllocation, MaterializedReads, MAX_BINARY_READ_WAITERS, parseBoundedJson, readVerifiedObject, readVerifiedRange, type WaitContext } from './resources';
 import { matchStorageBytes, storeStorageBytes } from './storage-cache';
 
 type Entry = StoredModelPointer['retained'][number];
@@ -236,7 +236,7 @@ const pairs = new WeakMap<R2Bucket, MaterializedReads<WindPair>>();
 /** Share a cold pair through the slower of the two reads. Neither read waits inside another binary read slot. */
 function coldWind(bucket: R2Bucket, key: string, length: number, index: (abort: AbortSignal) => Promise<Uint8Array>,
   range: (abort: AbortSignal) => Promise<Uint8Array>, ctx: WaitContext, signal: AbortSignal): Promise<WindPair> {
-  const reads = perBucket(pairs, bucket, () => new MaterializedReads<WindPair>(MAX_BINARY_READ_CONCURRENCY, undefined, MAX_BINARY_READ_WAITERS));
+  const reads = perBucket(pairs, bucket, () => MaterializedReads.groups<WindPair>(MAX_BINARY_READ_WAITERS));
   return reads.run(key, async owner => {
     // Leave room for both body readers. With no spare permit, wait for the index as usual.
     const release = reserveOptionalAllocation(length, length + WIND_INDEX_ENTRIES * 32);
