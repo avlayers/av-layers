@@ -1,6 +1,6 @@
 /** The app with live data: stored settings first, then the link, then the view. Changes are stored from then on. */
 import { loadWithRetry, waitingFeed } from '@av/feed';
-import { act, connect, feed, firstPlace, isCommand, render, S, startHour } from '@av/state';
+import { act, connect, feed, firstPlace, isCommand, isMapMoving, render, S, startHour } from '@av/state';
 import { readLink } from '@av/state/link';
 import { borrowSettings, countVisit, isFirstVisit, localStore, restore } from '@av/state/store';
 import { start } from './app.ts';
@@ -40,7 +40,8 @@ function run(root: HTMLElement): void {
       api: API_BASE,
       airspace: import.meta.env.VITE_AIRSPACE ?? '',
       memory,
-      landAfter: settled
+      landAfter: settled,
+      isMoving: isMapMoving
     })
   );
   const store = localStore();

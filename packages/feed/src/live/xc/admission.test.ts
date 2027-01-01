@@ -7,6 +7,7 @@ import { encodeXcTile, xcTileBounds } from '@av/contracts/xc-file';
 import { buildOf, CYCLE, firstHours } from '../../../test/served.ts';
 import { boxAround, createXcTestHarness, DEFAULT_XC_OPTS, makeXcTestTile } from '../../../test/xc.ts';
 import { hasFailed, valueOf } from '../../reading.ts';
+import { SETTLE_MS } from '../runs/reach.ts';
 
 const build = buildOf({ model: 'icon-eu', id: 'eu', cycle: CYCLE, hours: firstHours(10) });
 const t = Date.parse(build.manifest.frames[0]!.validTime);
@@ -19,6 +20,12 @@ beforeEach(() => {
   vi.useFakeTimers();
 });
 afterEach(() => vi.useRealTimers());
+/** Prefetch waits for the coverage checks of what it reads, which wait for the map to settle. */
+async function prefetched(requests: { prefetch(under: (read: () => void) => void): Promise<boolean> }): Promise<void> {
+  const done = requests.prefetch(repeat => repeat());
+  await vi.advanceTimersByTimeAsync(SETTLE_MS);
+  await done;
+}
 
 it('charges competing compressed details once each and recovers when space returns', async () => {
   const fetch = vi.fn((_options: unknown, _build: unknown, request: Request) => {
@@ -40,7 +47,7 @@ it('charges competing compressed details once each and recovers when space retur
   other.resize(charge);
   // A passive inspection or a refresh of the same run must not consume the newly available slot.
   h.requests.peek(read);
-  await h.requests.prefetch(repeat => repeat());
+  await prefetched(h.requests);
   expect(h.requests.held('xc-detail')).toHaveLength(2);
   expect(fetch).toHaveBeenCalledTimes(3);
   await vi.waitFor(() => {
@@ -130,7 +137,7 @@ it.each(['pending', 'retained', 'stored', 'impossible', 'offline', 'same draw', 
     if (mode === 'peek' || mode === 'prefetch') {
       h.requests.beginDraw();
       if (mode === 'peek') h.requests.peek(() => read(east));
-      else await h.requests.prefetch(repeat => repeat());
+      else await prefetched(h.requests);
       h.requests.endDraw();
     } else {
       view = mode === 'overview' ? boxAround(47, 10, 80) : east;
@@ -237,7 +244,8 @@ it('stops redrawing when two views disagree on a skipped sibling under pressure'
   expect(fetch).toHaveBeenCalledTimes(3);
   includeNarrow = true;
   draw();
-  await vi.advanceTimersByTimeAsync(200);
+  /* the narrow view's coverage check is asked once the views settle */
+  await vi.advanceTimersByTimeAsync(400);
   expect(fetch).toHaveBeenCalledTimes(4);
   const settled = draw.mock.calls.length;
   await vi.advanceTimersByTimeAsync(200);
