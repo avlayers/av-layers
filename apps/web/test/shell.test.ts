@@ -227,7 +227,8 @@ describe('a key', () => {
     await press('п', { code: 'KeyG' });
     expect(S.pane).toBe('glide');
     await open('open:elfer');
-    focus('.sky');
+    focus('.sky g[role=button][tabindex="0"]');
+    expect(focused()?.closest('.sky')).toBeTruthy();
     await press('Enter');
     expect(S.page).toBe('windgram');
   });

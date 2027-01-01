@@ -101,7 +101,7 @@ interface Shift {
 }
 export const group = (name: string, content: string, data: Data = {}): string =>
   `<g${attributes(name, data)}>${content}</g>`;
-export interface SliderValue {
+interface SliderValue {
   readonly label: string;
   readonly now: number;
   /** The lowest and the highest value. */

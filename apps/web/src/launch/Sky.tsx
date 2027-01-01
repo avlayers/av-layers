@@ -75,7 +75,7 @@ export function Sky({ spot, w }: { readonly spot: Spot; readonly w: number }) {
           surface={
             days
               ? undefined
-              : { role: 'button', tabIndex: 0, 'aria-label': spot.name, 'data-act': `page:${S.lastPage}` }
+              : { role: 'button', tabindex: 0, 'aria-label': spot.name, 'data-act': `page:${S.lastPage}` }
           }
           {...(art.label && { 'aria-label': labelAt(art.label, spot, whole) })}
         />
