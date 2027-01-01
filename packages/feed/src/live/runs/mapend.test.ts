@@ -1,7 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
-import type { ApiClient, PinnedBuild } from '@av/client';
-import { buildOf, CYCLE, firstHours, HOUR, NO_STORAGE, NOW, PLACE } from '../../../test/served.ts';
-import { rowOf } from '../../../test/runs.ts';
+import { describe, expect, it } from 'vitest';
+import type { PinnedBuild } from '@av/client';
+import { buildOf, CYCLE, firstHours, HOUR, PLACE } from '../../../test/served.ts';
+import { server as runServer } from '../../../test/runs.ts';
 import { until } from '../../../test/until.ts';
 import { clockAt } from '../../clock.ts';
 import type { Choice } from '../../feed.ts';
@@ -9,29 +9,10 @@ import { blank, lackOf, LOADING, unserved, valueOf } from '../../reading.ts';
 import { xy } from '@av/pilot';
 import { DAY_MS } from '@av/contracts/time';
 import { createFrameResolver } from '../mapframe.ts';
-import { RequestCache } from '../requests.ts';
-import { createRuns } from './index.ts';
 
 function server(...builds: PinnedBuild[]) {
-  const rows = builds.map(build => rowOf(build));
-  const api = {
-    catalog: vi.fn(async () => rows),
-    latest: vi.fn(async (model: string) => {
-      const build = builds.find(({ manifest }) => manifest.model === model);
-      if (!build) throw new Error('404');
-      return build;
-    }),
-    isWithdrawn: () => false,
-    sample: vi.fn()
-  };
-  const runs = createRuns(api as unknown as ApiClient, new RequestCache(), () => NOW, NO_STORAGE);
-  const best = (choice: Choice = { model: null }) =>
-    valueOf(runs.chain(PLACE, choice))?.map(({ build }) => build.manifest.buildId);
-  const becomes = (ids: readonly string[], choice: Choice = { model: null }): Promise<void> =>
-    until(() => {
-      expect(best(choice)).toEqual(ids);
-    });
-  return { api, runs, best, becomes };
+  const { api, runs, best, becomes } = runServer(...builds);
+  return { api, runs, best: (choice?: Choice) => best(PLACE, choice), becomes };
 }
 
 const [X, Y] = xy(PLACE.lat, PLACE.lon);
