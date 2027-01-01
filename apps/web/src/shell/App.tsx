@@ -35,7 +35,7 @@ function Toast({ of: { icon, words, undo } }: { readonly of: Message }) {
       {words}
     </>
   );
-  if (!undo) return <div class="toast">{text}</div>;
+  if (!undo || S.full) return <div class="toast">{text}</div>;
   return (
     <button class="toast" data-act={undo} aria-label={`${words}. Undo`}>
       {text}

@@ -6,8 +6,8 @@ import { closeReliefMenu } from '../relief/menu.ts';
 define({
   /** Closes what opened last. In the wide layout a launch always shows a page. */
   back() {
-    if (S.naming) return act('named');
     if (S.full) return act('shut');
+    if (S.naming) return act('named');
     if (S.isPicking) return act('layers');
     if (closeReliefMenu()) return;
     if (paneView(S.pane)?.deselect?.()) return;
