@@ -80,7 +80,7 @@ const WRONG_TIMES: Status = {
   label: 'Time zone not loaded. Times in the time zone of the device'
 };
 
-export function forecastStatus(at: LatLon | null, end: Status | null = null) {
+export function forecastStatus(at: LatLon | null, end: Status | null = null, extent?: ReturnType<typeof extentAt>) {
   const reading = at && weekOf(at);
   const { lack: zone } = clockNow();
   const problems: Status[] = [];
@@ -90,7 +90,8 @@ export function forecastStatus(at: LatLon | null, end: Status | null = null) {
   if (zone?.state === 'blank') problems.push(WRONG_TIMES);
   if (!isOnline()) problems.push(offline(at, run));
   else if (!run) {
-    const missing = at && noForecast(extentAt(at), lack, lack ? undefined : week?.start);
+    const missing =
+      at && noForecast(extent === undefined ? extentAt(at) : extent, lack, lack ? undefined : week?.start);
     if (missing) problems.push(missing);
   }
   if (run) checkRun(problems, run, lack, end);

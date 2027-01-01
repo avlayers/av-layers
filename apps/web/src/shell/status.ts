@@ -78,7 +78,7 @@ export function statusNow(): DataStatus {
   const waits = zone?.state === 'loading' || isScreenLoading();
   const extent = at && extentAt(at);
   const end = mapOver(extent?.mapUntil);
-  const { problems, run } = forecastStatus(at, end);
+  const { problems, run } = forecastStatus(at, end, extent);
   const xc = run && xcStatus();
   if (xc) problems.push(xc);
   /* last: offline, every area stops */
