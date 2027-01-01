@@ -178,7 +178,7 @@ export class RequestCache {
     });
     /* Play may have read this hour on the previous draw. Only this draw can still need it on screen. */
     if (isAhead && !this.#isNeeded(entry, this.#drawnAt)) [entry.keptAt, entry.keptPass] = [this.#clock(), pass];
-    else if (!isAhead && !this.#prefetched) [entry.lastRead, entry.keptAt] = [now, -Infinity];
+    else if (!isAhead && !this.#prefetched) [entry.lastRead, entry.keptAt, entry.keptPass] = [now, -Infinity, -1];
     entries.delete(key);
     entries.set(key, entry);
     this.#prefetched?.add(entry);

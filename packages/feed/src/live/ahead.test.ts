@@ -95,6 +95,23 @@ it('drops work handed to look-ahead on the next pass and keeps the visible answe
   expect(requests.aheadLost).toEqual({ any: 0, room: 0 });
 });
 
+it('reclaims a running load when Play resumes, and cancels it if the map then goes away', async () => {
+  const { calls, load } = byHand();
+  const next = () => requests.read('wind', 'next', load);
+  draw(next);
+  await settle();
+  now = 16;
+  draw(() => requests.ahead(next, 1));
+  now = 32;
+  draw(next);
+  await settle();
+  expect(calls).toHaveLength(1);
+  expect(calls[0]!.signal.aborted).toBe(false);
+  now = 48;
+  draw(() => null);
+  expect(calls[0]!.signal.aborted).toBe(true);
+});
+
 it('retries a failed handoff only when the screen asks for it or a new pass begins', async () => {
   const { calls, load } = byHand();
   const next = () => requests.read('wind', 'next', load);
