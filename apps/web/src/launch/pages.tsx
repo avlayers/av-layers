@@ -35,14 +35,16 @@ export const pageTabs = LAUNCH_PAGES.map(id => ({ id, name: PAGES[id].name, labe
 export function Page({
   id,
   isOver = false,
+  inert,
   spot,
   w
-}: PageProps & { readonly id: LaunchPage; readonly isOver?: boolean }) {
+}: PageProps & { readonly id: LaunchPage; readonly isOver?: boolean; readonly inert?: boolean }) {
   const { Body } = PAGES[id];
   return (
     <section
       class={isOver ? 'over' : undefined}
       data-section={id}
+      inert={inert}
       data-scroll={isOver && isLandscape() ? '' : undefined}
     >
       <Body spot={spot} w={w} />

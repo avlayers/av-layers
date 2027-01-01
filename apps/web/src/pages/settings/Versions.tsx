@@ -1,6 +1,5 @@
 /** The switch between the versions of the app. It opens the same view in the other one (docs/swap.md). */
 import { useEffect, useState } from 'preact/hooks';
-import { Segments } from '@av/ui';
 import { loadVersions, type AppVersion } from '@av/versions';
 import './commands.ts';
 import { Row } from './Row.tsx';
@@ -14,12 +13,13 @@ export function Versions() {
   return (
     <section>
       <Row name="Version">
-        <Segments
-          act={path => `version:${path}`}
-          label="Version"
-          value={own.path}
-          options={versions.map(({ name, path }) => ({ value: path, show: name }))}
-        />
+        <div class="segments" role="group" aria-label="Version">
+          {versions.map(({ name, path }) => (
+            <button key={name} data-act={`version:${path}`} aria-pressed={name === OWN}>
+              {name}
+            </button>
+          ))}
+        </div>
       </Row>
     </section>
   );

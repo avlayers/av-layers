@@ -79,7 +79,12 @@ export function Head({ mark, soft = false, title, tools, sub, why, children, ...
         </span>
       )}
       {act ? (
-        <button class="title" data-act={act} aria-label={[name, verdictLabel].filter(Boolean).join(', ')}>
+        <button
+          class="title"
+          data-act={act}
+          aria-expanded={act.startsWith('page:') ? !!S.page : undefined}
+          aria-label={[name, verdictLabel].filter(Boolean).join(', ')}
+        >
           {inside}
         </button>
       ) : (

@@ -1,5 +1,5 @@
 /**
- * Keyboard shortcuts, loaded after the first draw. `docs/swap.md` names those that v1 uses for something else, `pages/more/Keys.tsx` lists all.
+ * Keyboard shortcuts, loaded alongside the shell. `docs/swap.md` names those that v1 uses for something else, `pages/more/Keys.tsx` lists all.
  */
 import {
   act,
@@ -110,8 +110,7 @@ const command = (text: Command) => (): void => {
   act(text);
 };
 const isPress = (key: string): boolean => key === 'Enter' || key === ' ';
-function whileTyping({ key, isComposing }: KeyboardEvent): Action {
-  if (isComposing) return null;
+function whileTyping({ key }: KeyboardEvent): Action {
   if (key === 'Escape') return command('back');
   if (key !== 'Enter') return null;
   if (S.naming) return command('named');
@@ -127,6 +126,22 @@ function amongResults(key: string, focus: Element): Action {
 }
 /** Arrow keys move the focused slider. */
 const ARROWS: Readonly<Record<string, 1 | -1>> = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 };
+/** A tab list or radio group owns the cursor keys. Selecting an open tab again can toggle its pane. */
+function onChoice(key: string, focus: Element): Action {
+  const radio = focus.matches('[role=radio]');
+  if (!radio && !focus.matches('[role=tab]')) return null;
+  const by = (radio && { ArrowDown: 1, ArrowUp: -1 }[key]) || { ArrowRight: 1, ArrowLeft: -1 }[key];
+  if (!by && key !== 'Home' && key !== 'End') return null;
+  const options = [...focus.parentElement!.querySelectorAll<HTMLElement>('[role=tab],[role=radio]')];
+  const index = options.indexOf(focus as HTMLElement);
+  const edge = key === 'Home' ? 0 : options.length - 1;
+  const next = options[by ? (index + by + options.length) % options.length : edge]!;
+  return () => {
+    next.focus();
+    if (!next.matches('[aria-checked=true],[aria-selected=true]'))
+      actText(next.dataset['act'] ?? next.dataset['keyAct']!);
+  };
+}
 function onSlider(key: string, focus: Element): Action {
   const by = ARROWS[key];
   const el = focus.closest<HTMLElement>('[role=slider]');
@@ -165,6 +180,7 @@ function withControl({ key, shiftKey }: KeyboardEvent): Action {
   return key === 'z' && !shiftKey && undo ? command(undo) : null;
 }
 function actionOf(event: KeyboardEvent, root: HTMLElement): Action {
+  if (event.isComposing || event.defaultPrevented) return null;
   const { repeat, altKey, metaKey, ctrlKey } = event;
   const key = nameOf(event);
   const target = event.target as Element;
@@ -173,7 +189,9 @@ function actionOf(event: KeyboardEvent, root: HTMLElement): Action {
   const isInside = root.contains(target);
   if (altKey || (!isInside && target !== document.body)) return null;
   if (key === 'Escape') return command('back');
-  const own = isInside ? (amongResults(key, target) ?? onSlider(key, target) ?? onDrawing(key, target)) : null;
+  const own = isInside
+    ? (amongResults(key, target) ?? onChoice(key, target) ?? onSlider(key, target) ?? onDrawing(key, target))
+    : null;
   if (own || (isInside && isPressed(key, target))) return own;
   return isShortcut(key) ? shortcut(key, repeat) : null;
 }

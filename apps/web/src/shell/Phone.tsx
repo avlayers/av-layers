@@ -86,7 +86,13 @@ function Panel() {
   return (
     <div class="panel">
       {pane && !view?.isAlone && (
-        <button class="grab" data-pane data-act="lower" aria-label={grabName(view)}>
+        <button
+          class="grab"
+          data-pane
+          data-act="lower"
+          aria-expanded={view?.folds ? !S.folded : undefined}
+          aria-label={grabName(view)}
+        >
           <i />
         </button>
       )}

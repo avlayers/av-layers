@@ -62,6 +62,7 @@ function DayTab({ rail, i }: RailProps & { readonly i: number }) {
     <button
       role="tab"
       aria-selected={i === open}
+      tabIndex={i === open ? 0 : -1}
       data-weekend={dayLabel(day).isWeekend ? '' : undefined}
       data-key-act={`day:${day}`}
       aria-label={dayWords(day)}

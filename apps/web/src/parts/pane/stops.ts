@@ -92,7 +92,12 @@ export const pictureHeight = (): number => (isLandscape() ? Math.max(MIN_PICTURE
 /** After every draw: lets a page that is higher than the screen scroll, unless a part of it scrolls. */
 export function scrollIfTall(): void {
   const scrolls = !view()?.scrolls && content > fullHeight() + 1;
-  page()?.toggleAttribute('data-scroll', scrolls);
+  const panel = page();
+  panel?.toggleAttribute('data-scroll', scrolls);
+  if (panel && view()?.folds) {
+    const folded = S.folded && !isPaneBeside();
+    for (const part of panel.children) if (part instanceof HTMLElement && !part.matches('.head')) part.inert = folded;
+  }
 }
 
 /** A launch has fixed stops. While it is being named only its head shows, so the map stays visible above the keyboard. */

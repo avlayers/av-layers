@@ -32,6 +32,7 @@ export function Tabs<T extends string>({ of, open, act, inert }: TabsProps<T>) {
           key={id}
           role="tab"
           aria-selected={id === open}
+          tabIndex={id === (open || of[0]?.id) ? 0 : -1}
           aria-label={label && spoken(name, label)}
           data-act={act(id)}
         >

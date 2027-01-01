@@ -75,7 +75,7 @@ function Pages({ spot, w, open }: PagesProps) {
       data-scroll={deep ? '' : undefined}
       data-fades={fades ? '' : undefined}
     >
-      <Page id={FIRST} spot={spot} w={w} />
+      <Page id={FIRST} inert={!deep && open !== FIRST} spot={spot} w={w} />
       {shown.map(id => (
         <Page key={id} id={id} isOver={!deep} spot={spot} w={w} />
       ))}

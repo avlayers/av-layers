@@ -82,7 +82,7 @@ export function start({ root, feed, ground, begin, settled = Promise.resolve() }
   onTrend(() => beat('page'));
   listen(root);
   listenBack();
-  whenIdle(() => void listenKeysLater(root));
+  void listenKeysLater(root);
   void settled.then(() => {
     if (!isSavingData()) whenIdle(() => void warmUp());
   });
