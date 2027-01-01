@@ -266,14 +266,14 @@ function pinHeight(elevationM: number | null): string {
 export function buildV2Point3DData(
   open: OpenView,
   basemapOverride: Route3DBasemap | null,
-  isDrawn = true
+  isSharp = true
 ): V2Point3DBuilt {
   const center = resolveAnchorCenter(open);
   const ll = latLon(center.at);
   const radius = radiusOf(center.at);
   const box = boxAround(center.at, radius);
-  // A launch with a known height can defer the ground until after the first frame.
-  const needsRelief = isDrawn || open.kind === 'glide' || center.elevM === null;
+  // A launch with a known height can defer the ground until the 3D terrain is sharp.
+  const needsRelief = isSharp || open.kind === 'glide' || center.elevM === null;
   const relief = needsRelief ? valueOf(feed().relief(box, GROUND_CELL)) : null;
   const elevationM = relief?.at(...center.at) ?? center.elevM;
   const groundM = elevationM ?? 0; // Mesh placement only.

@@ -5,6 +5,7 @@
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
+    "typecheck": "tsc",
     "archive": "node --import tsx src/cli.ts"
   },
   "dependencies": {

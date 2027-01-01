@@ -231,7 +231,8 @@ export function createRoute3DViewer(
   // Paired with the aerial perspective's albedo scale of 0.62.
   renderer.toneMappingExposure = 6.8;
   renderer.domElement.className = 'route3d-canvas';
-  renderer.domElement.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;';
+  // Hidden until the first whole picture: the frames before it only warm the shaders up.
+  renderer.domElement.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;visibility:hidden;';
   container.prepend(renderer.domElement);
 
   const labelLayer = document.createElement('div');
@@ -468,7 +469,7 @@ export function createRoute3DViewer(
   let disposed = false;
   let contextLost = false;
   const openedAt = performance.now();
-  let hadGround = true;
+  let hadGround: boolean | null = null;
   let precomputeReady = false;
   let dirtyFrames = 30;
   let demSyncTimer: ReturnType<typeof setTimeout> | null = null;
@@ -619,9 +620,9 @@ export function createRoute3DViewer(
       overlayRoot.remove(airspaceGroup);
       disposeObjectTree(airspaceGroup);
     }
-    airspaceEpoch = terrain?.heightEpoch ?? 0;
+    airspaceEpoch = terrain?.isCovered ? terrain.heightEpoch : -1;
     airspaceGroup = buildAirspaceGroup(data.airspace, toLocal, (lat, lon) => terrain?.sampleElevationM(lat, lon) ?? 500, data.theme.airspace);
-    airspaceGroup.visible = data.layers.airspace;
+    airspaceGroup.visible = data.layers.airspace && airspaceEpoch >= 0;
     overlayRoot.add(airspaceGroup);
   };
 
@@ -672,6 +673,7 @@ export function createRoute3DViewer(
         originLat,
         originLon,
         routeSpanM: spanM,
+        isPlace: next.turnpoints.length === 1 && !next.glidePath && !next.groundOverlay,
         exaggeration: TERRAIN_EXAG,
         online: theme.online,
         useTopo: theme.basemap === 'topo',
@@ -897,7 +899,8 @@ export function createRoute3DViewer(
     if (liftEnvelopeVisual) liftEnvelopeVisual.group.visible = layers.lift ?? true;
     if (nearbyCirclesVisual) nearbyCirclesVisual.group.visible = layers.lift !== false;
     if (windArrowsVisual) windArrowsVisual.group.visible = layers.wind;
-    if (airspaceGroup) airspaceGroup.visible = layers.airspace;
+    // Limits above ground show once all of it is sharp.
+    if (airspaceGroup) airspaceGroup.visible = layers.airspace && airspaceEpoch >= 0;
     if (windSilk) windSilk.group.visible = layers.wind;
     if (rainLines) rainLines.visible = layers.rain;
   }
@@ -1451,16 +1454,12 @@ export function createRoute3DViewer(
         terrain.update(camera, pxPerRadian());
       }
       projectLabels(true, 180, now);
-      if (windSilk && data.layers.wind) {
+      if (windSilk && data.layers.wind && terrain?.isCovered) {
         windSilk.update(
           viewState.reducedMotion ? 0 : animTimeS,
           camTarget.x,
           camTarget.z,
-          (x, z) => {
-            if (!terrain) return gnd;
-            const [lat, lon] = localToLatLon(x, z);
-            return terrain.sampleElevationM(lat, lon);
-          },
+          (x, z) => terrain!.sampleElevationM(...localToLatLon(x, z)),
           // The place's own wind says nothing about a valley far below it.
           (_x, _z, localGndM, aglM) => (localGndM < gnd - VALLEY_BELOW_M ? null : sampleWindAtAltitude(s, localGndM + Math.min(aglM, 40))),
           s.timeMs
@@ -1683,16 +1682,12 @@ export function createRoute3DViewer(
 
       projectLabels(data.layers.labels, 240, now);
 
-      if (windSilk && data.layers.wind) {
+      if (windSilk && data.layers.wind && terrain?.isCovered) {
         windSilk.update(
           viewState.reducedMotion ? 0 : animTimeS,
           gliderPos.x,
           gliderPos.z,
-          (x, z) => {
-            if (!terrain) return pt.groundM;
-            const [lat, lon] = localToLatLon(x, z);
-            return terrain.sampleElevationM(lat, lon);
-          },
+          (x, z) => terrain!.sampleElevationM(...localToLatLon(x, z)),
           (x, z, localGndM, aglM) => {
             let bestS = pt.sample;
             let bestD2 = Infinity;
@@ -1788,7 +1783,9 @@ export function createRoute3DViewer(
     const isPlain = viewState.quality === 'off' || atmosphereFailed || (!precomputeReady && (drawn || isLate));
     // The page still covers the view until ground fills it. The first frame it shows starts at rest on that ground.
     const isUnready = !isPlain && !precomputeReady;
-    const isHidden = isUnready || (!drawn && !terrain?.isCovered && !isLate);
+    const isHidden = isUnready || (!drawn && !terrain?.isFilled && !isLate);
+    // The time limit on soft ground runs while nothing else moves.
+    if (terrain && !terrain.isCovered) drawAtLeast(2);
     if (isHidden) {
       camInit = viewState.cameraMode === 'free';
       eyeLift = null;
@@ -1832,9 +1829,10 @@ export function createRoute3DViewer(
     renderer.setRenderTarget(target);
     if (!drawn && !isHidden && terrain) {
       drawn = true;
+      renderer.domElement.style.visibility = '';
       callbacks.onDrawn?.();
     }
-    if (terrain && terrain.isBare === hadGround) {
+    if (terrain?.isCovered && hadGround !== !terrain.isBare) {
       hadGround = !terrain.isBare;
       callbacks.onGround?.(hadGround);
     }

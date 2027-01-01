@@ -44,7 +44,8 @@ later and the sequence cost 1.66 MB more. Compare nearby views as well as repeat
 
 ## Bundle caps
 
-Each group of chunks has a cap on its gzip size in the app's Vite config. Pull requests
+Each group of chunks has a cap on its gzip size in [`budgets.ts`](../budgets.ts), beside the
+Worker caps; each app's Vite config names the chunks a cap counts. Pull requests
 and the merge queue fail above a cap. A push to `main` and the deploy build set
 `AV_BUNDLE_WARN=1` so a size overrun prints a warning in the job summary and the release
 goes on. Structural checks (no MapLibre in the entry, no server or Node module in the
@@ -61,8 +62,8 @@ VITE_SATELLITE_TILES='https://tiles.windmark.app/v1/satellite/{mode}/{z}/{x}/{y}
 pnpm --filter @av/preview build
 ```
 
-Substitute `@av/web` for v2. A cap moves in a pull request of its own that gives the
-reason and the measured bytes.
+Substitute `@av/web` for v2. A cap moves in `budgets.ts`, in a pull request of its own that
+gives the reason and the measured bytes.
 
 The 3D view ([ADR 0016](decisions/0016-shared-3d-engine.md)) has its own JS and CSS caps in
 both apps, so the lazy caps track the rest. Its `3d-` chunks stay out of the shell precache:

@@ -259,9 +259,9 @@ export interface Route3DCallbacks {
   readonly onLandmarkClick?: (landmark: Route3DLandmark) => void;
   readonly onTerrainTap?: (lat: number, lon: number) => void;
   readonly onError?: (reason: string) => void;
-  /** Once, after the first frame: ground fills the view, or its tiles took too long. */
+  /** Once, after the first frame: ground fills the view, sharp round the place, or its tiles took too long. */
   readonly onDrawn?: () => void;
-  /** False once ground has had its time and none could be drawn, and true when some is. */
+  /** Once all the ground in view is sharp or has had its time, and on each change: whether any ground is drawn. */
   readonly onGround?: (hasGround: boolean) => void;
 }
 

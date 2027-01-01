@@ -36,7 +36,7 @@ export function Route3DStage() {
   const hostRef = useRef<HTMLDivElement>(null);
   const s = prepareRoute3DView();
   const geo = free3DGeometry(s.layout);
-  const lacks = s.hasGround ? s.data?.lacks : 'No terrain data';
+  const lacks = s.hasGround === false ? 'No terrain data' : s.data?.lacks;
 
   useLayoutEffect(() => {
     const host = hostRef.current;

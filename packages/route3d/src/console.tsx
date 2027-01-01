@@ -11,7 +11,7 @@ import {
   type Route3DTelemetry
 } from './contract.ts';
 
-export type Route3DMenu = 'stops' | 'alerts' | 'options' | null;
+export type Route3DMenu = 'turnpoints' | 'alerts' | 'options' | null;
 export type Route3DIcon = 'play' | 'pause' | 'settings' | 'warn';
 
 /** Telemetry as the host writes it, units apart. */
@@ -300,8 +300,8 @@ function Controls(p: Route3DConsoleProps & { readonly stops: readonly Route3DAnc
         ))}
       </div>
       {!p.isPoint && p.stops.length > 0 && (
-        <button type="button" class="r3d-btn" {...menuButton(p.menu, 'stops')}>
-          Stops
+        <button type="button" class="r3d-btn" {...menuButton(p.menu, 'turnpoints')}>
+          Turnpoints
         </button>
       )}
       <button type="button" class="r3d-btn r3d-icon" {...menuButton(p.menu, 'options')} aria-label="3D display">
@@ -331,7 +331,7 @@ export function Route3DConsole(p: Route3DConsoleProps) {
 
   return (
     <div class="r3d-bottom-stack" onClick={onClick}>
-      {p.menu === 'stops' && !p.isPoint && stops.length > 0 && <Anchors label="Stops" items={stops} activeId={p.activeAnchor} />}
+      {p.menu === 'turnpoints' && !p.isPoint && stops.length > 0 && <Anchors label="Turnpoints" items={stops} activeId={p.activeAnchor} />}
       {p.menu === 'alerts' && worst && <Anchors label="Alerts" items={alerts} activeId={p.activeAnchor} />}
       {p.menu === 'options' && <Options {...p} />}
       <div class="r3d-console" data-roomy={on(isRoomy)}>

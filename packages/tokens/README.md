@@ -17,7 +17,7 @@ import { paneIcons } from '@av/tokens/pane-icons'; // by art: icons that only pa
 that only a pane or a page draws goes in `paneIcons`, so the entry carries none of
 them; `chartIcons` are the ones the charts draw. A first-paint use by name fails
 the type check; an import of `paneIcons` from first-paint code is caught by the
-entry JS budget of [apps/web](../../apps/web/vite.config.ts).
+entry JS budget of apps/web in [budgets.ts](../../budgets.ts).
 
 The TypeScript is the source, and `pnpm tokens` writes the stylesheet from it. A
 test fails if the stylesheet is out of date, or if text has a contrast below 4.5:1

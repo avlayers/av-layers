@@ -374,7 +374,7 @@ describe('V1 shared @av/route3d view & adapter', () => {
     expect(host.querySelector('.r3d-play')).toBeNull();
   });
 
-  it('renders V1 unified Flight Console in Route mode with Stops, Display options, speeds, and clean disposal', async () => {
+  it('renders V1 unified Flight Console in Route mode with Turnpoints, Display options, speeds, and clean disposal', async () => {
     const store = createPreviewStore(createStartup('', null, false).initial);
     const onClose = vi.fn();
     snowglobeRoute.value = {
@@ -436,10 +436,10 @@ describe('V1 shared @av/route3d view & adapter', () => {
     const followBtn = [...host.querySelectorAll<HTMLButtonElement>('.r3d-seg button')].find(b => b.textContent === 'Follow')!;
     expect(followBtn.getAttribute('aria-pressed')).toBe('true');
 
-    // Stops popover
-    const stopsBtn = [...host.querySelectorAll<HTMLButtonElement>('.r3d-btn')].find(b => b.textContent === 'Stops')!;
-    act(() => stopsBtn.click());
-    expect(host.querySelector('.r3d-pop[aria-label="Stops"]')).not.toBeNull();
+    // Turnpoints popover
+    const turnpointsBtn = [...host.querySelectorAll<HTMLButtonElement>('.r3d-btn')].find(b => b.textContent === 'Turnpoints')!;
+    act(() => turnpointsBtn.click());
+    expect(host.querySelector('.r3d-pop[aria-label="Turnpoints"]')).not.toBeNull();
 
     // Display options popover toggles Top of lift rings
     const optsBtn = host.querySelector<HTMLButtonElement>('button[aria-label="3D display"]')!;
