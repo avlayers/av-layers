@@ -43,7 +43,7 @@ function readerOf(stops: readonly Stop[], cells: ReadonlyMap<LiveRun, Cells>): A
       if (!hour) return hour;
       const profile = weatherOf(hour);
       const base = surfaces(profile).of(at.join(), () => withSurface(stop, latLon(at), ms, profile));
-      return atTime(base, ms, hour.hour);
+      return base === profile ? hour : atTime(base, ms, hour.hour);
     });
 }
 

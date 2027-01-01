@@ -45,7 +45,13 @@ it('shares the profile across arrivals without sharing their timestamp, clock or
 
 it('bounds arrivals across speed changes and revisits without discarding profiles or refetching', () => {
   const build = buildOf({ model: 'gfs', id: 'one', cycle: CYCLE, hours: firstHours(24) });
-  const chain = () => ready([runFrom(build, () => NOW)]);
+  let withdrawn = false;
+  const run = runFrom(
+    build,
+    () => NOW,
+    () => withdrawn
+  );
+  const chain = () => ready([run]);
   const runs = { chain, over: chain, renew: vi.fn(), checkDevice: vi.fn(), leaveOut: vi.fn() };
   const clockOf = () => VIENNA;
   const frames = ready(new Map(build.manifest.frames.map(({ id }) => [id, frameOf(id)])));
@@ -79,4 +85,8 @@ it('bounds arrivals across speed changes and revisits without discarding profile
     expect(again.at).toBe(VIENNA.ms(9 + 100 / 20.1));
   }
   expect(dayOf).not.toHaveBeenCalled();
+  const last = arrival(20.1);
+  expect(standIn(last)).toBe(last);
+  withdrawn = true;
+  expect(standIn(last)).toBeUndefined();
 });
