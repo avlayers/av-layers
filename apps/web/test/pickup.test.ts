@@ -113,15 +113,18 @@ describe('a pickup link', () => {
     }
   );
   it.each([
+    { landing: 42.46, pending: true, shown: 'Thu 13, 14:30 14:00–15:00', zone: '' },
     { landing: 42.46, shown: 'Thu 13, 14:30 14:00–15:00 GMT+1', zone: ' GMT+1' },
     { landing: 41.74, shown: 'Thu 13, 13:30 13:10–14:10', zone: '' }
   ])(
     'names the departure zone only for a landing across the Spanish border: $shown',
-    async ({ landing, shown, zone }) => {
+    async ({ landing, pending, shown, zone }) => {
       const share = vi.fn(async (_data: ShareData) => {});
       vi.stubGlobal('navigator', { share });
       const now = Date.UTC(2026, 7, 13, 8);
-      use(changed({ clock: ({ lat }) => clockAt(lat > 42.1 ? 'Europe/Madrid' : 'Europe/Lisbon', now) }));
+      const start = clockAt('Europe/Lisbon', now);
+      const end = pending ? { ...start, lack: LOADING } : clockAt('Europe/Madrid', now);
+      use(changed({ clock: ({ lat }) => (lat > 42.1 ? end : start) }));
       await open('route');
       S.route.points = [xy(42.02, -8.69), xy(landing, -8.72)];
       S.route.overGround = true;
@@ -155,15 +158,28 @@ describe('a pickup link', () => {
     await open(`${pickupLink()}&routeArrive=2026-08-13T11:00Z`);
     expect(textOf('.pickup-when b')).toBe(own);
   });
-  it('keeps a stated arrival while the time zone of the departure loads', async () => {
-    await open('route', 'route-load:stubai', 'route-ground');
+  it('keeps the destination while the departure clock is missing and shares the stated instant once it loads', async () => {
+    const share = vi.fn(async (_data: ShareData) => {});
+    vi.stubGlobal('navigator', { share });
+    await open('route', 'route-load:stubai', 'route-ground', 'show:pickup');
+    const directions = way();
     const link = `${pickupLink()}&routeArrive=2026-08-13T15:41Z`;
     const now = Date.UTC(2026, 7, 13, 8);
-    use(changed({ clock: () => clockAt('Asia/Tokyo', now) }));
-    await open(link);
+    for (const lack of [LOADING, blank('failed')]) {
+      use(changed({ clock: () => ({ ...clockAt('America/New_York', now), lack }) }));
+      await open(link);
+      expect(way()).toBe(directions);
+      unavailable();
+      await go('send-driver');
+      expect(share).not.toHaveBeenCalled();
+    }
     use(changed({ clock: () => clockAt('Europe/Vienna', now) }));
     await settle();
     expect(textOf('.pickup-when b')).toBe('Thu 13, 17:40');
+    await go('send-driver');
+    const { text, url } = share.mock.calls[0]![0];
+    expect(text).toContain('Thu 13, 17:40');
+    expect(new URL(url!).searchParams.get('routeArrive')).toBe('2026-08-13T15:41Z');
   });
   it('allows a different plan at the same clock time', async () => {
     await open('route', 'route-load:stubai');
