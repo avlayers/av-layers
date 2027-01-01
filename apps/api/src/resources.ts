@@ -152,13 +152,26 @@ interface QueuedRead<T> {
   promise: Promise<T>;
 }
 
+interface ActiveRead<T> {
+  promise: Promise<T>;
+  deadlineError?: Error;
+  group?: { consumers: number; cancel(): void };
+}
+
 /** Share only completed plain values, never an R2 object, response or readable stream. */
 export class MaterializedReads<T> {
-  private pending = new Map<string, { promise: Promise<T>; deadlineError?: Error }>();
+  private pending = new Map<string, ActiveRead<T>>();
   private queued = new Map<string, QueuedRead<T>>();
   private queue: QueuedRead<T>[] = [];
   private waiters = 0;
   constructor(readonly maxPending = 16, readonly timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS, readonly maxWaiters = 1024, readonly maxQueued = 64) {}
+  /** A group owns only waiters on other pools. Abandon those waiters once the last client leaves. */
+  static groups<T>(limit: number): MaterializedReads<T> {
+    const reads = new MaterializedReads<T>(limit, DEFAULT_REQUEST_TIMEOUT_MS, limit, 0);
+    reads.grouped = true;
+    return reads;
+  }
+  private grouped = false;
   run(key: string, load: (signal: AbortSignal) => Promise<T>, ctx?: WaitContext, waiterSignal?: AbortSignal): Promise<T> {
     if (waiterSignal?.aborted) return Promise.reject(waiterSignal.reason);
     const existing = this.pending.get(key);
@@ -166,7 +179,7 @@ export class MaterializedReads<T> {
     if (this.waiters >= this.maxWaiters) return Promise.reject(new ResourceLimitError('Too many concurrent object waiters'));
     if (existing) {
       this.waiters++; if (ctx?.metrics) ctx.metrics.coalesced++;
-      return waitFor(existing.promise, waiterSignal).finally(() => { this.waiters--; });
+      return this.follow(existing, waiterSignal);
     }
     const waiting = this.queued.get(key);
     if (waiting && !waiting.settled) {
@@ -212,12 +225,26 @@ export class MaterializedReads<T> {
   }
   private own(key: string, load: (signal: AbortSignal) => Promise<T>, ctx?: WaitContext, waiterSignal?: AbortSignal): Promise<T> {
     const entry = this.execute(key, load, ctx);
-    return waitFor(entry.promise, waiterSignal).finally(() => { this.waiters--; });
+    return this.follow(entry, waiterSignal);
   }
-  private execute(key: string, load: (signal: AbortSignal) => Promise<T>, ctx?: WaitContext, timeoutMs = this.timeoutMs): { promise: Promise<T>; deadlineError?: Error } {
+  private follow(entry: ActiveRead<T>, signal?: AbortSignal): Promise<T> {
+    const { group } = entry;
+    if (group) group.consumers++;
+    return waitFor(entry.promise, signal).finally(() => {
+      this.waiters--;
+      if (group && --group.consumers === 0 && signal?.aborted) group.cancel();
+    });
+  }
+  private execute(key: string, load: (signal: AbortSignal) => Promise<T>, ctx?: WaitContext, timeoutMs = this.timeoutMs): ActiveRead<T> {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
-    const entry: { promise: Promise<T>; deadlineError?: Error } = { promise: undefined as unknown as Promise<T> };
+    const entry: ActiveRead<T> = { promise: undefined as unknown as Promise<T> };
+    if (this.grouped) entry.group = { consumers: 0, cancel: () => {
+      if (this.pending.get(key) === entry) {
+        this.pending.delete(key);
+        controller.abort();
+      }
+    } };
     const deadline = new Promise<never>((_, reject) => { timer = setTimeout(() => {
       const error = new ResourceLimitError('Object read deadline exceeded');
       entry.deadlineError = error;
@@ -226,7 +253,7 @@ export class MaterializedReads<T> {
     }, timeoutMs); });
     // R2 get() cannot be cancelled. A caller deadline must not release its
     // owner's admission slot while that underlying operation is still alive.
-    const operation = (async () => load(controller.signal))().finally(() => { this.pending.delete(key); this.drain(); });
+    const operation = (async () => load(controller.signal))().finally(() => { if (this.pending.get(key) === entry) this.pending.delete(key); this.drain(); });
     entry.promise = Promise.race([operation, deadline]).catch(error => { controller.abort(error); throw error; }).finally(() => { clearTimeout(timer); });
     this.pending.set(key, entry);
     ctx?.waitUntil(operation.then(() => undefined, () => undefined));
@@ -280,8 +307,9 @@ function allocationShare(limit: number): (bytes: number) => () => void {
 
 // Optional cache fills hold their permit until the Cache API settles, which a stalled cache can delay indefinitely.
 const optionalFill = allocationShare(MAX_IN_FLIGHT_READ_BYTES / 4);
-/** A permit from the shared pool for an optional cache fill, or undefined (skip the fill) when fills hold their share or the pool is full. */
-export function reserveOptionalAllocation(bytes: number): (() => void) | undefined {
+/** A permit from the shared pool for optional cache fills and early wind ranges. Skip the optimization when full. */
+export function reserveOptionalAllocation(bytes: number, headroom = 0): (() => void) | undefined {
+  if (reservedReadBytes + bytes + headroom > MAX_IN_FLIGHT_READ_BYTES) return;
   try { return optionalFill(bytes); } catch { return; }
 }
 /** A permit for a route estimate's lattice, held while its weather and airspace load. ICON-EU at 67° N with 24 daylight hours needs the most, about 9 MB. */
@@ -567,7 +595,7 @@ export function perBucket<T>(map: WeakMap<R2Bucket, T>, bucket: R2Bucket, create
 const binaryReads = new WeakMap<R2Bucket, MaterializedReads<Uint8Array>>();
 export const MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST = 8;
 export const MAX_BINARY_READ_CONCURRENCY = 32;
-const MAX_BINARY_READ_WAITERS = 192;
+export const MAX_BINARY_READ_WAITERS = 192;
 const MAX_BINARY_READ_QUEUED = 128;
 export function binaryRead(bucket: R2Bucket, key: string, load: (signal: AbortSignal) => Promise<Uint8Array>, ctx: WaitContext, waiterSignal?: AbortSignal): Promise<Uint8Array> {
   const reads = perBucket(binaryReads, bucket, () => new MaterializedReads(MAX_BINARY_READ_CONCURRENCY, DEFAULT_REQUEST_TIMEOUT_MS, MAX_BINARY_READ_WAITERS, MAX_BINARY_READ_QUEUED));
