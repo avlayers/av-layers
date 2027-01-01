@@ -4,8 +4,10 @@ import { fixtureBuild } from '~tests/forecast-fixture';
 
 const easePointIntoClearView = vi.hoisted(() => vi.fn(() => false));
 const lazyState = vi.hoisted(() => ({ failOnce: false }));
+const renderPointWindgram = vi.hoisted(() => vi.fn(() => () => {}));
 vi.mock('@av/windgram', () => ({
-  renderPointWindgram: () => () => {},
+  renderPointWindgram,
+  showPointPanel: () => true,
   disposePointWindgram: () => {}
 }));
 vi.mock('../features/lazy', async () => {
@@ -220,6 +222,7 @@ describe('point wiring history', () => {
       return view?.kind === 'point' && !!view.pushed?.[step];
     };
 
+    renderPointWindgram.mockClear();
     // 1. Open (pushed) -> expand (pushed) -> ← calls history.back(); ✕ on expanded calls history.go(-2).
     await point.open({ lat: LAUNCH.lat, lon: LAUNCH.lon }, 'card');
     expect(pushed('card')).toBe(true);
@@ -383,6 +386,8 @@ describe('point wiring history', () => {
       await point.open(LAUNCH, 'card');
       point.expand();
       if (full) commands.togglePointFull();
+      // Exercise Forward after the lazy panel has mounted as well as during startup.
+      await vi.waitFor(() => expect(renderPointWindgram).toHaveBeenCalled());
       const end = index;
       while (index > (full ? 0 : 1)) { index--; await ops.applyHistory(); }
       while (index < end) { index++; await ops.applyHistory(); }
