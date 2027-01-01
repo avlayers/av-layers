@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs';
+import { LIFT_COLORS } from '@av/contracts/lift-palette';
 import { expect, it } from 'vitest';
 import { rgb } from './color.ts';
 import { tokensCss } from './css.ts';
 import { icons } from './icons.ts';
 import { paneIcons } from './pane-icons.ts';
-import { land, landNames } from './land.ts';
+import { land, landNames, landUnderLayer } from './land.ts';
 import { scales, type Scale } from './scales.ts';
 import { dark, light, type ColorName } from './theme.ts';
 
@@ -98,4 +99,10 @@ it('has no colours in icons', () => {
 it('knows of every style of the land whether it is dark', () => {
   const seen = landNames.map(name => [name, luminance(land[name].heights[1]![1]) < 0.2]);
   expect(landNames.map(name => [name, land[name].isDark])).toEqual(seen);
+});
+it('keeps the canvas styles of a style under a layer', () => {
+  for (const name of landNames) expect(landUnderLayer[name].ink, name).toBe(land[name].ink);
+});
+it('shows the classic style with colours of its palette', () => {
+  for (const color of land.classic.swatch.match(/#\w+/g)!) expect(LIFT_COLORS).toContain(color);
 });
