@@ -7,6 +7,7 @@ import { sunriseSunsetOfDay } from '@av/solar';
 import { assess, clockNow, dayOf, format, momentText, runAt, S } from '@av/state';
 import type { IconRef } from '@av/tokens/icons';
 import { Icon, Svg } from '@av/ui';
+import '../dom/clipboard.ts';
 import { directions } from '../places/elsewhere.ts';
 import { Tile } from './Tile.tsx';
 import { paneIcons } from '@av/tokens/pane-icons';

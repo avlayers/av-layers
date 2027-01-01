@@ -4,6 +4,7 @@ import { TASK_FORMATS } from '@av/client/route/model';
 import { taskFile, waypoints, type Waypoint } from '@av/client/route/tasks';
 import { isOnlyNamed, latLon } from '@av/pilot';
 import { act, define, launchOfTurnpoint, named, S, toast } from '@av/state';
+import '../dom/clipboard.ts';
 import { saveFile } from '../dom/files.ts';
 import { reliefOf } from './flight.ts';
 
@@ -23,7 +24,7 @@ define({
   'route-file'(format) {
     const { name, type, text } = taskFile(named(TASK_FORMATS, format), turnpoints());
     saveFile(new Blob([text], { type }), name);
-    toast('file', `Saved as .${format}`);
+    toast('file', `Download requested (.${format})`);
   },
   'route-copy'() {
     const lines = turnpoints().map(({ lat, lon }) => `${lat.toFixed(5)}, ${lon.toFixed(5)}`);

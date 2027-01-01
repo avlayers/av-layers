@@ -2,26 +2,51 @@
 import { useEffect, useState } from 'preact/hooks';
 import { dataVersion, S, type Command } from '@av/state';
 import type { IconRef } from '@av/tokens/icons';
-import { Icon, spoken, Svg, Word } from '@av/ui';
+import { Icon, Loading, spoken, Svg, Word } from '@av/ui';
 import { PageHead } from '../parts/Head.tsx';
 import './options.ts';
-import { hasShareSheet } from './send.ts';
+import { hasShareSheet, linkTo } from './send.ts';
 import { shotNow, type Shot } from './shot/index.ts';
 import { paneIcons } from '@av/tokens/pane-icons';
 
-function useShot(): Shot | null {
-  const [shot, set] = useState<Shot | null>(null);
-  const key = [S.pane, S.site?.id, S.t, dataVersion()].join('|');
+/** A new target gets a new preview, even before the effect runs. */
+function Preview() {
+  const [shot, set] = useState<Shot | 'failed' | null>(null);
+  const [attempt, retry] = useState(0);
+  const version = dataVersion();
   useEffect(() => {
     let isCurrent = true;
-    void shotNow().then(made => {
-      if (isCurrent) set(made);
-    });
+    void shotNow().then(
+      made => {
+        if (isCurrent) set(made);
+      },
+      () => {
+        if (isCurrent) set('failed');
+      }
+    );
     return () => {
       isCurrent = false;
     };
-  }, [key]);
-  return shot;
+  }, [version, attempt]);
+  if (shot === 'failed')
+    return (
+      <div class="shot">
+        <button
+          class="button"
+          onClick={() => {
+            set(null);
+            retry(attempt + 1);
+          }}
+        >
+          Preview unavailable. Retry
+        </button>
+      </div>
+    );
+  return (
+    <div class="shot" data-wait={shot ? undefined : ''}>
+      {shot ? <Svg of={shot.svg} /> : <Loading label="Preparing preview" />}
+    </div>
+  );
 }
 interface OptionProps {
   readonly act: Command;
@@ -37,14 +62,12 @@ const Option = ({ act: name, icon, word, label, isMain }: OptionProps) => (
   </button>
 );
 export function Share() {
-  const shot = useShot();
+  const key = [S.pane, S.site?.id, S.t, linkTo({})].join('|');
   return (
     <>
       <PageHead />
       <div class="share" data-scroll>
-        <div class="shot" data-wait={shot ? undefined : ''}>
-          {shot && <Svg of={shot.svg} />}
-        </div>
+        <Preview key={key} />
         <div class="share-options">
           {hasShareSheet() && (
             <Option act="send" icon={paneIcons.message} word="Send" label="Send link and forecast" isMain />

@@ -165,6 +165,26 @@
     line-height: 1.45;
   }
 
+  .manual-copy {
+    width: min(24rem, 90%);
+    margin: auto;
+    padding: var(--wm-space-lg);
+    border-radius: var(--wm-radius-md);
+  }
+  .manual-copy textarea {
+    display: block;
+    width: 100%;
+    margin: var(--wm-space-md) 0;
+    padding: var(--wm-space-sm);
+    font: inherit;
+    user-select: text;
+  }
+  .manual-copy button {
+    min-height: var(--wm-hit);
+    padding: 0 var(--wm-space-lg);
+    border: 1px solid;
+    border-radius: var(--wm-radius-md);
+  }
   .share,
   .pickup,
   .shared,

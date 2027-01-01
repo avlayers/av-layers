@@ -1,6 +1,7 @@
 /** Sends pictures and links: with the share sheet of the device, or else by saving the picture and copying the link. */
 import { act, clockNow, routeRun, S, toast } from '@av/state';
 import { writeLink, type Sending } from '@av/state/link';
+import '../dom/clipboard.ts';
 import { saveFile } from '../dom/files.ts';
 
 /** A link to the current view. */
@@ -26,5 +27,5 @@ export async function sendPicture(picture: Blob): Promise<void> {
   const file = new File([picture], 'windmark.png', { type: picture.type });
   if (navigator.canShare?.({ files: [file] }) && (await offer({ files: [file] }))) return;
   saveFile(file, file.name);
-  toast('camera', 'Image saved');
+  toast('camera', 'Download requested');
 }

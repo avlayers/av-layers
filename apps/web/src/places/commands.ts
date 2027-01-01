@@ -10,12 +10,13 @@ import {
   openPlace,
   placeText,
   positionIn,
+  positionNow,
   representative,
   S,
   toast,
   unfoldPages
 } from '@av/state';
-import { flyTo, lookAt } from '../map/camera.ts';
+import { cameraVersion, flyTo, lookAt } from '../map/camera.ts';
 import { offerBelow } from '../map/tools.ts';
 import { paneView } from '../parts/panes.ts';
 import { isSaved, spotById } from './known.ts';
@@ -27,7 +28,8 @@ import { close, leave, openAt, openSpot } from './open.ts';
 const POSITION_SCALE = 1.6;
 
 const showPosition = (): void => {
-  if (S.me) lookAt(S.me.at, Math.max(S.map.k, POSITION_SCALE));
+  const at = positionNow();
+  if (at) lookAt(at, Math.max(S.map.k, POSITION_SCALE));
 };
 function save(spot: Spot): void {
   if (isSaved(spot)) {
@@ -39,14 +41,6 @@ function save(spot: Spot): void {
   if (spot.kind === 'pin') startNaming();
   else toast('star', 'Saved');
 }
-const copy =
-  (what: string) =>
-  (text: string): void => {
-    const { clipboard } = navigator as { readonly clipboard?: Clipboard };
-    const fail = (): void => toast('copy', 'Copy failed');
-    if (clipboard) clipboard.writeText(text).then(() => toast('copy', `${what} copied`), fail);
-    else fail();
-  };
 
 /** The open place, else the launch with the ring; without a launch in view the middle of the map. */
 const startOfGlide = (): Pos => (openPlace(S) ?? representative())?.at ?? [S.map.x, S.map.y];
@@ -104,16 +98,19 @@ define({
   },
   named: endNaming,
 
-  /** Moves the map to the last known position, then to the current one. */
+  /** A recent fix first. A late one updates the dot without undoing a move or opening another place. */
   near() {
     showPosition();
-    locate(showPosition);
+    const camera = cameraVersion();
+    const { pane, site, full, relief } = S;
+    locate(() => {
+      if (camera === cameraVersion() && pane === S.pane && site === S.site && full === S.full && relief === S.relief)
+        showPosition();
+    });
   },
   /** Loads again what has failed, and says what that was. */
   retry(what) {
     feed().retry();
     if (what) toast('refresh', what);
-  },
-  'copy-link': copy('Link'),
-  'copy-gps': copy('Coordinates')
+  }
 });
