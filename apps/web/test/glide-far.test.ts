@@ -108,3 +108,26 @@ it('has a goal out of reach past that ground if the range ends inside it', async
   await settle();
   expect(glideNow()).toMatchObject({ verdict: 'no', reason: 'too-low', line: null });
 });
+it('knows no verdict for a goal past that ground that only a tailwind reaches, and none is reached in still air', async () => {
+  await open('open:elfer');
+  const km = searchRadius(elfer()) / 1000 + 10;
+  const limits = S.limits;
+  /* a strong tailwind, in which the start can still be flown */
+  S.limits = { wind: kmh(60), gust: kmh(80) };
+  /* 2,700 m over the ground goes about 40 km in still air, and 65 km in a 28 km/h tailwind */
+  await glideWest(km, [], 2700);
+  const tailwind = calmWeek({ from: 90, speed: 28 });
+  const along: Feed['along'] = ([at], choice, first) =>
+    mapReading(tailwind.along([at!, at!], choice, first), week => ({ at: (_, ms) => week.at(at!, ms) }));
+  use(changed({ ...groundIn([]), along }, tailwind));
+  const still = glideNow();
+  S.glide.still = false;
+  await settle();
+  const windy = [glideNow(), glideAt(S.t + 3)];
+  S.limits = limits;
+  expect(still).toMatchObject({ verdict: 'no', reason: 'too-low', line: null });
+  expect(windy).toMatchObject([
+    { verdict: 'unknown', reason: 'beyond', line: null },
+    { verdict: 'unknown', reason: 'beyond' }
+  ]);
+});
