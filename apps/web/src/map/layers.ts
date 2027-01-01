@@ -69,7 +69,8 @@ let isLoadingClassic = false;
 const CLASSIC_RETRY_MS = 30_000;
 /**
  * The published colours of the classic style, above the sea and above the ground, in either unit. The usual ones stand in while they
- * load. A failed load is not shown and is tried again later: they are a look, not a part the app needs.
+ * load. A failed load is not shown and is tried again later (some browsers keep the failure until a reload; the key still matches): they
+ * are a look, not a part the app needs.
  */
 function classicOrNull(): Scale | null {
   if (!classicTop && !isLoadingClassic) {
