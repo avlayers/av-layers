@@ -64,8 +64,23 @@ function create(): Stage {
       pressMark({ dataset: { mark } }) {
         if (mark) actText(tapFor(mark));
       },
-      startDrag: (mark, at) =>
-        pickerCoversTool() ? null : (openTool()?.take?.(mark?.dataset['id'] ?? null, at) ?? null),
+      startDrag(mark, at) {
+        if (pickerCoversTool() || S.full || S.relief) return null;
+        const drag = openTool()?.take?.(mark?.dataset['id'] ?? null, at);
+        if (!drag) return null;
+        // Pointer capture survives a switch away from the flat map.
+        const current = sameView();
+        return {
+          ...drag,
+          move(to) {
+            if (current()) drag.move(to);
+          },
+          end() {
+            if (current() || !drag.cancel) drag.end?.();
+            else drag.cancel();
+          }
+        };
+      },
       moved() {
         handOver();
         leaveSections();

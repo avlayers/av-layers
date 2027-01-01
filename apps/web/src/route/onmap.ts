@@ -3,7 +3,7 @@ import { valueOf } from '@av/feed';
 import { trace, type MapDrag, type Stage } from '@av/map';
 import { between, isRoughAt, passingAt, simplified, wayReason, xNear, type Pos } from '@av/pilot';
 import { faiOverlay } from '@av/pilot/fai';
-import { cancelRouteDrag, format, isWide, placeText, render, representative, S, sameView, selectTurn } from '@av/state';
+import { cancelRouteDrag, format, isWide, placeText, render, representative, S, selectTurn } from '@av/state';
 import { drawn } from '@av/tokens';
 import { FAI_DASHES, faiPalette } from '@av/tokens/fai';
 import { iconSvg, markSvg } from '@av/ui';
@@ -29,19 +29,17 @@ const BUMP = 14;
 function drag(lineTo: (at: Pos) => readonly Pos[], done: () => readonly Pos[]): MapDrag {
   const { route } = S;
   let points = route.points;
-  const current = sameView();
   const ownsLine = () => S.route === route && route.points === points;
   return {
     move(to) {
-      if (!current() || !ownsLine()) return;
+      if (!ownsLine()) return;
       pull(lineTo(to));
       points = route.points;
       render();
     },
     end() {
       if (!ownsLine() || !route.beforeDrag) return;
-      if (current()) settle(done());
-      else cancelRouteDrag();
+      settle(done());
       render();
     },
     cancel() {
@@ -129,7 +127,6 @@ tool('route', {
     return S.page ? S.route.points : S.route.points.slice(-1);
   },
   take(mark, at) {
-    if (S.full || S.relief) return null;
     if (S.route.drawing) {
       const line: Pos[] = [at];
       return drag(
