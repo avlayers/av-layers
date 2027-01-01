@@ -85,8 +85,11 @@ export default defineConfig(({ command, mode }) => ({
           /\/apps\/web\/src\/route\/XcFinder\.tsx$/
         ],
         // Relief is the view's own chunk and imports its CSS.
-        '3D view': [/\/packages\/route3d\/src\/index\.ts$/, /\/apps\/web\/src\/relief\/Relief\.tsx$/]
+        '3D view': [/\/packages\/route3d\/src\/index\.ts$/, /\/apps\/web\/src\/relief\/Relief\.tsx$/],
+        // The engine of @av/packs, which v1 shares: in its own chunk, so a page without areas never runs it.
+        'Offline areas': [/\/packages\/feed\/src\/live\/areas\/index\.ts$/, /\/apps\/web\/src\/shell\/offline\.ts$/]
       },
+      holds: { 'Offline areas': [/\/packages\/packs\/src\/session\.ts$/] },
       firstForecastModules: new RegExp(`/(?:${[...FIRST_LOOK, LAND].join('|').replaceAll('.', '\\.')})$`),
       mapWorker: MAP_WORKER
     }),

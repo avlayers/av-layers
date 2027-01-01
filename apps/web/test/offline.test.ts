@@ -32,8 +32,8 @@ describe('the offline page', () => {
     ]).toEqual([true, ['Stopped', 'No map']]);
   });
   it('shows a waiting area with a pulse and no Stop, and a running one with its share and Stop', async () => {
-    const waits = { ...byId('stubai'), status: 'waiting' } as const;
-    const runs = { ...byId('achensee'), status: 'active', progress: 0.5 } as const;
+    const waits = { ...byId('stubai'), status: 'waiting', map: false } as const;
+    const runs = { ...byId('achensee'), status: 'active', progress: 0.5, map: false } as const;
     use(withAreas({ list: [runs, waits] }));
     await open('show:offline');
     const rings = findAll('.line svg.progress').map(ring => [
@@ -45,6 +45,8 @@ describe('the offline page', () => {
       [true, 'Waiting']
     ]);
     expect(findAll('[data-act=area-stop]')).toHaveLength(1);
+    /* a download stores the map last */
+    expect(findAll('.line [data-care]')).toHaveLength(0);
   });
   it('marks the age as old once its last hour passed or it was kept past its run', async () => {
     const clock = clockNow();

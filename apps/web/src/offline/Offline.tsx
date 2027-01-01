@@ -52,7 +52,8 @@ function Details(area: SavedArea) {
       {count && <span>{count}</span>}
       {status === 'stopped' && <span data-care="">Stopped</span>}
       <Age {...area} />
-      {!map && (
+      {/* a download stores the map last */}
+      {!map && (status === 'whole' || status === 'stopped') && (
         <span data-care="">
           <Icon id="layers" size="xs" />
           No map

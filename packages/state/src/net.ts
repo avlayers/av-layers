@@ -11,3 +11,5 @@ export const isSavingData = (): boolean => {
   return saveData || effectiveType.includes('2g');
 };
 export const isOnWifi = (): boolean => connection().type === 'wifi';
+/** Whether the browser tells a Wi-Fi link from a cellular one. */
+export const knowsWifi = (): boolean => connection().type !== undefined;

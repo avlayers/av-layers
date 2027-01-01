@@ -141,7 +141,7 @@ export {
   unfoldPages,
   type Opening
 } from './navigation.ts';
-export { isOnWifi, isSavingData } from './net.ts';
+export { isOnWifi, isSavingData, knowsWifi } from './net.ts';
 export {
   completeAt,
   isSamePlace,

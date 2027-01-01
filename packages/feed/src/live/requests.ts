@@ -166,6 +166,10 @@ export class RequestCache {
   get isVisible(): boolean {
     return !this.#prefetched && this.#peeking === null;
   }
+  /** Whether an answer that the screen read in its last draw still loads. Offline areas download after it. */
+  isLoadingVisible(): boolean {
+    return this.#allEntries().some(entry => entry.running !== null && entry.lastRead >= this.#completeAt);
+  }
   /** A visible read needs space. Wait for all other parts of this draw before evicting hidden answers. */
   afterDraw(check: () => void): void {
     this.#after?.push(check);

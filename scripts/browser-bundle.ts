@@ -17,7 +17,11 @@ export const ON_OPEN = '3d-';
 export const chunkNames = (prefix: string) => (chunk: { facadeModuleId: string | null }): string =>
   chunk.facadeModuleId?.replaceAll('\\', '/').endsWith('/packages/route3d/src/index.ts') ? `assets/${ON_OPEN}[hash].js` : `assets/${prefix}-[hash].js`;
 
-interface FeatureBudget { entries: readonly RegExp[]; label: string; limit: number; css?: number }
+interface FeatureBudget {
+  entries: readonly RegExp[]; label: string; limit: number; css?: number;
+  /** Modules that must load with the feature's own chunks, not from a shared one. */
+  holds?: readonly RegExp[];
+}
 
 interface BundleLimits {
   /** Entry chunk and its static imports. */
@@ -43,17 +47,19 @@ type BrowserBuild = 'map' | 'launches' | 'web';
 type BuildModules<B extends BrowserBuild> = {
   /** The dynamic entries of each feature that `budgets.ts` caps. */
   features: Record<keyof (typeof budgets)[B]['features'], readonly RegExp[]>;
+  /** Modules that must load with a feature's own chunks. */
+  holds?: Partial<Record<keyof (typeof budgets)[B]['features'], readonly RegExp[]>>;
   firstForecastModules?: RegExp;
 } & ((typeof budgets)[B] extends { mapWorker: number } ? { mapWorker: RegExp } : { mapWorker?: never });
 
 /** {@link browserBundleBudget} with the caps of one build in `budgets.ts`. @public (Vite config) */
 export function bundleBudget<B extends BrowserBuild>(build: B, modules: BuildModules<B>): Plugin {
-  const budget: (typeof budgets)[BrowserBuild] = budgets[build], entries: Partial<Record<string, readonly RegExp[]>> = modules.features;
+  const budget: (typeof budgets)[BrowserBuild] = budgets[build], entries: Partial<Record<string, readonly RegExp[]>> = modules.features, holds: Partial<Record<string, readonly RegExp[]>> = modules.holds ?? {};
   const file: RegExp | undefined = modules.mapWorker;
   return browserBundleBudget({
     ...budget.js, css: budget.css, firstForecastModules: modules.firstForecastModules,
     worker: 'mapWorker' in budget ? { file: file ?? /$^/, limit: budget.mapWorker } : undefined,
-    features: Object.entries(budget.features).map(([label, f]: [string, { js: number; css?: number }]) => ({ label, entries: entries[label] ?? [/$^/], limit: f.js, css: f.css }))
+    features: Object.entries(budget.features).map(([label, f]: [string, { js: number; css?: number }]) => ({ label, entries: entries[label] ?? [/$^/], limit: f.js, css: f.css, holds: holds[label] }))
   });
 }
 
@@ -124,6 +130,10 @@ export function browserBundleBudget(limits: BundleLimits): Plugin {
         if (!matches.length) this.error(`${label} missing dynamic entry ${pattern}`);
         return matches.map(c => c.fileName);
       })));
+      featureList.forEach(({ holds = [], label }, i) => {
+        const held = chunks.filter(c => featureRoots[i]!.has(c.fileName)).flatMap(c => c.moduleIds.map(id => id.replaceAll('\\', '/')));
+        for (const pattern of holds) if (!held.some(id => pattern.test(id))) this.error(`${label} chunks miss ${pattern}`);
+      });
       let entryBytes = 0, firstBytes = 0, lazyBytes = 0;
       const featureBytes = featureList.map(() => 0);
       const css = { entry: new Set<string>(), firstForecast: new Set<string>(), lazy: new Set<string>(), features: featureList.map(() => new Set<string>()) };

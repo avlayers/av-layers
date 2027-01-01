@@ -40,7 +40,8 @@ function run(root: HTMLElement): void {
       api: API_BASE,
       airspace: import.meta.env.VITE_AIRSPACE ?? '',
       memory,
-      landAfter: settled
+      landAfter: settled,
+      offline: async () => (await import('./shell/offline.ts')).host
     })
   );
   const store = localStore();

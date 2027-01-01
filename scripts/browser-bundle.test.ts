@@ -27,12 +27,12 @@ afterEach(() => {
   delete process.env.GITHUB_STEP_SUMMARY;
 });
 
-function measure(roots: string[], limit = both, lazy = bytes('shared'), config?: typeof fixture, warnings: string[] = [], field = chunk('field', ['shared'])) {
+function measure(roots: string[], limit = both, lazy = bytes('shared'), config?: typeof fixture, warnings: string[] = [], field = chunk('field', ['shared']), holds?: RegExp[]) {
   const app = chunk('app', [], roots);
   const bundle = { app, suggest: chunk('suggest', ['shared']), field, shared: chunk('shared') };
   const plugin = browserBundleBudget({
     entry: bytes('app'), firstForecast: bytes('app'), lazy,
-    features: [{ entries: [/field$/, /suggest$/, /src\/suggest$/], label: 'XC', limit }]
+    features: [{ entries: [/field$/, /suggest$/, /src\/suggest$/], label: 'XC', limit, holds }]
   });
   const { configResolved, generateBundle: hook } = plugin;
   if (config && typeof configResolved === 'function')
@@ -53,6 +53,12 @@ it('finds a feature entry the bundler merged with a small chunk', () => {
   const merged = chunk('field', ['shared'], [], null, ['/src/small', '/src/field']);
   measure(['field', 'suggest'], both, bytes('shared'), undefined, [], merged);
   expect(() => measure(['field', 'suggest'], both - 1, bytes('shared'), undefined, [], merged)).toThrow('XC missing or over budget');
+});
+
+it('fails a feature whose own chunks lose a module it must hold', () => {
+  const field = chunk('field', ['shared'], [], '/src/field', ['/src/field', '/src/engine']);
+  measure(['field', 'suggest'], both, bytes('shared'), undefined, [], field, [/src\/engine$/]);
+  expect(() => measure(['field', 'suggest'], both, bytes('shared'), undefined, [], chunk('field', ['shared']), [/src\/engine$/])).toThrow('XC chunks miss');
 });
 
 it('charges both roots once and keeps shared imports in the lazy total', () => {

@@ -10,6 +10,9 @@ async function databases(): Promise<readonly string[]> {
   return (await indexedDB.databases()).flatMap(({ name }) => name ?? []);
 }
 async function wipe(): Promise<void> {
+  /* a running download would write the database and the caches again */
+  /* a page that cannot load the host never ran the engine either */
+  await import('./offline.ts').then(({ stopAreas }) => stopAreas()).catch(() => {});
   stopSaving();
   localStorage.clear();
   write(localStorage, WIPE_KEY, String(Math.random()));

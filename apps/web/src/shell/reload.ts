@@ -22,11 +22,17 @@ interface Reload {
   readonly isWanted?: (page: Document) => boolean;
 }
 let isAsking = false;
+let isHeld = false;
+/** While an offline area downloads, a reload would stop it: a new version waits. */
+export const holdReloads = (busy: boolean): void => {
+  isHeld = busy;
+};
+export const reloadsHeld = (): boolean => isHeld;
 export async function reloadIfServed({ patience = PATIENCE_MS, isWanted = () => true }: Reload = {}): Promise<void> {
-  if (isAsking) return;
+  if (isAsking || isHeld) return;
   isAsking = true;
   try {
-    if (wasReloaded() || !isWanted(await servedPage(patience))) return;
+    if (wasReloaded() || !isWanted(await servedPage(patience)) || isHeld) return;
     sessionStorage.setItem(RELOADED, String(Date.now()));
     location.reload();
   } catch {

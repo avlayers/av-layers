@@ -4,7 +4,7 @@
  */
 import { isOnWifi, isSavingData } from '@av/state';
 import { keepsPacks } from '@av/state/store';
-import { reloadIfServed } from './reload.ts';
+import { reloadIfServed, reloadsHeld } from './reload.ts';
 
 /** Installed, or on a device that stores forecasts. Nobody reloads such an app. */
 const isKept = (): boolean => keepsPacks() || !matchMedia('(display-mode: browser)').matches;
@@ -20,7 +20,7 @@ async function isTurnedOff(): Promise<boolean> {
   }
 }
 /** Null for an address without a worker (such as `/v1/`), and in development. */
-function container(): ServiceWorkerContainer | null {
+export function container(): ServiceWorkerContainer | null {
   const { pathname } = location;
   const hasPath = pathname === '/' || pathname === '/v2' || pathname.startsWith('/v2/');
   const hasWorker = import.meta.env.PROD && hasPath && 'serviceWorker' in navigator;
@@ -37,7 +37,7 @@ let isReplaced = false;
 let shownAt = 0;
 function changeVersion(): void {
   const now = performance.now();
-  if (!isReplaced || document.hidden || now - shownAt > JUST_MS) return;
+  if (!isReplaced || document.hidden || now - shownAt > JUST_MS || reloadsHeld()) return;
   /* a page that has just been opened has no forecast to lose */
   if (now < JUST_MS) location.reload();
   else void reloadIfServed({ patience: JUST_MS });
@@ -66,7 +66,7 @@ export async function openNewVersion(): Promise<void> {
 function replaceWhileHidden(registration: ServiceWorkerRegistration): void {
   let isLeaving = false;
   const replaceIfHidden = (): void => {
-    if (document.hidden && !isLeaving) replace(registration);
+    if (document.hidden && !isLeaving && !reloadsHeld()) replace(registration);
   };
   /* a reload hides the page too. Its answer has the old version, whose files go with the old worker */
   addEventListener('pagehide', () => {

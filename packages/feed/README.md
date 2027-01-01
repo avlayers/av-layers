@@ -25,6 +25,13 @@ the hours of a place.
 
 [`@av/sample`](../sample/README.md) answers the same questions with invented data.
 
+## Offline areas
+
+`areas()` loads the engine, [`@av/packs`](../packs/README.md), on its first read, so a page
+that never opens them runs none of its code. Pass `offline`, the app's part: the worker, its
+settings and the hold on reloads. The engine downloads only while no answer that the last draw
+read still loads. Without `offline`, `areas()` reads `unserved('areas')`.
+
 ## Extend it
 
 - **A method:** add its signature to `Feed`. The compiler asks for the rest.

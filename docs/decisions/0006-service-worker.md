@@ -85,6 +85,11 @@ patched `minimatch` override.
   A broken worker can be replaced by deploying an unregistering `sw.js`.
 - [`@av/packs`](../../packages/packs/README.md) holds the storage, the downloads and the
   answers for held runs. The app owns the shell, the registration and the controls.
+- v2 saves areas with the same packs, in an engine chunk of `@av/feed` that is in v2's
+  precache, also on devices with v1 in front that opened v2. Each deploy that changes
+  the engine downloads it again (about 23 KB gzip). v2 registers the worker for a
+  download even on a metered link, holds reloads while one runs, and its data deletion
+  stops the downloads before it deletes.
 - Only the worker, the packs, and v2's registration and data deletion may access
   `caches`, `indexedDB` or `navigator.serviceWorker` (enforced by `pnpm lint`).
 
