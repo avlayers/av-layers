@@ -47,7 +47,12 @@ function hoursOver(
   const places = { launches: () => ready(all), isLost: ({ id }: Spot) => id === 'lost' } as unknown as Places;
   const hoursAt = vi.fn<PlaceHours['hoursAt']>(asked => asked.places.map(page));
   const files: LaunchFiles = { hoursAt: asked => asked.places.map(file), week: () => LOADING };
-  const own = createLaunchHours(places, { maps: () => maps, files, single: { areFew: () => areFew, hoursAt } });
+  const own = createLaunchHours(places, {
+    requests: new RequestCache(),
+    maps: () => maps,
+    files,
+    single: { areFew: () => areFew, hoursAt }
+  });
   return { ...own, hours, pages: hoursAt };
 }
 const byId = (reading: Reading<ReadonlyMap<string, Hour | null>>) =>
@@ -173,8 +178,9 @@ it.each([false, true])('drops withdrawn hours during rollback (replacement fails
   const all = [spot, other];
   const places = { launches: () => ready(all), isLost: () => false } as unknown as Places;
   const files = { week: weeks.week, hoursAt: vi.fn() };
-  const hours = createLaunchHours(places, { single, maps: () => null, files });
+  const hours = createLaunchHours(places, { requests, single, maps: () => null, files });
   const ms = CYCLE + 12 * HOUR;
+  const peek = (at: number) => known(hours.launchHours(VIEW, at, BEST, 0, true))?.get(spot.id);
   const draw = () => {
     requests.beginDraw();
     const map = known(hours.launchHours(VIEW, ms, BEST));
@@ -187,6 +193,8 @@ it.each([false, true])('drops withdrawn hours during rollback (replacement fails
     const initial = ['ok? storm-unchecked', 'ok? storm-unchecked', 6, 6];
     await until(() => expect(draw()).toEqual(initial));
     expect(draw()).toEqual(initial);
+    expect(peek(ms)?.gust).toBe(6);
+    expect(peek(ms + HOUR)).toBeUndefined();
     expect(sample).toHaveBeenCalledTimes(2);
     const notify = vi.spyOn(requests, 'notify');
     api.rollbacks.observe(
@@ -196,6 +204,7 @@ it.each([false, true])('drops withdrawn hours during rollback (replacement fails
     expect(notify).toHaveBeenCalledOnce();
     const renewal = runs.renew();
     await until(() => expect(latest).toHaveBeenCalledTimes(3));
+    expect(peek(ms)).toBeUndefined();
     for (let i = 0; i < 3; i++) expect(draw()).toEqual([undefined, undefined, 6, 6]);
     if (fails) gate.reject(new Error('offline'));
     else gate.resolve(replacement);

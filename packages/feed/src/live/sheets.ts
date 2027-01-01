@@ -3,7 +3,7 @@ import type { ApiClient, FrameSample } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
 import type { LatLon } from '@av/pilot';
 import { Cache } from '@av/air/cache';
-import { lackOf, worstLack, type Reading } from '../reading.ts';
+import { lackOf, LOADING, worstLack, type Reading } from '../reading.ts';
 import type { Pair } from './frames.ts';
 import { DELAY_MS, type RequestCache } from './requests.ts';
 import { nameOf, type LiveRun, type RunAtMoment, type Runs } from './runs/index.ts';
@@ -84,6 +84,8 @@ export function createSheets<V>({ api, requests, leaveOut, kind, layersFor, make
   }
   return ({ places, ...at }: Wanted): SheetReading<V> => {
     const name = nameOf(at);
+    /* Passing cold hours in a scrub must not evict the sheets of the return trip. */
+    if (requests.isPeeking && !sheets.get(name)) return { at: () => undefined, lack: LOADING };
     const sheet = sheets.of(name, () => ({ id: ++made, values: new Map<string, V | null>(), parts: [] }));
     const { id, values } = sheet;
     sheet.parts = plan(at, sheet, places);

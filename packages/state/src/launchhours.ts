@@ -4,16 +4,40 @@ import type { Box, Spot } from '@av/pilot';
 import type { Hour } from '@av/air';
 import { Cache } from '@av/air/cache';
 import { fullHour } from './clock.ts';
-import { chosen, dataVersion, feed, viewFeed } from './feed.ts';
+import { chosen, dataVersion, feed, isOnline, viewFeed } from './feed.ts';
+import { render } from './frames.ts';
 import { beforeDraw } from './run.ts';
+import { S } from './state.ts';
 import { viewArea } from './view.ts';
 
 type Hours = ReadonlyMap<string, Hour | null>;
 /** The hour on the map, those that load in advance (map/ahead.ts in the web app), and some before them. */
 const HELD = 32;
 const answers = new Cache<string, Reading<Hours>>(HELD);
-/* the feed is asked again in every draw, so it knows which data are visible */
-beforeDraw(() => answers.clear());
+/** A drag crosses a launch hour in about 180 ms. Wait for a pause or release before loading missing pins. */
+const DWELL_MS = 240;
+let scrubHour = NaN;
+let dwell: ReturnType<typeof setTimeout> | undefined;
+beforeDraw(() => {
+  answers.clear();
+  if (!S.scrub) {
+    scrubHour = S.t;
+    clearTimeout(dwell);
+    dwell = undefined;
+  }
+});
+function heldOnly(): boolean {
+  if (!S.scrub || !isOnline()) return false;
+  if (scrubHour !== S.t) {
+    scrubHour = S.t;
+    clearTimeout(dwell);
+    dwell = setTimeout(() => {
+      dwell = undefined;
+      render();
+    }, DWELL_MS);
+  }
+  return dwell !== undefined;
+}
 /** The last hours that were read, by moment. */
 const last = new Cache<string, { readonly from: Feed; readonly hours: Hours }>(HELD);
 const momentOf = (ms: number, choice: Choice): string => `${ms}|${choiceKey(choice)}`;
@@ -32,8 +56,9 @@ export function launchHoursIn(exact: Box, t: number): Reading<Hours> {
   const ms = fullHour(t);
   const { step } = viewArea();
   const box = inSteps(exact);
-  return answers.of([...box, step, momentOf(ms, chosen()), dataVersion()].join('|'), () =>
-    viewFeed().launchHours(box, ms, chosen(), step)
+  const held = heldOnly();
+  return answers.of([...box, step, momentOf(ms, chosen()), dataVersion(), held].join('|'), () =>
+    viewFeed().launchHours(box, ms, chosen(), step, held)
   );
 }
 /** The hours of all launches in view. */
