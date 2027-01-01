@@ -1,6 +1,7 @@
 /** Installing the app: a button if the browser offers it, else the steps in its menu. */
 import { canSaveAreas } from '@av/state/view';
 import { Button, Icon } from '@av/ui';
+import { deviceNow } from '../../dom/device.ts';
 import { canInstall } from '../../dom/install.ts';
 import { PageHead } from '../../parts/Head.tsx';
 import './commands.ts';
@@ -27,12 +28,8 @@ const InMenu = () => (
     Install app
   </>
 );
-/** An iPad identifies itself as a Mac, but no Mac has a touch screen. */
-const isApple = (): boolean =>
-  /iPhone|iPad|iPod/.test(navigator.userAgent) ||
-  (navigator.userAgent.includes('Macintosh') && navigator.maxTouchPoints > 1);
 function stepsHere() {
-  if (isApple()) return OnApple;
+  if (deviceNow() === 'apple') return OnApple;
   return canInstall() ? OneTap : InMenu;
 }
 export function Install() {

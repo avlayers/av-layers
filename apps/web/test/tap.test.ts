@@ -86,7 +86,7 @@ describe('a tap', () => {
   });
   it('does not activate a local Share button on release after its tip', async () => {
     const share = vi.fn(async () => {});
-    vi.stubGlobal('navigator', { share });
+    vi.stubGlobal('navigator', { share, userAgent: '' });
     await open('open:elfer', 'show:share');
     const send = find('[aria-label="Send link and forecast"]');
     const hold = finger(send).down(100, 240);

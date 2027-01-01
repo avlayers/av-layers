@@ -69,8 +69,8 @@ Each role is a person: what drives them, the devices they carry, the moment they
 
 7. **Flight school instructor** (*coordinating 10–15 students the evening before or at 05:30*).
    - *Drives:* student safety and a defensible call; a needless cancellation costs income and trust.
-   - *Devices:* phone on the hill, tablet for briefings; sends pictures to a student group chat.
-   - *Leaves when:* one shareable picture cannot justify the call.
+   - *Devices:* phone on the hill, tablet for briefings; sends links to a student group chat.
+   - *Leaves when:* one shared link cannot justify the call.
    - Hunts calm windows (wind under about 15 km/h, gusts under 20 km/h, climbs under about 1.2 m/s, no squall risk), the hour the morning inversion breaks, and a fallback ground-handling field.
 
 8. **Commercial tandem pilot** (*5–7 passenger slots per day; fixed launch and fixed passenger LZ*).

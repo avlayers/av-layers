@@ -11,7 +11,7 @@ import { launchesInView } from '../src/map/launches.ts';
 import { glideNow, lowPlace } from '../src/glide/model.ts';
 import { arrivalText } from '../src/glide/texts.ts';
 import { routeNow } from '../src/route/flight.ts';
-import { glideShot } from '../src/share/shot/glide.ts';
+import { glideText } from '../src/share/text/glide.ts';
 import {
   barNow,
   barsNow,
@@ -186,7 +186,7 @@ it('says that it is calculated in still air, and the next one has wind again', a
   await glideIn();
   await go('glide-wind');
   expect([headText(), barNow().soft]).toEqual(['In limits, Still air', true]);
-  expect(glideShot()!.text).toMatch(/In limits, Still air\..* km\/h, still air\./);
+  expect(glideText()!).toMatch(/In limits, Still air\..* km\/h, still air\./);
   await go('leave', 'glide');
   expect(headText()).toBe('In limits');
 });

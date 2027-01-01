@@ -1,12 +1,14 @@
-/** The share page: a picture, a link, and a page for the driver. */
+/** The share page: a link with the forecast in words, the place in a maps app, and a page for the driver. */
 import { useEffect, useState } from 'preact/hooks';
+import { latLon, type LatLon } from '@av/pilot';
 import { dataVersion, S, type Command } from '@av/state/view';
 import type { IconRef } from '@av/tokens/icons';
 import { paneIcons } from '@av/tokens/pane-icons';
-import { Icon, Loading, spoken, Svg, Word } from '@av/ui';
+import { Icon, spoken, Word } from '@av/ui';
 import { PageHead } from '../parts/Head.tsx';
-import { copyLink, hasShareSheet, linkTo, sendLink, sendPicture } from './send.ts';
-import { shotNow, type Shot } from './shot/index.ts';
+import { InMaps } from '../places/InMaps.tsx';
+import { copyLink, hasShareSheet, linkTo, sendLink } from './send.ts';
+import { textNow } from './text/index.ts';
 
 type OptionProps = {
   readonly icon: IconRef;
@@ -22,48 +24,45 @@ const Option = ({ icon, word, label, isMain, ...action }: OptionProps) => (
 );
 
 const sharedLink = (): string => linkTo({ sent: Date.now() });
+/** Where the view starts: the start of the route or glide, or the open launch or place. Null without one. */
+function startOfView(): { readonly at: LatLon; readonly name: string } | null {
+  if (S.pane === 'route') {
+    const [start] = S.route.points;
+    return start ? { at: latLon(start), name: '' } : null;
+  }
+  if (S.pane === 'glide') {
+    const { from } = S.glide;
+    return from ? { at: from.spot ?? latLon(from.at), name: from.spot?.name ?? '' } : null;
+  }
+  return S.site && { at: S.site, name: S.site.name };
+}
 
-/** Share exactly what is shown. A feed refresh clears the picture without replacing the focused button. */
+/**
+ * The words are ready before a tap, because a share sheet opens only during one. A feed refresh drops them without replacing the
+ * focused button; a late answer for an older view is ignored.
+ */
 function ShareBody() {
   const version = dataVersion();
-  const [preview, setPreview] = useState<{ version: number; shot: Shot | null | undefined }>();
-  const [attempt, retry] = useState(0);
-  const shot = preview?.version === version ? preview.shot : undefined;
+  const [told, setTold] = useState<{ version: number; text: string | null | undefined }>();
+  const text = told?.version === version ? told.text : undefined;
   useEffect(() => {
     let isCurrent = true;
-    const ready = (made: Shot | null | undefined): void => {
-      if (isCurrent) setPreview({ version, shot: made });
+    const ready = (made: string | null | undefined): void => {
+      if (isCurrent) setTold({ version, text: made });
     };
-    void shotNow().then(ready, () => ready(null));
+    void textNow().then(ready, () => ready(null));
     return () => {
       isCurrent = false;
     };
-  }, [version, attempt]);
+  }, [version]);
   const canSend = hasShareSheet();
+  const start = startOfView();
   return (
     <>
-      {shot === null ? (
-        <div class="shot">
-          <button
-            class="button"
-            data-act="retry"
-            onClick={() => {
-              setPreview(undefined);
-              retry(attempt + 1);
-            }}
-          >
-            Preview unavailable. Retry
-          </button>
-        </div>
-      ) : (
-        <div class="shot" data-wait={shot ? undefined : ''}>
-          {shot ? <Svg of={shot.svg} /> : <Loading label="Preparing preview" />}
-        </div>
-      )}
       <div class="share-options">
         {canSend && (
           <Option
-            onClick={() => void sendLink(sharedLink(), shot?.text)}
+            onClick={() => void sendLink(sharedLink(), text ?? undefined)}
             icon={paneIcons.message}
             word="Send"
             label="Send link and forecast"
@@ -77,9 +76,13 @@ function ShareBody() {
           label="Copy link"
           isMain={!canSend}
         />
-        <Option onClick={() => void sendPicture(shot)} icon="camera" word="Image" label="Send image" />
         <Option data-act="show:pickup" icon={paneIcons.car} word="Pickup" label="Pickup: place and time" />
       </div>
+      {start && (
+        <div class="share-maps">
+          <InMaps {...start} />
+        </div>
+      )}
     </>
   );
 }
