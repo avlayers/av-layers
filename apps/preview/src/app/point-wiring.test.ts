@@ -220,7 +220,7 @@ describe('point wiring history', () => {
     point.expand();
     expect(point.expandedPushed()).toBe(true);
 
-    commands.collapsePoint!();
+    commands.collapsePoint();
     expect(back).toHaveBeenCalledTimes(1);
     expect(go).not.toHaveBeenCalled();
 
@@ -286,7 +286,7 @@ describe('point wiring history', () => {
     point.expand();
     expect(point.cardPushed()).toBe(false);
     expect(point.expandedPushed()).toBe(false);
-    commands.collapsePoint!();
+    commands.collapsePoint();
     expect(back).not.toHaveBeenCalled();
     expect(go).not.toHaveBeenCalled();
     expect(store.view.point.value.expanded).toBe(false);
@@ -306,7 +306,7 @@ describe('point wiring history', () => {
     expect(stack).toHaveLength(4);
     expect(point.fullPushed()).toBe(true);
 
-    commands.collapsePoint!();
+    commands.collapsePoint();
     expect(go).toHaveBeenCalledWith(-2);
     expect(back).not.toHaveBeenCalled();
 
@@ -327,7 +327,7 @@ describe('point wiring history', () => {
     expect(point.fullPushed()).toBe(false);
 
     back.mockClear(); go.mockClear();
-    commands.collapsePoint!();
+    commands.collapsePoint();
     expect(back).toHaveBeenCalledTimes(1);
     expect(go).not.toHaveBeenCalled();
 
@@ -336,6 +336,23 @@ describe('point wiring history', () => {
     expect(go).toHaveBeenCalledWith(-2);
     expect(back).not.toHaveBeenCalled();
     point.close();
+
+    // Escape and the grip must leave the same single card entry under the Windgram.
+    for (const collapse of [commands.backPoint, commands.collapsePoint]) {
+      stack.splice(1); index = 0;
+      await point.open(LAUNCH, 'card');
+      point.expand();
+      back.mockClear();
+      collapse();
+      if (back.mock.calls.length) { index--; await ops.applyHistory(); }
+      expect(store.view.point.value).toMatchObject({ open: true, expanded: false });
+      back.mockClear();
+      commands.closePoint();
+      expect(back).toHaveBeenCalledOnce();
+      index--;
+      await ops.applyHistory();
+      expect(store.view.point.value.open).toBe(false);
+    }
 
     // 9. A card opened while a layer is closing owns no Back step, even after the browser pops the layer.
     stack.splice(1); index = 0;
@@ -359,7 +376,7 @@ describe('point wiring history', () => {
     commands.togglePointFull();
     expect(store.view.point.value.full).toBe(false);
     expect(point.fullPushed()).toBe(false);
-    commands.collapsePoint!();
+    commands.collapsePoint();
     expect(store.view.point.value.expanded).toBe(false);
     commands.closePoint();
     expect(store.view.point.value.open).toBe(false);
@@ -468,7 +485,7 @@ describe('point wiring history', () => {
     expect(store.view.point.value.windOpen).toBe(true);
 
     // First Escape/back() closes day wind and restores focus to .point-rose-btn while keeping card open
-    point.back();
+    commands.backPoint();
     expect(store.view.point.value.windOpen).toBe(false);
     expect(store.view.point.value.open).toBe(true);
     await new Promise(resolve => setTimeout(resolve, 0));
@@ -480,7 +497,7 @@ describe('point wiring history', () => {
     point.expand('windgram');
     expect(store.view.point.value.expanded).toBe(true);
     expect(store.view.point.value.windOpen).toBe(false);
-    point.back();
+    commands.backPoint();
     expect(store.view.point.value.expanded).toBe(false);
     expect(store.view.point.value.windOpen).toBe(false);
 
@@ -505,7 +522,7 @@ describe('point wiring history', () => {
     // Direct Windgram ('windgram' mode, F key) closes immediately on back() even if windOpen was true
     await point.open(OTHER, 'windgram');
     expect(store.view.point.value.expanded).toBe(true);
-    point.back();
+    commands.backPoint();
     expect(store.view.point.value.open).toBe(false);
     expect(store.view.point.value.windOpen).toBe(false);
   });

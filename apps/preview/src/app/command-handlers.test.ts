@@ -692,7 +692,7 @@ it('openSite starts Auto resolution at frame 0, skips duplicate loadAuto on spot
     feature: { syncSelection: vi.fn() }
   };
   test.ctx.live.point = point as never;
-  installMapWiring(test.ctx, test.ops, map as never, point as never, () => {}, () => null, () => null, () => false);
+  installMapWiring(test.ctx, test.ops, map as never, point as never, () => {}, { snap: () => null, reticlePick: () => null, held: () => false, collapse() {} });
   try {
     // Under Auto, short-range openSite triggers loadAuto once at frame 0 (movestart) and skips duplicate on spotCamera moveend.
     test.store.writer.intent({ model: 'auto' });

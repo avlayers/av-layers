@@ -236,7 +236,7 @@ export function createUrlWiring(
         const display = resolveDisplay(urlState, ctx.startup.preferences), cur = ctx.intent(), current = ctx.build();
         const keepForecast = avView !== null;
         // A URL may target the model still on screen while a different one is loading.
-        if (!keepForecast && current && (ctx.forecast().autoSwitching || ctx.forecast().pendingModel)) ctx.forecastSession.cancelSwitch();
+        if ((!keepForecast || outlook) && current && (ctx.forecast().autoSwitching || ctx.forecast().pendingModel)) ctx.forecastSession.cancelSwitch();
         // The glide goes now; a pending site stays until the point below is settled.
         if (state.pending?.glide) state.pending = null;
         const targetKind = avView?.kind ?? (urlState.route ? 'route' : urlState.site ? 'point' : urlState.glide ? 'glide' : 'map');
@@ -306,6 +306,8 @@ export function createUrlWiring(
               writer.point({ full: targetPointFull });
             }
             state.pending = null;
+            // Stepping through this point's panels keeps its camera and the Auto result already shown.
+            if (keepForecast && !outlook) return;
           } else {
             if (shownAt && !samePoint(shownAt, targetPoint)) live.point?.close();
             state.pending = {
@@ -360,7 +362,7 @@ export function createUrlWiring(
         }
       } finally {
         // Only a restore still in charge, with a build shown, rewrites its entry; a drag or a newer entry took over otherwise.
-        if (active()) await urls.openPendingSite();
+        if (active() && state.pending?.site) await urls.openPendingSite();
         const own = active() && ctx.build() !== null;
         history.endRestore(change);
         // The entry then carries the Layers and Settings choices the view kept, so a reload or a shared link shows what is on screen.

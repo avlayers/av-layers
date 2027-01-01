@@ -1,3 +1,4 @@
+import { pointWindVisible } from '../stores/app-store';
 import { routeAside, packsOpen } from './exclusive-panels';
 import { copyText } from '../features/navigation/share-link';
 import type { XcSettings } from '../features/xc/xc-settings';
@@ -431,7 +432,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     },
     forecastAtCenter() {
       const center = live.map?.getCenter();
-      if (center) void commands.openWindgramAt(normalizePoint(center.lat, center.lng));
+      if (center) void commands.openWindgramAt(live.reticleTarget?.() ?? normalizePoint(center.lat, center.lng));
     },
     async openWindgramAt(at, opened) {
       if (!live.map || ctx.mapFailed() || !live.point) return;
@@ -586,6 +587,14 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     },
     togglePacks() { live.packs?.toggle(); },
     retryPacks() { live.packs?.retry(); },
+    backPoint() {
+      const pt = ctx.store.view.point.value;
+      if (state.pending?.site) commands.closePoint();
+      else if (pt.full) commands.togglePointFull();
+      else if (live.point?.shownAs() === 'expanded') commands.collapsePoint();
+      else if (pointWindVisible(pt)) commands.togglePointWind?.(false);
+      else commands.closePoint();
+    },
     closePoint() {
       state.pending = null;
       const point = live.point;

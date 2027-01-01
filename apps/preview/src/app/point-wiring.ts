@@ -15,7 +15,7 @@ import type { PointCompareView, PointPanelView, PointViewMode } from '@av/windgr
 import { UNKNOWN_AIRSPACE, type ChartAirspace } from '@av/windgram/airspace';
 import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
 import type { Site } from '../features/sites/site-catalog';
-import { pointWindVisible, type PreviewStore } from '../stores/app-store';
+import type { PreviewStore } from '../stores/app-store';
 
 type Coords = { lat: number; lon: number };
 type Elevation = { metres: number | null; reference: 'terrain' | 'model' | null };
@@ -58,8 +58,8 @@ interface PointWiringOptions {
   readonly pointMoved: (at: Coords | null) => void;
   /** The previous run's stars the Clock reads (`createClockStars`), for the Windgram's outlook marks. */
   readonly previous?: PointSessionOptions['previous'];
-  /** The Windgram collapsed to its card, or the point closed: a temporary GFS view ends here. */
-  readonly onWindgramExit?: () => void;
+  /** A user pick supersedes a pending outlook. A model's internal reopen preserves it. */
+  readonly onPointIntent?: (action: 'pick' | 'exit') => void;
   readonly requestPanel?: () => () => boolean;
   /** Transient status hint shown when the lazy point chunk fails to load. */
   readonly hint?: (text: string) => void;
@@ -99,8 +99,6 @@ export interface PointWiring {
   toggleWind?(open?: boolean): void;
   /** Disconnects the desktop card anchor observer when the page is disposed. */
   clearAnchor?(): void;
-  /** One level back: a full-screen Windgram to its card size, the Windgram to the card, day wind to the card, the card (or a Windgram opened directly) to closed. */
-  back(): void;
   close(): void;
   /** The open point when it is a launch or saved place, or null. */
   site(): Coords | null;
@@ -392,7 +390,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     }
     const wasExpanded = view.point.value.expanded ?? false;
     writer.point({ expanded: true, windOpen: false });
-    if (!wasExpanded) expandedPushed = Boolean(options.viewChanged?.('push'));
+    if (!wasExpanded) expandedPushed = Boolean(coords && options.viewChanged?.('push'));
     else if (show !== undefined) options.viewChanged?.('replace');
     if (ease) ease.settled = false; else if (coords) ease = { point: coords, settled: false };
     void feature.expand().then(() => {
@@ -412,7 +410,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     writer.point({ expanded: false, full: false });
     feature.collapse();
     options.viewChanged?.('replace');
-    options.onWindgramExit?.();
+    options.onPointIntent?.('exit');
     // The card shows once the store renders.
     if (focusFollows) setTimeout(() => root.querySelector<HTMLElement>('#point-summary')?.focus(), 0);
   };
@@ -470,15 +468,12 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     setFullPushed: pushed => { fullPushed = pushed; },
     at: () => coords && view.point.value.open ? { ...coords, ...(site ? { name: site } : {}), ...(spot?.altitude !== undefined ? { altitude: spot.altitude } : {}) } : null,
     syncPosition() { marker.sync(); anchor.sync(); },
-    open: (at, mode, opened, opts) => open(at, mode, opened, opts, options.requestPanel?.()), shownAs,
-    activeView: () => comparing ? 'models' : (wanted ?? activeChart),
-    back() {
-      const pt = view.point.value;
-      if (pt.full) { writer.point({ full: false }); options.viewChanged?.('replace'); }
-      else if (pt.expanded && !direct) collapse();
-      else if (pointWindVisible(pt)) toggleWind(false);
-      else wiring.close();
+    open(at, mode, opened, opts) {
+      options.onPointIntent?.('pick');
+      return open(at, mode, opened, opts, options.requestPanel?.());
     },
+    shownAs,
+    activeView: () => comparing ? 'models' : (wanted ?? activeChart),
     isOpen: () => Boolean(view.point.value.open || feature.current || feature.pending),
     close() {
       const wasOpen = wiring.isOpen();
@@ -490,7 +485,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
       feature.close();
       // Focus inside the closed card would fall to the page; the map takes it, so keys keep working.
       if (wasOpen && doc && active && (active === doc.body || active.closest?.('#point-card, #point-summary, #point-wind-ribbon, #windgram-bar, .day-views'))) doc.querySelector<HTMLElement>('#map .maplibregl-canvas')?.focus({ preventScroll: true });
-      options.onWindgramExit?.();
+      if (wasOpen) options.onPointIntent?.('exit');
     },
     cancelEase() { dropSpotWait(); ease = null; },
     closeModels() { if (comparing) stopComparing(); },

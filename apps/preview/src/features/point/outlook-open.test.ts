@@ -100,7 +100,7 @@ describe('openDay from an outlook chip', () => {
     // The map clock follows the point once the store shows it open.
     expect(t.pointMoved.mock.calls).toEqual([[t.wiring.at()]]);
     // Direct: Back closes the point, and the clock goes back to the map.
-    t.wiring.back();
+    t.wiring.close();
     expect(t.store.view.point.value.open).toBe(false);
     expect(t.pointMoved.mock.lastCall).toEqual([null]);
     expect(t.opened).toEqual([true, false]);
@@ -118,7 +118,7 @@ describe('openDay from an outlook chip', () => {
     expect(t.wiring.at()).toEqual(sampled);
     expect(t.series.frameId).toBe(TARGET);
     await vi.waitFor(() => expect(windgram.previous.at(-1)).toBe(stars), { interval: 1 });
-    t.wiring.back();
+    t.wiring.close();
   });
 
   it('asks for a place instead of opening the centre when zoomed out with none near it', async () => {
@@ -148,7 +148,7 @@ describe('openDay from an outlook chip', () => {
     expect(shown.some(state => state.validMs === outlookMs)).toBe(true);
     expect(shown.filter(state => state.validMs === outlookMs).every(state => state.expanded)).toBe(true);
     expect(t.series.frameId).toBe(TARGET);
-    t.wiring.back();
+    t.wiring.collapse();
     expect(t.store.view.point.value.expanded).toBe(false);
     expect(t.store.view.point.value.open).toBe(true);
     expect(t.series.frameId).toBe(MAP_FRAME);
