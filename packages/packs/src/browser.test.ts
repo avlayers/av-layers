@@ -22,6 +22,6 @@ it('waits for foreground reads to drain and lets cancellation interrupt that wai
   } finally { vi.useRealTimers(); vi.unstubAllGlobals(); }
 });
 
-it('fetches at low priority without waiting when nothing loads in front', () => {
+it('shares one low-priority fetch when nothing loads in front', () => {
   expect(packFetch()).toBe(packFetch());
 });
