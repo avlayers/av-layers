@@ -1,4 +1,11 @@
-import type { GeographicBounds } from '@av/contracts/geometry';
+import { METRES_PER_DEGREE, type GeographicBounds } from '@av/contracts/geometry';
+
+/** The longest side of an area; a frame past it cannot download. */
+export const MAX_SIDE_KM = 250;
+const KM_PER_DEGREE = METRES_PER_DEGREE / 1000;
+/** The longer side of `bounds`, in km, its width taken at the middle latitude. */
+export const sideKm = ([west, south, east, north]: GeographicBounds): number =>
+  Math.max(north - south, ((east < west ? east + 360 : east) - west) * Math.cos((south + north) / 2 * Math.PI / 180)) * KM_PER_DEGREE;
 
 type Box = readonly [west: number, south: number, east: number, north: number];
 const WORLD_SOUTH = -85.0511, WORLD_NORTH = 85.0511;

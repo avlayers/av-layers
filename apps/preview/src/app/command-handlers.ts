@@ -52,15 +52,11 @@ function createOpacityGesture() {
 
 /** A searched site opens at this zoom or the map's closer one: wing icons and names show. */
 const SITE_ZOOM = 11;
-/** Sites the search remembers, and those it lists before typing: a few recent, then nearby ones, and near the user within `NEAR_ME_M`. */
-export const RECENT_SITES = 8;
+/** Sites the search lists before typing: a few recent, then nearby ones, and near the user within `NEAR_ME_M`. */
 const RECENT_SHOWN = 3, NEARBY_SITES = 5, NEAR_ME_SITES = 8, NEAR_ME_M = 200_000;
 
 /** `-45.03121, 168.66270`: decimal degrees, latitude first, as Google, Apple and OSM maps and most flight apps paste them. */
 export const pointCoordsText = (at: GeoPoint): string => `${at.lat.toFixed(5)}, ${lonNear(at.lon, 0).toFixed(5)}`;
-
-/** `list` with `site` first, as stored: name and coordinates. */
-export const withSite = (list: readonly Site[], site: Site): Site[] => [{ name: site.name, lat: site.lat, lon: site.lon }, ...list.filter(other => !sameSavedSpot(other, site))];
 
 /** Focuses the open point: the Windgram when expanded, else the card. */
 function focusPointOr(fallback?: HTMLElement): void {

@@ -5,6 +5,8 @@ import type { PointViewMode, WindgramTheme } from '@av/windgram';
 import { THEME_STORAGE_KEY, DEFAULT_THEME, parseMapTheme, type MapTheme } from '../themes/registry';
 import { WG_THEME_STORAGE_KEY, DEFAULT_CHART_THEME, parseChartTheme } from '../themes/windgram';
 import type { Site } from '../features/sites/site-catalog';
+import { parseSites } from '@av/packs/places';
+import { RECENT_SITES_KEY } from '@av/versions';
 import { firstVisitCamera } from '../features/navigation/query-model';
 import { previewQuery } from '../features/navigation/url-state';
 import { bareOpen, clearStoredView, readStoredView, storeView, type StorageLike } from '../features/navigation/stored-view';
@@ -168,13 +170,6 @@ export function createStartup(search: string, storage: StorageLike | null, offli
   const read = (key: string): string | null => { try { return storage?.getItem(key) ?? null; } catch { return null; } };
   const write = (key: string, value: string): void => { try { storage?.setItem(key, value); } catch { /* ignore */ } };
   const remove = (key: string): void => { try { storage?.removeItem?.(key); } catch { /* ignore */ } };
-  const storedSites = (key: string): Site[] => {
-    try {
-      const stored: unknown = JSON.parse(read(key) ?? '[]');
-      return !Array.isArray(stored) ? [] : stored.filter(site => typeof site?.name === 'string' && site.name && Number.isFinite(site.lat) && Number.isFinite(site.lon) && Math.abs(site.lat) <= 85 && Math.abs(site.lon) <= 180)
-        .map(site => ({ name: site.name as string, lat: site.lat as number, lon: site.lon as number }));
-    } catch { return []; }
-  };
   // The camera Clear location data left the map at: an hour or layer change there writes the same view back.
   let clearedAt: string | null = null;
   const cameraKey = (params: URLSearchParams) => ['lat', 'lon', 'z'].map(key => params.get(key)).join(' ');
@@ -187,14 +182,14 @@ export function createStartup(search: string, storage: StorageLike | null, offli
     pointViewMode() { const value = read('preview-point-view'); return value === '3d' ? '3d' : value === '1d' ? '1d' : null; },
     wind(reference) { return parseWindPreferences(read(WIND_STORAGE_KEY), reference); },
     fields() { return parseStoredFields(read(FIELDS_STORAGE_KEY)); },
-    recentSites: () => storedSites('preview-recent-sites'),
+    recentSites: () => parseSites(read(RECENT_SITES_KEY)),
     setUnits(units) { writeUnitPreferences(storage, units); },
     setOpacityChoices(choices) { write('preview-layer-opacity', JSON.stringify(choices)); },
     setTheme(theme) { write(THEME_STORAGE_KEY, theme); },
     setWindgramTheme(theme) { write(WG_THEME_STORAGE_KEY, theme); },
     setPointViewMode(mode) { write('preview-point-view', mode); },
-    setRecentSites(sites) { write('preview-recent-sites', JSON.stringify(sites)); },
-    clearRecentSites() { remove('preview-recent-sites'); },
+    setRecentSites(sites) { write(RECENT_SITES_KEY, JSON.stringify(sites)); },
+    clearRecentSites() { remove(RECENT_SITES_KEY); },
     setWind(state, fixedHeight, fixedMslHeight, reference) { write(WIND_STORAGE_KEY, serializeWindPreferences(state, fixedHeight, fixedMslHeight, reference)); },
     setFields(fields) { write(FIELDS_STORAGE_KEY, JSON.stringify(fields)); },
     setView(params, auto) {
