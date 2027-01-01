@@ -126,8 +126,11 @@ export function prepareLink(state: State, clock: Clock, how: Sending) {
   const query = kind === 'pending' ? null : serialize(state, clock, how, schedule);
   return { kind, query };
 }
+/** @internal Fixture links explicitly discard an unverified schedule. The app uses prepareLink and handles pending. */
 export function writeLink(state: State, clock: Clock, how: Sending = {}): string {
-  return serialize(state, clock, how, routeExport(state, clock, how.run).schedule);
+  const { query } = prepareLink(state, clock, { ...how, run: how.run ?? null });
+  if (query === null) throw new Error('Cannot encode a route mid-edit');
+  return query;
 }
 function serialize(
   state: State,

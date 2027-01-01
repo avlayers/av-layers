@@ -193,8 +193,6 @@ export default tseslint.config(
     ignores: ['**/*.test.tsx'],
     rules: {
       'no-restricted-syntax': ['error', ...WEB_RULES,
-        // TypeScript allows readonly aliases as mutation targets. A fresh literal belongs to this expression.
-        { selector: 'CallExpression[callee.object.name="Object"][callee.property.name="assign"]:not([arguments.0.type="ObjectExpression"])', message: VIEW_MESSAGE },
         { selector: String.raw`ImportExpression[source.value=/^@av\/state($|\/(?!view$))/]`, message: VIEW_MESSAGE }
       ],
       'no-restricted-imports': ['error', {
@@ -207,6 +205,8 @@ export default tseslint.config(
       }],
       'no-restricted-globals': ['error', ...OFFLINE_STORAGE, 'fetch', 'localStorage', 'sessionStorage'],
       'no-restricted-properties': ['error', ...DEVICE_PROPERTIES,
+        // Object.assign also accepts readonly aliases. Keep copies explicit and shared writes in actions.
+        { object: 'Object', property: 'assign', message: 'Copy with object spread in views. ' + VIEW_MESSAGE },
         { object: 'Reflect', property: 'set', message: VIEW_MESSAGE }
       ]
     }

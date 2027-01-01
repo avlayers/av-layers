@@ -23,6 +23,8 @@ A shared command is written `name:argument`.
 [commands.ts](../../packages/state/src/commands.ts) lists them, and the compiler rejects
 any other.
 Markup, keyboard shortcuts, links and tests use the same commands.
+Copy data in views with object spread. TypeScript accepts readonly objects as
+`Object.assign` targets, so views leave that API to the action owners.
 
 Data come from the [feed](../../packages/feed/README.md) as readings: ready, loading
 or blank. [`@av/pilot`](../../packages/pilot/README.md) turns them into calls.
