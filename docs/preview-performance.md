@@ -4,14 +4,43 @@ How to measure v1, what its bundles may weigh, and what an offline pack holds.
 
 ```sh
 pnpm bench:scrub --url <preview>    # paint times and requests of each hour step, and with --gestures pans and zooms
+pnpm bench:scrub --url <preview> --touch  # phone comparison, two flicks, a pause and two pans
 pnpm bytes --url <preview>          # bytes, requests and draw calls: first load, settling, three steps, one pan
 ```
 
-`--fixture` runs the first on the synthetic forecast. `--max`, `--max-requests` and
-`--max-draws` make the second fail above a limit. On a phone, add `?perf=1` to the address
+`--fixture` runs the keyboard test on the synthetic forecast. `--max`, `--max-requests` and
+`--max-draws` make `pnpm bytes` fail above a limit. On a phone, add `?perf=1` to the address
 to read the times on the screen.
 
 Compare runs on the same renderer. Software and hardware GL differ too much.
+
+## Phone scrub
+
+Run `pnpm bench:scrub --url 'https://www.windmark.app/?lat=47.12&lon=11.33&z=10.6' --touch`
+against a v1 build with wind and launches visible. Start early in the forecast. For a
+comparison, pin the same hour with `t` and check the build IDs and final frames in both runs.
+The [replay](../scripts/preview-scrub-touch.ts) uses full Chromium at 390 × 844, DPR 2,
+4× CPU slowdown, 5 Mbit/s down and 100 ms latency. Three Right and Left pairs warm the
+neighbours. The Clock coasts after each flick. On the third drag a 290 ms pause stops
+it before release. Pan 100 px and back so a smaller initial fetch cannot hide a refill.
+
+In `output/preview-scrub.json` or `--out <path>`, compare the following per action.
+
+- `contact` counts wind spans started from pointer down to touch end. `coast` runs
+  from release to the first request of the final uninterrupted visit to that hour.
+- `wind` and `api` cover the whole action, including the wait before the next input.
+  Add completed and partial bytes. The latter count encoded data seen before a
+  cancellation or the end of capture. Check for failures and unfinished transfers.
+- `release` and `selection` give ms to matching wind and all visible launch checks
+  from release (keydown for keys) and final selection. A null time means no new
+  matching mark. Check `windPaints` and `windClears` on pans that reuse the view.
+
+The [January 2027 trial](https://github.com/avlayers/av-layers/issues/2479) kept
+immediate requests for missing wind hours. Waiting 90 ms during finger contact saved
+0.81–1.02 MB in two Stubai runs. Moving the centre from 47.12° N, 11.33° E to
+47.11° N, 11.34° E changed which tiles fit in the cache. On that pair, the pause
+loaded 16 wind tiles in place of six. The five launch checks finished a second
+later and the sequence cost 1.66 MB more. Compare nearby views as well as repeats.
 
 ## Bundle caps
 
