@@ -1,5 +1,5 @@
 /** Finds places by id, or by a touch on the map. */
-import { valueOf } from '@av/feed';
+import { valueOf, type SavedArea } from '@av/feed';
 import { xNear, type Pos, type Spot } from '@av/pilot';
 import { Cache } from '@av/air/cache';
 import { minBy } from '@av/air/math';
@@ -25,9 +25,12 @@ export const spotById = (id: string): Spot | null =>
 
 export const isSaved = ({ id }: Spot): boolean => S.saved.some(one => one.id === id);
 
+/** The area of a starred launch. Only a star reads the areas, whose engine loads on the first read. */
+export const launchArea = (spot: Spot): SavedArea | null =>
+  (isSaved(spot) && canSaveAreas() && valueOf(feed().areas())?.forLaunch(spot.at)) || null;
 /** A saved launch, and whether its area is whole offline. */
 export const savedLabel = (spot: Spot): string =>
-  canSaveAreas() && valueOf(feed().areas())?.forLaunch(spot.at)?.status === 'whole' ? 'Saved for offline use' : 'Saved';
+  launchArea(spot)?.status === 'whole' ? 'Saved for offline use' : 'Saved';
 
 /** A touch this close to a launch selects it, px. */
 const TOUCH_PX = 23;

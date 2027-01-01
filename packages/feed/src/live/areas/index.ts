@@ -15,7 +15,7 @@ import { createAreaPacks, followsSaved, type AreaPacks, type PacksState, type Sa
 import { hasRoom } from '@av/packs/sizing';
 import { covering, fallbackCycle, listOrder, MAX_TIMER_MS, nextExpiry, packStatus, type Kept } from '@av/packs/status';
 import { keptUntil, packAsOf, packCoverage, packMap, packRetained, servedBuilds, type Pack } from '@av/packs/store';
-import { MINUTE_MS } from '@av/air/math';
+import { MINUTE_MS, minBy } from '@av/air/math';
 import { xy, type Box, type Pos } from '@av/pilot';
 import type { Areas, Extent, SavedArea, Weight } from '../../areas.ts';
 import { boundsOf } from '../../bounds.ts';
@@ -144,8 +144,16 @@ function areasIn(m: Moment, kept: Kept | null, host: OfflineHost): Omit<Areas, '
       'box' in extent
         ? (covering(held, boundsOf(extent.box), kept, at, served, serving, airspaceTag)?.status ?? null)
         : null,
+    /* the area centred closest: the areas of launches a few km apart overlap */
     forLaunch(point) {
-      const pack = stored.find(one => followOf(one) === 'launch' && inside(boxOf(one.bounds), point));
+      const away = (pack: Pack): number => {
+        const [x0, y0, x1, y1] = boxOf(pack.bounds);
+        return Math.hypot((x0 + x1) / 2 - point[0], (y0 + y1) / 2 - point[1]);
+      };
+      const pack = minBy(
+        stored.filter(one => followOf(one) === 'launch' && inside(boxOf(one.bounds), point)),
+        away
+      );
       return pack ? areaOf(pack, m) : null;
     }
   };

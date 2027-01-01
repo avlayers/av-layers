@@ -10,8 +10,9 @@ interface TileProps {
   /** A command, or an address outside of the app. */
   readonly act?: Command;
   readonly href?: string;
+  readonly disabled?: boolean;
 }
-export function Tile({ icon, label, name, act, href }: TileProps) {
+export function Tile({ icon, label, name, act, href, disabled }: TileProps) {
   const inside = icon ? (
     <>
       <Icon id={icon} size="lg" />
@@ -25,7 +26,7 @@ export function Tile({ icon, label, name, act, href }: TileProps) {
       {inside}
     </a>
   ) : (
-    <button data-act={act} aria-label={spoken(label, name)}>
+    <button data-act={act} aria-label={spoken(label, name)} disabled={disabled}>
       {inside}
     </button>
   );

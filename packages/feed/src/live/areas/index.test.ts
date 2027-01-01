@@ -5,7 +5,7 @@ import type { Decisions } from '@av/client/rollback';
 import * as parent from '@av/packs/parent';
 import type { Packs, PacksState } from '@av/packs/session';
 import { POLICY_KEY } from '@av/versions';
-import { latLon } from '@av/pilot';
+import { latLon, xy } from '@av/pilot';
 import { valueOf } from '../../reading.ts';
 import { createLiveFeed } from '../index.ts';
 import { hostOf, idle, NOW, session, V1 } from '../../../test/areas.ts';
@@ -42,6 +42,13 @@ describe('offline areas from @av/packs', () => {
       ['47.00', '11.30']
     ]);
     expect([list[1]!.heldFor('gfs'), list[1]!.windgrams, list[2]!.routeDays]).toEqual([null, 1, { held: 2, total: 3 }]);
+  });
+  it('finds the area of the nearest starred launch where two overlap', () => {
+    const near = { ...V1[2]!, id: 'site:near', name: 'Near', bounds: [11.32, 47.12, 11.42, 47.22] } as const;
+    const { packs } = session({ ...idle, packs: [...V1, near] });
+    const areas = areasOf(packs, hostOf().host).read();
+    const at = (lat: number, lon: number) => areas.forLaunch(xy(lat, lon))?.id ?? null;
+    expect([at(47.15, 11.35), at(47.17, 11.37), at(47.5, 11.35)]).toEqual(['site:elfer', 'site:near', null]);
   });
   it('holds nothing without a worker, and turns whole once one serves the page', () => {
     const { packs } = session();

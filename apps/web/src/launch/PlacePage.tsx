@@ -4,11 +4,12 @@ import { NO_DATA } from '@av/air';
 import { rose } from '@av/sky';
 import { drawing, words } from '@av/sky/svg';
 import { sunriseSunsetOfDay } from '@av/solar';
-import { assess, clockNow, dayOf, format, momentText, runAt, S } from '@av/state/view';
+import { assess, clockNow, dayOf, format, isOnline, momentText, runAt, S } from '@av/state/view';
 import type { IconRef } from '@av/tokens/icons';
 import { Icon, Svg } from '@av/ui';
 import '../dom/clipboard.ts';
 import { directions } from '../places/elsewhere.ts';
+import { launchArea } from '../places/known.ts';
 import { Tile } from './Tile.tsx';
 import { paneIcons } from '@av/tokens/pane-icons';
 
@@ -68,6 +69,29 @@ function SourceFact({ spot }: { readonly spot: Spot }) {
   return <Fact icon="models" name="Forecast model, grid and run" value={run.name} more={more} />;
 }
 
+/** The download of a starred launch's area, or its state. */
+function OfflineTile({ spot }: { readonly spot: Spot }) {
+  const area = launchArea(spot);
+  if (!area) return null;
+  const { id, status, progress } = area;
+  if (status === 'whole')
+    return (
+      <Tile icon={paneIcons.check} label="Offline" name="Saved for offline use, update" act={`area-refresh:${id}`} />
+    );
+  if (status === 'stopped')
+    return (
+      <Tile
+        icon="save"
+        label="Download"
+        name="Download for offline use"
+        act={`area-refresh:${id}`}
+        disabled={!isOnline()}
+      />
+    );
+  const label = status === 'active' ? `${Math.floor((progress ?? 0) * 100)}%` : 'Waiting';
+  return <Tile icon={status === 'active' ? 'close' : 'clock'} label={label} name="Stop downloads" act="area-stop" />;
+}
+
 /** Decimals of copied coordinates. */
 const DECIMALS = 5;
 export function PlacePage({ spot }: { readonly spot: Spot }) {
@@ -85,6 +109,7 @@ export function PlacePage({ spot }: { readonly spot: Spot }) {
       <div class="tiles">
         <Tile icon="route" label="Route" name="Plan a route from here" act="route-from" />
         <Tile icon={paneIcons.car} label="Directions" name="Directions to the launch" href={directions(spot.at)} />
+        <OfflineTile spot={spot} />
         {page && <Tile icon="globe" label="Site info" name="ParaglidingEarth: rules, access, contacts" href={page} />}
         <Tile
           icon="copy"
