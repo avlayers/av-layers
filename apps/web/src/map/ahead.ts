@@ -128,6 +128,7 @@ export function lookAhead(): void {
   const layer = shownLayer();
   const wanted = [...viewBox(), S.model, layer, layer === 'xc' ? xcKey() : '', heightKey(), ...drawnOverlays()].join();
   const screen = readMap();
+  if (S.scrub) return stop();
   const isComplete = !isScreenLoading() && !screen.some(hasFailed);
   const values = isComplete ? screen.map(valueOf) : shown;
   if (wanted !== view || t !== hour || !sameValues(values, shown)) {
