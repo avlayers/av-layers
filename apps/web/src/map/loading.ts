@@ -1,16 +1,27 @@
 /** What the map draws at an hour, and what of the screen is still loading. */
 import { lackOf, LOADING, whole, type Reading } from '@av/feed';
-import { forecastPlace, isMapMoving, isSavingData, lazyUntilLoaded, loaded, S, shownLayer, weekOf } from '@av/state';
+import {
+  forecastPlace,
+  isMapCovered,
+  isMapMoving,
+  isSavingData,
+  lazyUntilLoaded,
+  loaded,
+  S,
+  shownLayer,
+  weekOf
+} from '@av/state';
 import { isMapHidden } from '../parts/pane/index.ts';
 import { layerAt, windReading, xcHour } from './fields.ts';
 import { drawnOverlays, OVERLAY_INFO } from './overlays.ts';
 import { mapHour } from './tools.ts';
 
-/** Preloaded alongside the live feed, needed when either weather overlay is shown. */
-const weather = lazyUntilLoaded(() =>
-  import('./weather.ts').then(({ drawClouds, drawRain }) => ({ drawClouds, drawRain }))
-);
-export const weatherOverlay = () => (S.map.rain || S.map.cloud ? loaded(weather) : null);
+export const isFlatMapVisible = (): boolean => !isMapHidden() && !isMapCovered();
+const needsWeather = (): boolean => S.map.rain || S.map.cloud || (S.map.wind && S.map.flow);
+
+/** Preloaded alongside the live feed. A loaded renderer also clears trails when wind is turned off. */
+const weather = lazyUntilLoaded(() => import('./weather.ts').then(({ drawWeather }) => drawWeather));
+export const weatherOverlay = () => weather.value ?? (needsWeather() ? loaded(weather) : null);
 
 /** The data of the layer and of the overlays. Reading them loads them. */
 export function readMap(t?: number): readonly Reading<unknown>[] {
@@ -29,7 +40,7 @@ export function isScreenLoading(): boolean {
     !place ||
     isLoading(weekOf(place)) ||
     readMap().some(isLoading) ||
-    (!isMapHidden() && (S.map.rain || S.map.cloud) && !weather.value)
+    (isFlatMapVisible() && needsWeather() && !weather.value)
   );
 }
 

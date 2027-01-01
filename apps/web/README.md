@@ -71,8 +71,8 @@ value that looks fine, a lost place, a link that opens something else.
 Follow the [frontend conventions](../../AGENTS.md#frontend-conventions).
 Keep local interactions in the component. For example,
 [Privacy](src/pages/more/Privacy.tsx) owns its confirmation step.
-Use a normal JSX handler for it. The [view checks](../../scripts/lint-views.ts)
-guard shared state writes, feed access and persistence.
+Use a normal JSX handler for it. [ESLint](../../eslint.config.mjs) checks imports and
+browser globals. The [view rule](../../scripts/lint-views.ts) checks shared writes.
 
 For shared behavior, [Glide](src/glide/Glide.tsx) gets its values from
 `glideNow()` in `model.ts`. Its commands own shared transitions. Its dials

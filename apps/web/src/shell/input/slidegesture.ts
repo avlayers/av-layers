@@ -74,12 +74,13 @@ export class SlideGesture implements Gesture {
     this.slider.move(touch);
     return this;
   }
+  cancel(): void {
+    this.restore?.();
+    render();
+  }
   end(event: PointerEvent | null): void {
     /* Android cancels the touch when it becomes a back swipe */
-    if (event?.type === 'pointercancel') {
-      this.restore?.();
-      render();
-    }
+    if (event?.type === 'pointercancel') this.cancel();
     const isTap = event?.type === 'pointerup' && !this.isDrag && !isHeld();
     this.slider.end?.(this.touch(event ?? this.last), isTap);
   }

@@ -4,6 +4,7 @@ import { blank, LOADING, ready } from '@av/feed';
 import { xy } from '@av/pilot';
 import { HOUR_METRES } from '@av/route3d/contract';
 import { assessAt, S } from '@av/state';
+import { isScreenLoading } from '../src/map/loading.ts';
 import { mapStage } from '../src/map/MapView.tsx';
 import { buildFlightTrack, elapsedForMetres, interpolateTrackByTime } from '../../../packages/route3d/src/track.ts';
 import { route3dController } from '../src/relief/bridge.ts';
@@ -14,6 +15,15 @@ const compass = (): number =>
   Number(/rotate\((-?\d+)/.exec(find('[data-act=north] g').getAttribute('transform') ?? '')?.[1] ?? 0);
 
 describe('opens and closes', () => {
+  it('does not wait for the flat map overlay when rain is enabled in 3D', async () => {
+    await open();
+    S.map.cloud = false;
+    await go('relief');
+    S.map.rain = true;
+    await settle();
+    expect(isScreenLoading()).toBe(false);
+  });
+
   it('distinguishes loading and partial airspace from a clear sky on points and routes', async () => {
     use(changed({ airspace: () => LOADING }));
     await open();
@@ -42,13 +52,17 @@ describe('opens and closes', () => {
     const gap = () => document.querySelector('.relief-lack')?.textContent ?? '';
     expect(route3dStub.data!.airspace.some(z => z.floorAgl || z.ceilingAgl)).toBe(true);
     expect(gap()).toContain('Loading airspace');
-    route3dStub.callbacks!.onGround!(true);
+    route3dStub.callbacks!.onGround!('partial');
+    await settle();
+    expect(gap()).toContain('Partial airspace');
+    expect(gap()).not.toContain('No terrain data');
+    route3dStub.callbacks!.onGround!('ready');
     await settle();
     expect(gap()).not.toContain('airspace');
-    route3dStub.callbacks!.onGround!(null);
+    route3dStub.callbacks!.onGround!('loading');
     await settle();
     expect(gap()).toContain('Loading airspace');
-    route3dStub.callbacks!.onGround!(false);
+    route3dStub.callbacks!.onGround!('absent');
     await settle();
     expect(gap()).toContain('Partial airspace');
     expect(gap()).toContain('No terrain data');
@@ -61,13 +75,13 @@ describe('opens and closes', () => {
     await go('relief');
     const gaps = () => find('.relief-lack').textContent;
     expect(gaps()).toBe('No forecast · No airspace data');
-    route3dStub.callbacks!.onGround!(false);
+    route3dStub.callbacks!.onGround!('absent');
     await settle();
     expect(gaps()).toBe('No terrain data · No forecast · No airspace data');
     S.map.airspace = false;
     await settle();
     expect(gaps()).toBe('No terrain data · No forecast');
-    route3dStub.callbacks!.onGround!(true);
+    route3dStub.callbacks!.onGround!('ready');
     await settle();
     expect(gaps()).toBe('No forecast');
   });

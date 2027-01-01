@@ -14,37 +14,25 @@ import {
   type Stage
 } from '@av/map';
 import { xNear, type Pos } from '@av/pilot';
-import {
-  endDraw,
-  format,
-  isMapCovered,
-  isWide,
-  lazyUntilLoaded,
-  loaded,
-  paceHours,
-  S,
-  setView,
-  shownLayer
-} from '@av/state';
+import { endDraw, format, isWide, lazyUntilLoaded, loaded, paceHours, S, setView, shownLayer } from '@av/state';
 import { mapStyle, markFonts, type MapStyle } from '@av/tokens';
 import { keepFocus } from '../parts/keepFocus.ts';
-import { barHeight, isMapHidden } from '../parts/pane/index.ts';
+import { barHeight } from '../parts/pane/index.ts';
 import { lookAhead } from './ahead.ts';
 import { isFlying } from './camera.ts';
 import { drawColours } from './colours.ts';
 import { coversNow } from './covers.ts';
-import { fieldAt, layerAt, sampleStep, xcHour } from './fields.ts';
-import { drawFlow } from './flow.ts';
+import { layerAt, sampleStep, xcHour } from './fields.ts';
 import { drawSmallLaunches, placeLaunches } from './launchmarks.ts';
 import { updateLaunches, type Shown } from './launches.ts';
 import { drawAirspace, drawConvergence } from './lines.ts';
-import { playWind, weatherOverlay } from './loading.ts';
+import { isFlatMapVisible, playWind, weatherOverlay } from './loading.ts';
 import { Marks, type PlacedExtra } from './Marks.tsx';
 import { drawNoData } from './nodata.ts';
 import { isDarkMap, landNow } from '../paint/look.ts';
 import { drawShade } from './shade.ts';
 import { standingMarks } from './standing.ts';
-import { mapHour, openTool, toolsBelow, type Extra } from './tools.ts';
+import { openTool, toolsBelow, type Extra } from './tools.ts';
 
 /** Room for a mark other than a launch, and how far outside the screen it is still drawn, px. */
 const EXTRA = 16;
@@ -77,11 +65,7 @@ function paintSheets(stage: Stage): void {
   drawAirspace(stage);
   for (const tool of [...toolsBelow(), openTool()]) tool?.under?.(stage);
   drawConvergence(stage);
-  const t = mapHour();
-  const weather = weatherOverlay();
-  if (S.map.cloud) weather?.drawClouds(stage, fieldAt('cover', t));
-  if (S.map.rain) weather?.drawRain(stage, fieldAt('rain', t), fieldAt('storm', t));
-  drawFlow(stage, onColours);
+  weatherOverlay()?.(stage, onColours);
   if (xcField) loaded(xcOverlays)?.drawXcArrows(stage, xcField);
   drawingsIf(hasBarbs() && !barbsOnTop())?.drawBarbs(stage, 'lines', onColours);
   drawShade(stage, onLand);
@@ -179,7 +163,7 @@ function drawAll(stage: Stage, parts: Parts, inView: readonly Shown[]): void {
 }
 export function paint(stage: Stage, parts: Parts): void {
   try {
-    if (!isMapCovered() && !isMapHidden()) {
+    if (isFlatMapVisible()) {
       drawAll(
         stage,
         parts,

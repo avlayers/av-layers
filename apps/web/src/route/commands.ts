@@ -409,18 +409,7 @@ define({
 /** A tap changes the kind of the speed, a drag sideways the speed. */
 slider('route-speed', {
   snapshot: () =>
-    rollback(
-      S.route,
-      'speed',
-      'overGround',
-      'history',
-      'legSpeeds',
-      'launchDwellS',
-      'scheduledStartMs',
-      'scheduledRun',
-      'scheduledPolar',
-      'suggestedMode'
-    ),
+    rollback(S.route, 'speed', 'overGround', 'history', ...(Object.keys(NO_SCHEDULE) as (keyof typeof NO_SCHEDULE)[])),
   sideways: true,
   pullOnly: true,
   ...inSteps(DIAL_PX, steps => {

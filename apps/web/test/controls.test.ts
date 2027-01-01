@@ -1,14 +1,12 @@
 import { expect, it } from 'vitest';
 import { cursorOver, dayOf, S } from '@av/state';
-import { find, findAll, go, open, press, root, settle } from './app.ts';
+import { find, findAll, go, open, press, settle } from './app.ts';
 
 const stops = (group: string) => findAll(group + ' button').filter(button => button.tabIndex === 0);
 it('moves among launch tabs without stepping time or reopening the same tab', async () => {
   await open('open:elfer', 'page:windgram');
   const hour = S.t;
   find('.page-names [aria-selected=true]').focus();
-  // Simulate the lazy document shortcuts still loading. The widget handles its own keys.
-  root.addEventListener('keydown', event => event.stopPropagation(), { once: true });
   await press('ArrowRight');
   expect(S.page).toBe('meteogram');
   expect(S.t).toBe(hour);

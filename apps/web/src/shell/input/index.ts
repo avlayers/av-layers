@@ -36,6 +36,7 @@ declare module 'preact' {
 }
 
 let gesture: Gesture | null = null;
+export const isSliding = (): boolean => gesture instanceof SlideGesture;
 /** The last touch was a drag, or the stray half of a double tap. The click after it is ignored, even if it is late. */
 let isIgnored = false;
 /** The touch came down on the map. A long press there brings a pane under the finger, which the click at touch up is not for. */
@@ -160,36 +161,7 @@ function keepFromMap(event: PointerEvent): void {
   if (isOnMap(event) && isStray(event)) event.stopPropagation();
 }
 
-/* Keep the roving tab stop usable even while the shortcut module is in flight. */
-function onChoice(event: KeyboardEvent): void {
-  const { target, key, altKey, metaKey, ctrlKey, shiftKey } = event;
-  if (
-    event.defaultPrevented ||
-    event.isComposing ||
-    altKey ||
-    metaKey ||
-    ctrlKey ||
-    shiftKey ||
-    !(target instanceof HTMLElement)
-  )
-    return;
-  const radio = target.matches('[role=radio]');
-  if (!radio && !target.matches('[role=tab]')) return;
-  const by = (radio && { ArrowDown: 1, ArrowUp: -1 }[key]) || { ArrowRight: 1, ArrowLeft: -1 }[key];
-  if (!by && key !== 'Home' && key !== 'End') return;
-  const options = [...target.parentElement!.querySelectorAll<HTMLElement>('[role=tab],[role=radio]')];
-  const edge = key === 'Home' ? 0 : options.length - 1;
-  const next = options[by ? (options.indexOf(target) + by + options.length) % options.length : edge]!;
-  event.preventDefault();
-  next.focus();
-  if (!next.matches('[aria-checked=true],[aria-selected=true]')) {
-    actText(next.dataset['act'] ?? next.dataset['keyAct']!);
-    drawNow();
-  }
-}
-
 export function listen(root: HTMLElement): void {
-  root.addEventListener('keydown', onChoice);
   root.addEventListener('pointerdown', keepFromMap, true);
   root.addEventListener('pointerdown', down);
   root.addEventListener('pointerover', hover);
@@ -197,6 +169,17 @@ export function listen(root: HTMLElement): void {
   addEventListener('pointermove', move);
   addEventListener('pointerup', up);
   addEventListener('pointercancel', up);
+  // Roll back a live edit before writeback flushes the rest of the page.
+  addEventListener(
+    'pagehide',
+    () => {
+      if (gesture instanceof SlideGesture) {
+        gesture.cancel();
+        finish(null);
+      }
+    },
+    true
+  );
   root.addEventListener('touchstart', preventScroll, { passive: true });
   root.addEventListener('click', click);
   root.addEventListener('input', type);

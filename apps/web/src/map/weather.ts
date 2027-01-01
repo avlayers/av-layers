@@ -6,7 +6,18 @@ import { shapes } from '@av/sky';
 import { Cache } from '@av/air/cache';
 import { by, cellRandom, clamp } from '@av/air/math';
 import { drawn } from '@av/tokens';
-import { SAMPLES, sampleStep } from './fields.ts';
+import { S } from '@av/state';
+import type { MapStyle } from '@av/tokens';
+import { fieldAt, SAMPLES, sampleStep } from './fields.ts';
+import { drawFlow } from './flow.ts';
+import { mapHour } from './tools.ts';
+
+export function drawWeather(stage: Stage, style: MapStyle): void {
+  const t = mapHour();
+  if (S.map.cloud) drawClouds(stage, fieldAt('cover', t));
+  if (S.map.rain) drawRain(stage, fieldAt('rain', t), fieldAt('storm', t));
+  drawFlow(stage, style);
+}
 
 const PUFF = 'M-25 0a8 8 0 0 1 3 -14a12 12 0 0 1 21 -7a11 11 0 0 1 20 7a8 8 0 0 1 3 14z';
 /** Made on first use, because tests without a canvas have no Path2D. */

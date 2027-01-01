@@ -23,6 +23,7 @@ import {
   textsOf,
   use
 } from './app.ts';
+import { pointer } from './hand.ts';
 
 let isFull = false;
 const store: Store = {
@@ -63,6 +64,38 @@ describe('the storage', () => {
     expect(blocked).toHaveBeenCalled();
     expect(places()).toContain('47.0986');
     blocked.mockRestore();
+  });
+  it.each(['pointercancel', 'pagehide'])('never stores a pending slider edit before %s', async end => {
+    await go('show:settings');
+    const el = find('[data-slide="limit:wind"]');
+    vi.spyOn(el, 'clientWidth', 'get').mockReturnValue(360);
+    const before = S.limits.wind;
+    const saved = () => localStorage.getItem('wm.pilot.v1');
+    const initial = saved();
+    pointer(el, 'pointerdown', 18, 120);
+    pointer(el, 'pointermove', 68, 121);
+    await pass(REST_MS);
+    expect(S.limits.wind).not.toBe(before);
+    const during = saved();
+    if (end === 'pagehide') dispatchEvent(new Event(end));
+    else pointer(el, end, 68, 121);
+    await pass(REST_MS);
+    expect(S.limits.wind).toBe(before);
+    expect([during, saved()]).toEqual([initial, initial]);
+  });
+  it('picks up a concurrent change when a limit drag is cancelled', async () => {
+    await go('show:settings');
+    const el = find('[data-slide="limit:wind"]');
+    vi.spyOn(el, 'clientWidth', 'get').mockReturnValue(360);
+    const limits = S.limits;
+    pointer(el, 'pointerdown', 18, 120);
+    pointer(el, 'pointermove', 68, 121);
+    expect(S.limits).not.toEqual(limits);
+    localStorage.setItem('wm.pilot.v1', JSON.stringify({ limits, words: true, hasLimits: true }));
+    dispatchEvent(new StorageEvent('storage', { key: 'wm.pilot.v1' }));
+    pointer(el, 'pointercancel', 68, 121);
+    await pass(REST_MS);
+    expect([S.limits, S.words, S.hasLimits]).toEqual([limits, true, true]);
   });
   it('receives a limit that was set with the arrow keys', async () => {
     const limits = (): unknown => JSON.parse(localStorage.getItem('wm.pilot.v1') ?? '{}').limits;

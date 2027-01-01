@@ -9,9 +9,8 @@ import { localTiles } from '../../scripts/local-tiles.js';
 
 /** The oldest supported browsers, the same as for v1. src/main.ts checks for them. */
 const BROWSER_FLOOR = ['safari17.4', 'chrome116', 'firefox124'];
-/** Modules that load right after the entry: shortcuts, forecast, weather overlays, map tiles and time zones. */
+/** Modules that load right after the entry: forecast, weather overlays, map tiles and time zones. */
 const FIRST_LOOK = [
-  'apps/web/src/shell/keys.ts',
   'apps/web/src/map/weather.ts',
   'packages/feed/src/live/index.ts',
   'packages/feed/src/live/tilereaders.ts',
