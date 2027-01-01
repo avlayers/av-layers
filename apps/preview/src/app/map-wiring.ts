@@ -8,6 +8,7 @@ import { basemapEvent, basemapHealth, basemapReconnect, SATELLITE_SOURCE_ID } fr
 import { hasPackWorker } from '../features/packs/pack-flag';
 import { maplibregl } from '../features/map/map-controller';
 import { online } from '../platform/network';
+import { freePin } from '../features/navigation/url-state';
 import { onSettle } from '../features/map/settle';
 import { endSpotCamera, spotCameraTarget, type SpotDestination } from '../features/map/spot-camera';
 import { traceMark } from '../platform/trace';
@@ -78,9 +79,9 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
     state.pending = null;
     if (live.glide?.pick(normalizePoint(event.lngLat.lat, event.lngLat.lng))) return;
     // A tap on the touch reticle's chip opens the point the chip reads, not the spot under the finger.
-    const aimed = reticlePick(event.point), clicked = aimed ? normalizePoint(aimed.lat, aimed.lon) : normalizePoint(event.lngLat.lat, event.lngLat.lng);
+    const clicked = reticlePick(event.point) ?? normalizePoint(event.lngLat.lat, event.lngLat.lng);
     // Shift-click belongs to box zoom, so Alt keeps the clicked point.
-    void point.open((event.originalEvent?.altKey ? null : snap(clicked, map.getZoom())) ?? clicked);
+    void point.open((event.originalEvent?.altKey ? null : snap(clicked, map.getZoom())) ?? freePin(clicked));
   });
   if (live.camera?.zoneReady) void live.camera.zoneReady.then(() => syncMapClock(true));
   let turning = false, latestAuto: object | null = null;

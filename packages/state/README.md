@@ -26,7 +26,8 @@ act('words'); // the command of data-act="words"; draws in the next frame
   not ask for. `syncClock()` sets the time zone and the daylight of the open place, and
   `runBeforeDraw()` clears what was kept for the last draw.
 - `@av/state/link` reads and writes the address, `@av/state/store` the local storage. Both
-  use the formats of v1.
+  use the formats of v1. `@av/state/link/write` is the writer alone, for a dynamic import:
+  the entry reads the link at the start and writes one only after a change.
 - The app measures the page: `frame` and `setKeyboard` get the size, `setView` the part of
   the map on the screen.
 

@@ -1,12 +1,12 @@
 /**
- * NOAA-style solar position, horizon crossings, and separable grid daylight approximations.
+ * NOAA-style solar position and separable grid daylight approximations.
  *
  * Ported from windgrams/packages/meteorology/src/sun.ts and extended with
  * separable grid ephemeris tables for fast daylight-only forecast derivation.
  */
 
 import {
-  DEFAULT_HORIZON_DEG, HORIZON_MAX_RANGE_MS, HORIZON_STEP_MS, CROSSING_TOLERANCE_MS, EXTREMUM_TOLERANCE_MS,
+  DEFAULT_HORIZON_DEG,
   MIN_AZIMUTH_SIN_ZENITH, MINUTE_MS,
   MINUTES_PER_DAY, MINUTES_PER_DEGREE
 } from './parameters.js';
@@ -169,70 +169,6 @@ export const solarPosition = (
     isDaylight: elevationDeg > horizonDeg
   };
 };
-
-/**
- * Return both horizon crossings within one local day, with one-second precision.
- */
-export function sunriseSunsetInRange(
-  latDeg: number,
-  lonDeg: number,
-  startMs: number,
-  endMs: number
-): { sunrise: number; sunset: number } | null {
-  if (
-    ![startMs, endMs, latDeg, lonDeg].every(Number.isFinite) ||
-    endMs <= startMs || endMs - startMs > HORIZON_MAX_RANGE_MS ||
-    Math.abs(latDeg) > 90 ||
-    !Number.isFinite(new Date(startMs).getTime()) ||
-    !Number.isFinite(new Date(endMs).getTime())
-  ) {
-    return null;
-  }
-  const above = (ms: number) => solarPosition(latDeg, lonDeg, ms).isDaylight;
-  const elevation = (ms: number) => solarPosition(latDeg, lonDeg, ms).elevationDeg;
-  const refine = (a: number, b: number, rising: boolean) => {
-    while (b - a > CROSSING_TOLERANCE_MS) {
-      const mid = (a + b) / 2;
-      if (above(mid) === rising) b = mid;
-      else a = mid;
-    }
-    return Math.round((a + b) / 2);
-  };
-  const step = HORIZON_STEP_MS;
-  const sample = (time: number) => {
-    const { elevationDeg, isDaylight } = solarPosition(latDeg, lonDeg, time);
-    return { time, elevation: elevationDeg, isDaylight };
-  };
-  const samples = [sample(startMs - step), sample(startMs)];
-  for (let t = startMs + step; t < endMs; t += step) samples.push(sample(t));
-  samples.push(sample(endMs), sample(endMs + step));
-  const sampledCount = samples.length;
-  for (let i = 1; i < sampledCount - 1; i++) {
-    const previous = samples[i - 1]!, current = samples[i]!, next = samples[i + 1]!;
-    const maximum = current.elevation >= previous.elevation && current.elevation > next.elevation;
-    const minimum = current.elevation <= previous.elevation && current.elevation < next.elevation;
-    if (!maximum && !minimum) continue;
-    let a = previous.time, b = next.time;
-    while (b - a > EXTREMUM_TOLERANCE_MS) {
-      const left = a + (b - a) / 3, right = b - (b - a) / 3;
-      if ((elevation(left) < elevation(right)) === maximum) a = left;
-      else b = right;
-    }
-    const extremum = (a + b) / 2;
-    if (extremum > startMs && extremum < endMs) samples.push(sample(extremum));
-  }
-  samples.sort((a, b) => a.time - b.time);
-  let sunrise: number | null = null;
-  let sunset: number | null = null;
-  let prev = samples[1]!.isDaylight;
-  for (let i = 2; i < samples.length - 1; i++) {
-    const now = samples[i]!.isDaylight;
-    if (now && !prev && sunrise === null) sunrise = refine(samples[i - 1]!.time, samples[i]!.time, true);
-    if (!now && prev) sunset = refine(samples[i - 1]!.time, samples[i]!.time, false);
-    prev = now;
-  }
-  return sunrise !== null && sunset !== null && sunset > sunrise ? { sunrise, sunset } : null;
-}
 
 /**
  * Relative clear-sky top-of-atmosphere horizontal solar flux factor (0..~1.03).
