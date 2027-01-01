@@ -267,7 +267,7 @@ export function createLiveFeed(opts: LiveOptions): LiveFeed {
   const renewal = createRenewal({ now, renew: runs.renew });
   return {
     subscribe: listener => requests.subscribe(listener),
-    beginDraw: () => requests.beginDraw(),
+    beginDraw: hour => requests.beginDraw(hour),
     endDraw: () => requests.endDraw(),
     ahead: (read, pass) => requests.ahead(read, pass),
     get aheadLost() {

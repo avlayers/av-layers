@@ -268,8 +268,8 @@ export interface Feed {
    * Returns a function that stops it.
    */
   subscribe(listener: () => void): () => void;
-  /** Call them before and after every draw of the whole screen. A request that a complete draw has not read is cancelled. */
-  beginDraw(): void;
+  /** Call before and after each full draw. During a manual drag pass the selected hour so cold map reads can wait. */
+  beginDraw(scrubHour?: number): void;
   endDraw(): void;
   /**
    * Reads answers ahead of the screen, for `pass` of loading ahead: after what the screen needs, in the memory that is left, and without

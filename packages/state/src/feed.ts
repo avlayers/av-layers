@@ -48,7 +48,7 @@ const waiting = waitingFeed();
 /** The feed for the data of the whole map. */
 export const viewFeed = (): Feed => (isHeld('map') ? waiting : feed());
 /** Call them before and after every draw of the whole screen: the feed keeps what the draw reads. */
-export const beginDraw = (): void => feed().beginDraw();
+export const beginDraw = (): void => feed().beginDraw(S.scrub ? S.t : undefined);
 export const endDraw = (): void => feed().endDraw();
 /** The selected model. */
 export const chosen = (): Choice => ({ model: S.model });
