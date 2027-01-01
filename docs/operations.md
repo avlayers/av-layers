@@ -85,7 +85,8 @@ tile at once. Native wind and sea-level pressure, which only the online map read
 ### Launch file
 
 The stars, wind, lift and hazard inputs of every named launch for the whole run. To withdraw
-one, delete it. Cached tiles can last until the build expires.
+one, delete it. Cached tiles can last until the build expires, or until a
+[flush](#withdraw-a-build).
 
 Production also keeps each launch file with its manifest under `history/v1/`, so a past day
 can be read after its build is gone. The API serves all of it, a UTC month a request. Nothing prunes the
@@ -180,11 +181,6 @@ In production a fault opens an issue for the pusher, and the next good deploy cl
 | `fix(web): deploy without v2` | [v2](swap.md) is missing |
 | `fix(api-ops): MCP deploy failing` | The MCP Worker failed |
 
-The API stops admitting a build within 15 s of it leaving the pointer. To withdraw a build before
-it expires, also purge its paths from
-[Workers Cache](https://developers.cloudflare.com/workers/cache/purge/): map data, series,
-launches, XC tiles and route packs stay there for up to a day.
-
 ## Roll back or clean up
 
 ```sh
@@ -201,6 +197,23 @@ gh workflow run maintenance.yml --ref main -f environment=staging -f model=gfs \
 - **`report`** measures storage by build and kind of file.
   [Cost allocation](research/costs.md) shows how to split the bill;
   the real costs are open in [#1032](https://github.com/avlayers/av-layers/issues/1032).
+
+### Withdraw a build
+
+The API stops admitting a build within 15 s of it leaving the pointer's retained list. Its map
+data, series, launches, XC tiles and route packs are answered by Workers Cache without the Worker
+for up to a day, and only a new Worker version starts without them. So after the pointer changes,
+wait 25 s and until no `deploy.yml` run is in progress or queued (`gh run list --workflow deploy.yml`),
+then deploy the same code as a new version, with `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` set:
+
+```sh
+cd apps/api && date +%s | pnpm exec wrangler secret put AV_CACHE_FLUSH --env production
+```
+
+The API never reads `AV_CACHE_FLUSH`. If Wrangler says the latest version is not deployed (after
+a rolled-back deploy), run `deploy.yml` instead. A `wrangler rollback` returns to a version whose
+cache can still hold the build. A `rollback` of the pointer needs no flush: the build stays
+retained, and open tabs move to the new pointer.
 
 ## Check a failure
 
