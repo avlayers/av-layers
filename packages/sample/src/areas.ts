@@ -1,5 +1,6 @@
 /** Offline areas of the sample: one at rest in each state, and the ones it keeps. They load by a timer, without a server. */
 import {
+  aroundLaunch,
   boundsOf,
   ready,
   blank,
@@ -70,7 +71,12 @@ function coveringIn(list: readonly Kept[], extent: Extent): AreaStatus | null {
   if (around) return around.status;
   return covers(list.filter(one => one.status === 'whole').map(boundsOfArea), frame) ? 'whole' : null;
 }
-const inBox = ([x0, y0, x1, y1]: Box, [x, y]: Pos): boolean => x >= x0 && x <= x1 && y >= y0 && y <= y1;
+const launchAt = (list: readonly Kept[], at: Pos): Kept | null =>
+  aroundLaunch(
+    list.filter(one => one.follows === 'launch'),
+    one => boxOfExtent(one.extent),
+    at
+  );
 
 /** An area whose forecast of `hours` after `first` is held for its days. */
 const areaOf = (
@@ -156,7 +162,7 @@ export function createAreas(first: number, outside: { readonly net: string }, te
     weigh: extent => (outside.net === 'off' ? blank('offline') : ready(weigh(extent))),
     covering: extent => coveringIn(list, extent),
     forLaunch(at) {
-      const own = list.find(one => one.follows === 'launch' && inBox(boxOfExtent(one.extent), at));
+      const own = launchAt(list, at);
       return own ? shown(own) : null;
     },
     keep(name, extent) {

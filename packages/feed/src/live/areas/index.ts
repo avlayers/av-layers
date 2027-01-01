@@ -18,7 +18,7 @@ import { keptUntil, packAsOf, packCoverage, packMap, packRetained, servedBuilds,
 import { MINUTE_MS } from '@av/air/math';
 import { xy, type Box, type Pos } from '@av/pilot';
 import type { Areas, Extent, SavedArea, Weight } from '../../areas.ts';
-import { boundsOf } from '../../bounds.ts';
+import { aroundLaunch, boundsOf } from '../../bounds.ts';
 import { blank, LOADING, ready, type Reading } from '../../reading.ts';
 import { follow } from './follow.ts';
 
@@ -121,7 +121,6 @@ function areaOf(pack: ListedPack, m: Moment): SavedArea {
     follows: followOf(pack)
   };
 }
-const inside = ([x0, y0, x1, y1]: Box, [x, y]: Pos): boolean => x >= x0 && x <= x1 && y >= y0 && y <= y1;
 
 /** The list, the storage and what covers a frame, at one moment. */
 function areasIn(m: Moment, kept: Kept | null, host: OfflineHost): Omit<Areas, 'weigh' | keyof Commands> {
@@ -145,7 +144,11 @@ function areasIn(m: Moment, kept: Kept | null, host: OfflineHost): Omit<Areas, '
         ? (covering(held, boundsOf(extent.box), kept, at, served, serving, airspaceTag)?.status ?? null)
         : null,
     forLaunch(point) {
-      const pack = stored.find(one => followOf(one) === 'launch' && inside(boxOf(one.bounds), point));
+      const pack = aroundLaunch(
+        stored.filter(one => followOf(one) === 'launch'),
+        one => boxOf(one.bounds),
+        point
+      );
       return pack ? areaOf(pack, m) : null;
     }
   };
