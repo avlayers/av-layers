@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { preact } from '@preact/preset-vite';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { webAnalytics } from '../../scripts/analytics.js';
-import { bundleBudget, chunkNames, compactShaders } from '../../scripts/browser-bundle.js';
+import { bundleBudget, chunkNames, compactShaders, MAPLIBRE } from '../../scripts/browser-bundle.js';
 import { fixedMetrics } from '../../scripts/fixed-metrics.js';
 import { bundledNotices } from '../../scripts/licenses.js';
 import { localTiles } from '../../scripts/local-tiles.js';
@@ -108,7 +108,10 @@ export default defineConfig(({ command, mode }) => ({
         entryFileNames: 'assets/w-[hash].js',
         // Combine tiny shared chunks while keeping XC overlays separate.
         experimentalMinChunkSize: 700,
-        hoistTransitiveImports: false
+        hoistTransitiveImports: false,
+        onlyExplicitManualChunks: true,
+        // Alone, MapLibre keeps its file name across deploys (browser-bundle.ts checks it).
+        manualChunks: id => (MAPLIBRE.test(id.replaceAll('\\', '/')) ? 'maplibre' : undefined)
       }
     }
   }

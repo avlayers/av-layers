@@ -11,6 +11,8 @@ const serverModules = [
   /\/packages\/forecast\/src\/(?:frame|refinement|terrain-column|science)\.ts/
 ];
 
+/** MapLibre GL's modules. Each app's `manualChunks` gives them a chunk of their own, which the budget keeps free of imports. @public (Vite config) */
+export const MAPLIBRE = /\/node_modules\/maplibre-gl\//;
 /** The 3D view's chunk prefix. It loads on first open, so the precache leaves it out. */
 export const ON_OPEN = '3d-';
 /** `chunkFileNames` that puts the 3D view's dynamic entry under `ON_OPEN` and the rest under `prefix`. @public (Vite config) */
@@ -128,13 +130,18 @@ export function browserBundleBudget(limits: BundleLimits): Plugin {
       const featureBytes = featureList.map(() => 0);
       const css = { entry: new Set<string>(), firstForecast: new Set<string>(), lazy: new Set<string>(), features: featureList.map(() => new Set<string>()) };
       for (const output of chunks) {
+        // A chunk's file name hashes its code and its imports' names, so an app change would rename an importing MapLibre chunk.
+        const ids = output.moduleIds.map(id => id.replaceAll('\\', '/'));
+        if (ids.some(id => MAPLIBRE.test(id)) && (output.imports.length || output.dynamicImports.length || ids.some(id => !MAPLIBRE.test(id)))) {
+          this.error(`MapLibre chunk ${output.fileName} must hold only MapLibre and import nothing, so deploys keep its name`);
+        }
         for (const [id, module] of Object.entries(output.modules)) {
           if (!module.renderedLength) continue;
           const path = id.replaceAll('\\', '/');
           if (id.includes('browser-external') || serverModules.some(pattern => pattern.test(path))) {
             this.error(`Browser chunk ${output.fileName} emits server module ${id}`);
           }
-          if (entry.has(output.fileName) && path.includes('/maplibre-gl/')) this.error(`Entry chunk ${output.fileName} includes ${id}`);
+          if (entry.has(output.fileName) && MAPLIBRE.test(path)) this.error(`Entry chunk ${output.fileName} includes ${id}`);
         }
         for (const id of [...output.imports, ...output.dynamicImports]) {
           if (isBuiltin(id)) this.error(`Browser chunk ${output.fileName} imports Node module ${id}`);
