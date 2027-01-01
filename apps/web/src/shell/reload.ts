@@ -23,9 +23,15 @@ interface Reload {
 }
 let isAsking = false;
 let isHeld = false;
-/** While an offline area downloads, a reload would stop it: a new version waits. */
+let onRelease = (): void => {};
+/** While an offline area downloads, a reload would stop it: a new version waits, and `onReleased` is called once it ends. */
 export const holdReloads = (busy: boolean): void => {
+  const isReleased = isHeld && !busy;
   isHeld = busy;
+  if (isReleased) onRelease();
+};
+export const onReleased = (listen: () => void): void => {
+  onRelease = listen;
 };
 export const reloadsHeld = (): boolean => isHeld;
 export async function reloadIfServed({ patience = PATIENCE_MS, isWanted = () => true }: Reload = {}): Promise<void> {

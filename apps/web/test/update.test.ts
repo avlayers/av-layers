@@ -55,6 +55,11 @@ describe('the service worker', () => {
     vi.stubEnv('PROD', true);
     display('standalone');
   });
+  afterEach(async () => {
+    const { holdReloads, onReleased } = await import('../src/shell/reload.ts');
+    holdReloads(false);
+    onReleased(() => {});
+  });
   const show = (isShown: boolean): Promise<void> => {
     vi.spyOn(document, 'hidden', 'get').mockReturnValue(!isShown);
     document.dispatchEvent(new Event('visibilitychange'));
@@ -158,6 +163,16 @@ describe('the service worker', () => {
     await show(false);
     await show(true);
     expect(reload).toHaveBeenCalledOnce();
+  });
+  it('replaces the old one once a download that held it ends while the app stays hidden', async () => {
+    const { holdReloads } = await import('../src/shell/reload.ts');
+    const { keepWorker, isTold } = await page('old');
+    holdReloads(true);
+    await keepWorker();
+    await show(false);
+    expect(isTold()).toBe(false);
+    holdReloads(false);
+    expect(isTold()).toBe(true);
   });
   it('waits in a tab of the browser, and while the page is being left', async () => {
     const left = await page('old');
