@@ -62,7 +62,10 @@ export function createForecastWiring(ctx: PreviewContext, ops: PreviewOps, hando
         const linked = state.pendingLinkedTime;
         if (linked) {
           state.pendingLinkedTime = null;
-          if (!live.route?.encoded() && !ctx.store.view.notices.peek().hint) {
+          // An exact chart hour outside the map range is restored by openPendingSite.
+          const ms = Date.parse(linked);
+          const exactPoint = state.pending?.view?.chart && next.manifest.frames.some(f => Date.parse(f.validTime) === ms);
+          if (!exactPoint && !live.route?.encoded() && !ctx.store.view.notices.peek().hint) {
             const frames = drawableFrames(next), frameId = ctx.selectedFrame();
             void Promise.resolve(live.camera?.zoneReady).then(() => {
               if (ctx.aborted() || live.route?.encoded() || ctx.store.view.notices.peek().hint) return;

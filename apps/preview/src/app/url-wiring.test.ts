@@ -627,6 +627,21 @@ it('writes the pending spotCamera destination into the pushed URL entry at frame
   test.forecast.resolve();
 });
 
+it('shares the hour on the open Windgram and keeps the map hour on the underlying entry', () => {
+  const { build, store, ops, location, point } = setup(site);
+  Object.assign(location, { pathname: '/', origin: 'https://preview.test', href: 'https://preview.test/' });
+  Object.assign(point, { shownAs: () => 'windgram' });
+  const mapTime = build.manifest.frames[0]!.validTime;
+  const validMs = Date.parse(mapTime) + 86_400_000;
+  store.writer.point({ open: true, expanded: true, validMs });
+  const link = new URL(ops.shareUrl!()!);
+  expect(link.searchParams.get('t')).toBe(new Date(validMs).toISOString());
+  expect(link.searchParams.get('run')).toBe('old-run');
+  expect(link.searchParams.get('view')).toBe('windgram');
+  ops.writeUrl('replace');
+  expect(new URLSearchParams(location.search).get('t')).toBe(mapTime);
+});
+
 it('builds share URLs with Auto hour stamped, fixed run preserved, and GFS outlook unmasked (#1040)', () => {
   const build = fixtureBuild();
   const t0 = build.manifest.frames[0]!.validTime;

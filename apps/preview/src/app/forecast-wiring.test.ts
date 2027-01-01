@@ -2,6 +2,7 @@ import { RollbackHistory } from '@av/client/rollback';
 import { beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { effect } from '@preact/signals';
 import { PointSeriesController, type ApiClient, type PinnedBuild, type PointSeries, type PointSeriesLoader } from '@av/client';
+import { hourlyOutlookPointBuild } from '~tests/client-point-fixture';
 import { fixtureBuild } from '~tests/forecast-fixture';
 
 const mocks = vi.hoisted(() => ({ resolveAutoBuild: vi.fn() }));
@@ -27,11 +28,10 @@ import { createPointWiring } from './point-wiring';
 import { createStartup } from './startup';
 import { createUrlWiring } from './url-wiring';
 
-function setupColdSite(search: string) {
-  const build = fixtureBuild({
+function setupColdSite(search: string, build: PinnedBuild = fixtureBuild({
     expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
     createdAt: new Date().toISOString()
-  });
+  })) {
   const location = { search };
   const addEventListener = vi.fn();
   const removeEventListener = vi.fn();
@@ -108,7 +108,8 @@ function setupColdSite(search: string) {
       forecastScheduler: { setForegroundPending() {} }
     },
     state: {
-      pending: startup.query.site ? { site: startup.query.site, view: null, arriving: false } : null,
+      pending: startup.query.site ? { site: startup.query.site, view: startup.query.view ? { mode: 'expanded', chart: startup.query.view } : null, arriving: false } : null,
+      pendingLinkedTime: startup.query.validTime,
       urlReady: false,
       outlook: null,
       selectingOverlay: false,
@@ -201,6 +202,19 @@ describe('cold ?site= forecast wiring', () => {
     expect(test.store.view.point.value.open).toBe(true);
     expect(test.point.at()).toEqual({ lat: 46.696, lon: 7.807 });
     expect(test.ctx.state.pending).toBeNull();
+  });
+
+  it('opens an exact shared hour beyond the last map frame on a cold Windgram', async () => {
+    const build = { ...hourlyOutlookPointBuild(), expiresAtMs: Date.now() + 86_400_000 };
+    const hour = build.manifest.frames.at(-1)!;
+    const test = setupColdSite(`?model=gfs&site=46.696,7.807&view=windgram&span=3d&t=${hour.validTime}`, build);
+    test.ops.showHint = vi.fn();
+    await test.session.load('gfs');
+    await test.ops.openPendingSite();
+    expect(test.point.feature.frameId).toBe(hour.id);
+    await vi.waitFor(() => expect(test.store.view.point.peek().validMs).toBe(Date.parse(hour.validTime)));
+    expect(test.ctx.selectedFrame()).toBe(build.manifest.frames[71]!.id);
+    expect(test.ops.showHint).not.toHaveBeenCalled();
   });
 
   it('closes the reserved glance sheet and clears busy when loadAuto throws with no active build', async () => {

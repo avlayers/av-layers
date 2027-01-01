@@ -64,23 +64,29 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
     }
     return { kind: 'map' };
   }
+  const mapTime = () => ctx.build()?.manifest.frames.find(frame => frame.id === ctx.selectedFrame())?.validTime;
+  /** An outlook hour can be days past the map. The same instant goes in the link and its text. */
+  function shareTime(view: PreviewViewState): string | undefined {
+    const pt = ctx.store.view.point.peek();
+    if (view.kind === 'point' && pt.open && pt.validMs != null) return new Date(pt.validMs).toISOString();
+    return mapTime() ?? ctx.intent().requestedTime ?? undefined;
+  }
   function buildUrlState(forShare: boolean, routeFit?: boolean): Parameters<typeof previewUrl>[1] | null {
     const map = live.map;
     if (!map || (!forShare && (!ctx.forecast().mapReady || !ctx.state.urlReady || ctx.forecast().pendingModel))) return null;
     const pending = spotCameraTarget(map);
     const center = pending?.center ?? map.getCenter(), zoom = pending?.zoom ?? map.getZoom();
     const current = ctx.build(), cur = ctx.intent(), outlook = state.outlook;
-    const shownValidTime = current?.manifest.frames.find(frame => frame.id === ctx.selectedFrame())?.validTime;
+    const view = currentView();
     const model = forShare
       ? (outlook ? current?.manifest.model ?? OUTLOOK_MODEL : cur.model)
       : (outlook?.from ?? cur.model);
     const validTime = forShare
-      ? (shownValidTime ?? cur.requestedTime ?? undefined)
+      ? shareTime(view)
       : (outlook ? outlook.requestedTime ?? undefined
-        : cur.requestedTime ?? (model === AUTO_MODEL_ID ? undefined : shownValidTime));
+        : cur.requestedTime ?? (model === AUTO_MODEL_ID ? undefined : mapTime()));
     const routeEncoded = live.route?.encoded() ?? null;
     const run = routeEncoded && (!outlook || forShare) ? current?.manifest.buildId ?? cur.requestedRun : (outlook && forShare ? null : cur.requestedRun);
-    const view = currentView();
     const pointSite = view.kind === 'point' ? view.at : live.point?.site() ?? (state.pending?.arriving ? null : state.pending?.site ?? null);
     const pointExpanded = view.kind === 'point' && view.mode !== 'card';
     const glide: GlideUrlState | null = view.kind === 'glide'
@@ -127,7 +133,12 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
       void live.point!.open(site, view?.mode ?? 'card', () => {
         if (state.pending?.site !== site) return resolve();
         state.pending = null;
-        if (view?.mode && view.mode !== 'card' && view.chart && view.chart !== 'windgram') live.point?.expand(view.chart);
+        if (view?.chart) {
+          const time = Date.parse(ctx.intent().requestedTime ?? '');
+          const frame = ctx.build()?.manifest.frames.find(f => Date.parse(f.validTime) === time);
+          if (frame && frame.id !== ctx.selectedFrame()) void live.point?.feature.showFrame(frame.id);
+          if (view.chart !== 'windgram') live.point?.expand(view.chart);
+        }
         const fullBtn = typeof document !== 'undefined' ? document.querySelector<HTMLElement>('#point-card-full') : null;
         if (view?.full && fullBtn?.checkVisibility?.() !== false) writer.point({ full: true });
         if (view?.windOpen) writer.point({ windOpen: true });
@@ -178,12 +189,8 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
       const url = ops.shareUrl?.({ routeFit: options?.routeFit }) ?? (typeof window !== 'undefined' ? window.location.href : '');
       if (!url) return;
       const view = currentView();
-      const pt = ctx.store.view.point.value;
-      const current = ctx.build();
-      const shownIso = view.kind === 'route'
-        ? (live.route?.briefing()?.routeAt ?? current?.manifest.frames.find(frame => frame.id === ctx.selectedFrame())?.validTime ?? ctx.intent().requestedTime)
-        : (current?.manifest.frames.find(frame => frame.id === ctx.selectedFrame())?.validTime ?? ctx.intent().requestedTime);
-      const validMs = view.kind === 'point' && pt.open && pt.validMs !== null ? pt.validMs : (shownIso ? Date.parse(shownIso) : null);
+      const shownIso = (view.kind === 'route' ? live.route?.briefing()?.routeAt : null) ?? shareTime(view);
+      const validMs = shownIso ? Date.parse(shownIso) : null;
       const zone = ctx.forecast().timeZone;
       let subject: ShareSubject = { kind: 'map' };
       if (view.kind === 'route') {
@@ -191,7 +198,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
       } else if (view.kind === 'glide') {
         subject = { kind: 'glide', fromName: view.from.name || `${view.from.lat.toFixed(3)}°, ${view.from.lon.toFixed(3)}°` };
       } else if (view.kind === 'point') {
-        const place = live.point?.at?.()?.name || pt.location || `${view.at.lat.toFixed(3)}°, ${view.at.lon.toFixed(3)}°`;
+        const place = live.point?.at?.()?.name || ctx.store.view.point.value.location || `${view.at.lat.toFixed(3)}°, ${view.at.lon.toFixed(3)}°`;
         subject = { kind: 'point', place, chart: view.mode !== 'card' ? (view.chart ?? 'windgram') : null };
       }
       const text = formatShareText(subject, typeof validMs === 'number' && Number.isFinite(validMs) ? validMs : null, zone);
