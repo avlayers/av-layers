@@ -1,6 +1,7 @@
-/** An error boundary: a part that fails shows a blank and is tried again on the next draw. */
+/** Isolate a failed part until its input changes or Retry asks for another attempt. */
 import { Component, type ComponentChildren } from 'preact';
 import { blank } from '@av/feed';
+import { recoveryInputs } from './recovery.ts';
 import { Nothing } from './Nothing.tsx';
 
 interface SafeProps {
@@ -9,18 +10,21 @@ interface SafeProps {
   readonly head?: ComponentChildren;
 }
 const FAILED = blank('failed');
-export class Safe extends Component<SafeProps, { readonly hasFailed: boolean }> {
-  override state = { hasFailed: false };
+interface SafeState {
+  readonly failed: ReturnType<typeof recoveryInputs> | null;
+}
+export class Safe extends Component<SafeProps, SafeState> {
+  override state: SafeState = { failed: null };
   override componentDidCatch(error: unknown): void {
     console.error(error);
-    this.setState({ hasFailed: true });
+    this.setState({ failed: recoveryInputs() });
   }
-  override componentWillReceiveProps(): void {
-    this.setState({ hasFailed: false });
+  static override getDerivedStateFromProps(_: SafeProps, { failed }: SafeState): SafeState | null {
+    return failed && recoveryInputs().some((value, i) => value !== failed[i]) ? { failed: null } : null;
   }
   override render(): ComponentChildren {
     const { children, head } = this.props;
-    if (!this.state.hasFailed) return children;
+    if (!this.state.failed) return children;
     return (
       <>
         {head}

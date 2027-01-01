@@ -19,6 +19,7 @@ import {
 import { cameraVersion, flyTo, lookAt } from '../map/camera.ts';
 import { offerBelow } from '../map/tools.ts';
 import { paneView } from '../parts/panes.ts';
+import { retryFailedParts } from '../parts/recovery.ts';
 import { isSaved, spotById } from './known.ts';
 import { locate } from './locate.ts';
 import { endNaming, rename, startNaming } from './naming.ts';
@@ -110,6 +111,7 @@ define({
   },
   /** Loads again what has failed, and says what that was. */
   retry(what) {
+    retryFailedParts();
     feed().retry();
     if (what) toast('refresh', what);
   }

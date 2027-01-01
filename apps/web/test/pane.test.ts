@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { xy } from '@av/pilot';
 import { drawNow, endScrub, inPane, onBeat, render, S, scrubTo, shownT, startScrub } from '@av/state';
 import { stops } from '../src/parts/pane/stops.ts';
-import { changed, DESKTOP, feed, find, findAll, go, has, nameOf, open, pass, resize, settle, use } from './app.ts';
+import { changed, DESKTOP, feed, find, findAll, go, has, nameOf, open, pass, resize, settle, tap, use } from './app.ts';
 
 describe('a pane', () => {
   it('rests higher at each stop, also on half a screen', async () => {
@@ -82,6 +82,36 @@ describe('a pane', () => {
     };
     expect([await startAtHalfPast(), await startAtHalfPast('layers', 'layers')]).toEqual([13.5, 13.5]);
     expect([await startAtHalfPast('open:elfer'), await startAtHalfPast('close')]).toEqual([14, 14]);
+  });
+  it('keeps a failed page closed to unrelated draws, allows Retry, and keeps Back available', async () => {
+    const complaints = vi.mocked(console.error);
+    let broken = true;
+    use(
+      changed({
+        areas(...args) {
+          if (broken) throw new Error('broken on purpose');
+          return feed.areas(...args);
+        }
+      })
+    );
+    await open('show:offline');
+    for (let i = 0; i < 100; i++) {
+      render();
+      drawNow();
+    }
+    await settle();
+    expect(complaints).toHaveBeenCalledTimes(1);
+    await tap('.page .nothing button');
+    expect(complaints).toHaveBeenCalledTimes(2);
+    broken = false;
+    await tap('.page .nothing button');
+    expect(has('.page .nothing')).toBe(false);
+    broken = true;
+    await settle();
+    expect(has('.page .nothing')).toBe(true);
+    await tap('.page-head [data-act="shut"]');
+    expect(S.full).toBeNull();
+    complaints.mockClear();
   });
   it('that fails leaves the rest of the app, and is tried again', async () => {
     const complaints = vi.mocked(console.error);

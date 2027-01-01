@@ -12,6 +12,7 @@ import { Credit } from '../../map/Credit.tsx';
 import { Pointer } from '../../map/Pointer.tsx';
 import { Starts } from '../../map/starts.tsx';
 import { LayersButton, ReliefButton, ReliefTools } from '../../parts/doors.tsx';
+import { Head } from '../../parts/Head.tsx';
 import { attachPane } from '../../parts/pane/index.ts';
 import { paneView, type PaneView } from '../../parts/panes.ts';
 import { Safe } from '../../parts/Safe.tsx';
@@ -76,7 +77,7 @@ export function Wide() {
         {!isIn3d() && <Credit />}
       </main>
       <aside class="wide-side" data-pane-page={pane ?? 'none'} ref={side}>
-        <Safe>
+        <Safe head={<Head />}>
           <Side />
         </Safe>
       </aside>
