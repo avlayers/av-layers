@@ -792,7 +792,9 @@ async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSig
     const swept = (await sweepPackStore(deps.store, deps.caches, now())).find(item => item.id === id) ?? pack;
     // Launch tiles last, once the area is whole without them: they read the site tiles just stored, nothing waits behind them, and stopping here loses nothing.
     const cleared = new Set<string>();
-    for (const build of swept.builds) if (build.held && build.pendingOptional?.launches && await runOptional('launches', build.buildId)) cleared.add(build.buildId);
+    // The area is saved whole: a failure here leaves the tiles due instead of marking the download failed.
+    const fetched = (buildId: string) => runOptional('launches', buildId).catch(() => { signal.throwIfAborted(); return false; });
+    for (const build of swept.builds) if (build.held && build.pendingOptional?.launches && await fetched(build.buildId)) cleared.add(build.buildId);
     if (!cleared.size) return swept;
     await save(current => current.map(build => cleared.has(build.buildId) ? withoutPending(build, 'launches') : build));
     return pack;
