@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { Window } from 'happy-dom';
 import { heights } from '@av/tokens';
 import { SCALE_H } from '@av/charts';
-import { disposePointWindgram, renderPointWindgram, type PointCompareView } from './point-windgram.ts';
+import { disposePointWindgram, renderPointWindgram, showPointPanel, type PointCompareView } from './point-windgram.ts';
 import type { ChartLaunch } from './view.ts';
 import { resolveStitchedDayWindow } from './point-view-mode.ts';
 import { soundingKeyMarkup, windgramKeyMarkup } from './windgram-key.ts';
@@ -26,9 +26,14 @@ describe('Point windgram panel', () => {
       });
       return root.querySelector<HTMLElement>('.av-windgram-host')!;
     };
+    expect(showPointPanel(root, 'sounding')).toBeUndefined();
     expect(render({ ...temperature, status: 'unavailable', value: null }).hidden).toBe(true);
+    expect(showPointPanel(root, 'meteogram')).toBe(false);
     expect(render(temperature).hidden).toBe(false);
+    expect(showPointPanel(root, 'sounding')).toBe(false);
+    expect(showPointPanel(root, 'models')).toBe(false);
     disposePointWindgram(root);
+    expect(showPointPanel(root, 'windgram')).toBeUndefined();
   });
 
   it('is as high as wide up to its cap in the card, and fills the box under [data-wg-fit]', () => {
@@ -323,6 +328,22 @@ describe('Point windgram Sounding view', () => {
     return { isOpen: () => isOpen, show: vi.fn(() => { isOpen = true; }), close: vi.fn(() => { isOpen = false; }) } satisfies PointCompareView;
   };
 
+  it('selects views directly, leaving the Models toggle to its button', () => {
+    const compare = compareView(), view = panel(compare), click = vi.fn();
+    view.root.addEventListener('click', click);
+    expect(showPointPanel(view.root, 'models')).toBe(true);
+    expect(showPointPanel(view.root, 'models')).toBe(true);
+    expect(compare.show).toHaveBeenCalledTimes(1);
+    expect(showPointPanel(view.root, 'sounding')).toBe(true);
+    expect(compare.close).toHaveBeenCalledTimes(1);
+    expect(view.sounding.hidden).toBe(false);
+    expect(click).not.toHaveBeenCalled();
+    expect(showPointPanel(view.root, 'models')).toBe(true);
+    view.button('models').click();
+    expect(view.chart.hidden).toBe(false);
+    disposePointWindgram(view.root);
+  });
+
   it('swaps the chart for the selected hour\'s sounding and back, with its own key', () => {
     const view = panel();
     expect([view.sounding.hidden, view.button('sounding').ariaPressed, view.key.ariaLabel]).toEqual([true, 'false', 'Windgram key']);
@@ -495,6 +516,26 @@ describe('Point windgram Sounding view', () => {
     expect(lift.hidden).toBe(false);
     expect(lift.textContent).toBe('Outside GFS');
     expect(profileStatus.hidden).toBe(true);
+    disposePointWindgram(root);
+  });
+
+  it('keeps a newer Sounding when the Meteogram import fails, then retries the Meteogram', async () => {
+    const fix = fixture([14, 15]);
+    const root = document.createElement('div'), onPanelViewChange = vi.fn();
+    let attempts = 0;
+    renderPointWindgram(root, { frames: merged(fix) }, fix.build, {
+      point, frameId: 'f014', unitSystem: 'metric', onFrame: vi.fn(), onPanelViewChange,
+      importModule: load => ++attempts === 1 ? Promise.reject(new Error('offline')) : load()
+    });
+    const button = (id: string) => root.querySelector<HTMLButtonElement>(`[data-point-view="${id}"]`)!;
+    button('meteogram').click();
+    button('sounding').click();
+    await vi.dynamicImportSettled();
+    expect(onPanelViewChange).toHaveBeenLastCalledWith('sounding');
+    expect(button('sounding').ariaPressed).toBe('true');
+    button('meteogram').click();
+    await vi.dynamicImportSettled();
+    expect(root.querySelector('svg.wg-meteogram')).not.toBeNull();
     disposePointWindgram(root);
   });
 

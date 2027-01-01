@@ -58,6 +58,8 @@ export interface PointCompareView {
   close(): void;
 }
 
+export type PointPanelView = 'windgram' | 'sounding' | 'meteogram' | 'models';
+
 interface PointWindgramOptions extends PointGround {
   readonly point: GeoPoint;
   readonly frameId: string | null;
@@ -72,7 +74,7 @@ interface PointWindgramOptions extends PointGround {
   readonly mapOffsetMinutes?: number;
   readonly viewMode?: PointViewMode;
   readonly onViewModeChange?: (mode: PointViewMode) => void;
-  readonly onPanelViewChange?: (view: 'windgram' | 'sounding' | 'meteogram' | 'models') => void;
+  readonly onPanelViewChange?: (view: PointPanelView) => void;
   readonly onRequestFullHorizon?: () => void;
   readonly onVisibleDaysChange?: (days: readonly string[] | null) => void;
   /** Adds the Models view to the bar. */
@@ -91,6 +93,7 @@ interface PointWindgramState {
   readonly build: PinnedBuild;
   readonly point: GeoPoint;
   readonly update: Update;
+  showPanel(view: PointPanelView): boolean;
   refresh(input: PointWindgramInput, options: PointWindgramOptions): void;
   dispose(): void;
 }
@@ -135,7 +138,7 @@ function createPointWindgram(
   // The day view last handed in, so a new one picked elsewhere leaves the Models view.
   let passedMode = options.viewMode;
   // Models shows the 3-day window whatever day view is kept underneath it.
-  const activeMode = (): PointViewMode => comparing && supportsMultiDay ? '3d' : viewMode;
+  const activeMode = (): PointViewMode => panelView === 'models' && supportsMultiDay ? '3d' : viewMode;
   let windowAnchorKey: string | null = initialWindowStartKey;
   // The window opens on today, unless the hour handed in is an outlook hour (a day picked past the map on the Clock).
   let keepWindowAnchor = options.frameId === null || renderedFrames(build.manifest).some(frame => frame.id === options.frameId);
@@ -146,10 +149,9 @@ function createPointWindgram(
   let compare = options.compare;
   let ground: PointGround = options;
   // The Models view stands in for the chart over the same days the 3-Day view would show.
-  let comparing = compare?.isOpen() ?? false;
-  // The Sounding or Meteogram stands in for the chart like Models; a new panel opens on the chart.
-  let alt: 'sounding' | 'meteogram' | null = null;
-  let lastPanelView: 'windgram' | 'sounding' | 'meteogram' | 'models' | null = null;
+  let panelView: PointPanelView = compare?.isOpen() ? 'models' : 'windgram';
+  let lastPanelView: PointPanelView | null = null;
+  let canSound = false;
   let meteogramModule: Promise<Pick<typeof import('./meteogram.ts'), 'renderMeteogram' | 'meteogramKeyMarkup'>> | null = null;
   let meteogramHeight = 0;
   let meteogram: { drawn: Meteogram; key: string; hours: readonly DayHour[]; frames: readonly (PointFrame | undefined)[] } | null = null, meteogramWidth = 0;
@@ -215,31 +217,24 @@ function createPointWindgram(
     }
   };
 
-  const showView = (view: typeof alt) => {
-    if (disposed) return;
-    alt = view;
-    if (comparing) { comparing = false; compare?.close(); }
+  const showPanel = (view: PointPanelView): boolean => {
+    if (disposed || (view === 'models' && !compare)) return false;
+    if ((view === 'sounding' && !canSound) || (view === 'meteogram' && !lastPanelView)) return false;
+    if (panelView === view) return true;
+    const previous = panelView;
+    panelView = view;
+    if (previous === 'models') compare?.close();
+    // Models reads the 3-day window without changing the day view the pilot keeps.
+    if (view === 'models' && supportsMultiDay && data.dayKeys.length < manifestCalendar.dayKeys.length) onRequestFullHorizon?.();
     update(selectedFrameId, units, mapFrameId, loading, explicitMapOffset);
+    return true;
   };
-  windgramBtn.addEventListener('click', () => showView(null));
-  soundingDom.button.addEventListener('click', () => showView('sounding'));
-  meteogramDom.button.addEventListener('click', () => showView('meteogram'));
+  windgramBtn.addEventListener('click', () => showPanel('windgram'));
+  soundingDom.button.addEventListener('click', () => showPanel('sounding'));
+  meteogramDom.button.addEventListener('click', () => showPanel('meteogram'));
   soundingDom.prev.addEventListener('click', () => step(-1));
   soundingDom.next.addEventListener('click', () => step(1));
-  compareBtn.addEventListener('click', () => {
-    if (disposed || !compare) return;
-    alt = null;
-    if (comparing) {
-      comparing = false;
-      compare.close();
-      update(selectedFrameId, units, mapFrameId, loading, explicitMapOffset);
-      return;
-    }
-    comparing = true;
-    // Models reads the 3-day window without changing the day view the pilot keeps.
-    if (supportsMultiDay && data.dayKeys.length < manifestCalendar.dayKeys.length) onRequestFullHorizon?.();
-    update(selectedFrameId, units, mapFrameId, loading, explicitMapOffset);
-  });
+  compareBtn.addEventListener('click', () => showPanel(panelView === 'models' ? 'windgram' : 'models'));
 
   const charts = createPointCharts(
     { windgram: chartHost, sounding: soundingDom.chart, status: srReadout }, build, options.point, site.timeZone, isSettled,
@@ -300,9 +295,9 @@ function createPointWindgram(
     const targetDayKey = selectedDay && data.days.has(selectedDay) ? selectedDay : data.days.keys().next().value;
     const dayHours = targetDayKey === undefined ? undefined : data.days.get(targetDayKey);
     const showChart = dayHours !== undefined && (data.hasSounding || (!loading && data.hasValues));
-    const showCompare = showChart && comparing && compare !== undefined;
-    const showSounding = showChart && alt === 'sounding' && !showCompare;
-    const showMeteogram = showChart && alt === 'meteogram' && !showCompare;
+    const showCompare = showChart && panelView === 'models';
+    const showSounding = showChart && panelView === 'sounding';
+    const showMeteogram = showChart && panelView === 'meteogram';
     // A fitted chart stays under the Models view (windgram-panel.css), so its shape still sizes the card.
     const wasFit = activeFit, fit = activeFit = chartHost.closest('[data-wg-fit]') !== null;
     // Keep the card chart's height so the card does not jump between views; a fitted or just-unfitted chart is another size.
@@ -320,6 +315,8 @@ function createPointWindgram(
     meteogramDom.host.hidden = !showMeteogram;
     liftSummary.hidden = showChart || (!outside && liftLayers.length === 0);
     if (!showChart || targetDayKey === undefined) {
+      lastPanelView = null;
+      canSound = false;
       publishVisibleDays(null);
       return;
     }
@@ -329,14 +326,14 @@ function createPointWindgram(
     windgramBtn.ariaPressed = String(!showSounding && !showMeteogram && !showCompare);
     soundingDom.button.ariaPressed = String(showSounding);
     meteogramDom.button.ariaPressed = String(showMeteogram);
-    soundingDom.button.disabled = !showSounding && !hasLevels(dayHours);
+    canSound = showSounding || hasLevels(dayHours);
+    soundingDom.button.disabled = !canSound;
 
     const effectiveMode: PointViewMode = supportsMultiDay && activeMode() === '3d' && data.daylightDayCount > 1 ? '3d' : '1d';
     compareBtn.ariaPressed = String(showCompare);
-    const currentPanelView: 'windgram' | 'sounding' | 'meteogram' | 'models' = showCompare ? 'models' : showSounding ? 'sounding' : showMeteogram ? 'meteogram' : 'windgram';
-    if (currentPanelView !== lastPanelView) {
-      lastPanelView = currentPanelView;
-      options.onPanelViewChange?.(currentPanelView);
+    if (panelView !== lastPanelView) {
+      lastPanelView = panelView;
+      options.onPanelViewChange?.(panelView);
     }
     const showComparison = (days: readonly string[]) => {
       profileStatus.hidden = true;
@@ -406,7 +403,7 @@ function createPointWindgram(
     const epoch = renderEpoch;
     meteogramModule ??= loadModule(() => import('./meteogram.ts'), 'meteogram').then(({ renderMeteogram, meteogramKeyMarkup }) => ({ renderMeteogram, meteogramKeyMarkup }));
     meteogramModule.then(module => {
-      if (disposed || epoch !== renderEpoch || alt !== 'meteogram') return;
+      if (disposed || epoch !== renderEpoch || panelView !== 'meteogram') return;
       const timeZone = data.forecast.site.timeZone;
       const width = Math.floor(meteogramDom.host.clientWidth || chartWidth(false));
       const height = Math.max(180, Math.floor(keptPx || meteogramDom.host.clientHeight || 320));
@@ -442,9 +439,7 @@ function createPointWindgram(
       }
     }, () => {
       meteogramModule = null;
-      if (disposed) return;
-      alt = null;
-      update(selectedFrameId, units, mapFrameId, loading, explicitMapOffset);
+      if (panelView === 'meteogram') showPanel('windgram');
     });
   };
   /** Draws the cursor at the hour; an hour without a map frame draws it hollow. */
@@ -489,10 +484,13 @@ function createPointWindgram(
     compare = nextOptions.compare;
     ground = nextOptions;
     // The host closed the view, for example for a day view picked elsewhere.
-    if (!compare?.isOpen()) comparing = false;
+    if (panelView === 'models' && !compare?.isOpen()) panelView = 'windgram';
     if (nextOptions.viewMode !== undefined && supportsMultiDay) {
       // Picking a day view elsewhere, such as with a keyboard shortcut, leaves the Models view.
-      if (nextOptions.viewMode !== passedMode) { if (alt === 'sounding') alt = null; if (comparing) { comparing = false; compare?.close(); } }
+      if (nextOptions.viewMode !== passedMode && panelView !== 'meteogram') {
+        if (panelView === 'models') compare?.close();
+        panelView = 'windgram';
+      }
       viewMode = passedMode = nextOptions.viewMode;
     }
     if (typeof nextOptions.mapOffsetMinutes === 'number') explicitMapOffset = nextOptions.mapOffsetMinutes;
@@ -508,8 +506,8 @@ function createPointWindgram(
   const resize = () => {
     if (disposed || container.children[0] !== section) return;
     const fit = chartHost.closest('[data-wg-fit]') !== null;
-    if (alt === 'sounding' && !soundingDom.host.hidden && soundingDom.host.clientWidth > 0 && soundingDom.host.clientWidth !== soundingWidth) { update(selectedFrameId, units, mapFrameId, loading); return; }
-    if (alt === 'meteogram' && !meteogramDom.host.hidden && meteogramDom.host.clientWidth > 0
+    if (panelView === 'sounding' && !soundingDom.host.hidden && soundingDom.host.clientWidth > 0 && soundingDom.host.clientWidth !== soundingWidth) { update(selectedFrameId, units, mapFrameId, loading); return; }
+    if (panelView === 'meteogram' && !meteogramDom.host.hidden && meteogramDom.host.clientWidth > 0
       && (meteogramDom.host.clientWidth !== meteogramWidth || (fit && meteogramDom.host.clientHeight !== meteogramHeight))) { update(selectedFrameId, units, mapFrameId, loading); return; }
     if (fit !== activeFit || (!chartHost.hidden && chartHost.clientWidth > 0 && (chartWidth(fit) !== activeWidth || chartHeight() !== activeRoom))) update(selectedFrameId, units, mapFrameId, loading);
   };
@@ -524,6 +522,7 @@ function createPointWindgram(
     build,
     point: options.point,
     update,
+    showPanel,
     refresh,
     dispose() {
       if (disposed) return;
@@ -555,6 +554,11 @@ export function renderPointWindgram(
   const state = createPointWindgram(container, input, build, options);
   states.set(container, state);
   return state.update;
+}
+
+/** Selects the view. Returns false for an unavailable view and undefined before the panel mounts. */
+export function showPointPanel(container: HTMLElement, view: PointPanelView): boolean | undefined {
+  return states.get(container)?.showPanel(view);
 }
 
 export function disposePointWindgram(container: HTMLElement): void {
