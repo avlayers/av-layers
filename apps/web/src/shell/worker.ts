@@ -4,7 +4,7 @@
  */
 import { isOnWifi, isSavingData } from '@av/state';
 import { keepsPacks } from '@av/state/store';
-import { reloadIfServed, reloadsHeld } from './reload.ts';
+import { onReleased, reloadIfServed, reloadsHeld } from './reload.ts';
 
 /** Installed, or on a device that stores forecasts. Nobody reloads such an app. */
 const isKept = (): boolean => keepsPacks() || !matchMedia('(display-mode: browser)').matches;
@@ -79,6 +79,8 @@ function replaceWhileHidden(registration: ServiceWorkerRegistration): void {
     registration.installing?.addEventListener('statechange', replaceIfHidden)
   );
   document.addEventListener('visibilitychange', replaceIfHidden);
+  /* a download that ends while the app is hidden lets the new version in, with no other event to come */
+  onReleased(replaceIfHidden);
   replaceIfHidden();
 }
 /** Registers the worker, and looks for a new version whenever the app is shown. */
