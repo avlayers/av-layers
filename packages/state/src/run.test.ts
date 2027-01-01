@@ -1,4 +1,4 @@
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 import { bareSpot, type Spot } from '@av/pilot';
 
 vi.mock('./frames.ts', () => ({ render: () => {} }));
@@ -9,6 +9,10 @@ beforeEach(async () => {
   vi.resetModules();
   run = await import('./run.ts');
   state = await import('./state.ts');
+});
+/* The shared web worker runs later files in this module registry: leave none bound to the mocked frames. */
+afterAll(() => {
+  vi.resetModules();
 });
 const launch = (id: string): Spot => bareSpot({ id, name: id, area: '', lat: 47, lon: 11, kind: 'launch' });
 const settled = (): Promise<void> => new Promise(done => setTimeout(done));
