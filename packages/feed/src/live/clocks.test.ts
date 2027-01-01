@@ -71,3 +71,18 @@ it('skips applying zones or notifying when aborted in the settlement microtask',
   expect(onChange).not.toHaveBeenCalled();
   expect(clocks.at(INNSBRUCK).lack).toBe(LOADING);
 });
+
+it('keeps distinct zones on either side of a border inside one map cell', async () => {
+  const clocks = new Clocks(() => NOON);
+  const zone = vi.fn((lat: number) => (lat < 41.88 ? 'Europe/Lisbon' : 'Europe/Madrid'));
+  await clocks.load(
+    async () => zone,
+    () => {}
+  );
+  const north = { lat: 41.881, lon: -7.721 };
+  const south = { lat: 41.8798, lon: -7.721 };
+  const first = clocks.at(north);
+  expect(clocks.at(south).ms(12)).toBe(first.ms(12) + 3_600_000);
+  expect(clocks.at(north)).toBe(first);
+  expect(zone).toHaveBeenCalledTimes(2);
+});

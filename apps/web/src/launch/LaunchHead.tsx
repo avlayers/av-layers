@@ -4,17 +4,15 @@ import { valueOf } from '@av/feed';
 import { VERDICTS, type Pos, type Spot } from '@av/pilot';
 import {
   assessNow,
-  canSaveAreas,
   dayOf,
   goodHours,
   isIn3d,
   isLandscape,
   launchBars,
-  paneWidth,
   S,
   zonesOver,
   type Command
-} from '@av/state';
+} from '@av/state/view';
 import { Fab, Icon, IconButton } from '@av/ui';
 import { Tools } from '../map/starts.tsx';
 import { offerBelow } from '../map/tools.ts';
@@ -25,12 +23,11 @@ import { paneIcons } from '@av/tokens/pane-icons';
 
 export function SaveButton({ spot }: { readonly spot: Spot }) {
   const saved = isSaved(spot);
-  const label = canSaveAreas() ? 'Saved for offline use' : 'Saved';
   return (
     <IconButton
       act="save"
       icon="star"
-      label={saved ? label : 'Save'}
+      label={saved ? 'Saved' : 'Save'}
       word={saved ? 'Saved' : 'Save'}
       pressed={saved}
       filled={saved}
@@ -48,21 +45,21 @@ export function FromHere() {
   const offer = offerBelow();
   return offer ? <Fab act="offer" icon="plus" label={offer.label} word="Add" from /> : <Tools />;
 }
-export function FromHead() {
+export function FromHead({ w }: { readonly w: number }) {
   if (startsOnMap()) return null;
   const offer = offerBelow();
   if (offer) return <IconButton act="offer" icon={offer.icon} label={offer.label} word="Add" />;
   return (
     <>
       <IconButton act="glide" icon="slope" label="Glide" />
-      {(!S.words || paneWidth() >= 380) && <RouteButton />}
+      {(!S.words || w >= 380) && <RouteButton />}
     </>
   );
 }
 export const ShareButton = () => <IconButton act="show:share" icon={paneIcons.share} label="Share" />;
 
 /** The field for the name of a saved place. */
-function Naming({ spot }: { readonly spot: Spot }) {
+export function Naming({ spot }: { readonly spot: Spot }) {
   const { call } = assessNow(spot);
   const field = (
     <input
@@ -117,7 +114,6 @@ interface LaunchHeadProps {
   readonly children: ComponentChildren;
 }
 export function LaunchHead({ spot, act, children }: LaunchHeadProps) {
-  if (S.naming) return <Naming spot={spot} />;
   const command = spot.kind === 'pin' && isSaved(spot) ? 'rename' : act;
   return (
     <>

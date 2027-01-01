@@ -149,7 +149,8 @@ describe('V1 Route suggestion controls, cues, and FieldDock Key/Layers affordanc
       mapCenter: { lat: 46.7, lng: 7.8 }
     });
     const onLayers = vi.fn(), onKey = vi.fn();
-    render(<><FieldDock store={store} commands={{} as never} onLayers={onLayers} onKey={onKey} /><ClockRamp store={store} /></>, host);
+    const commands = { selectXcDistance: vi.fn(), selectLayer: vi.fn(), selectRidge: vi.fn(), prepareLayer: vi.fn(), hint: vi.fn(), prepareWeatherChannel: vi.fn(), toggleWeatherLayer: vi.fn() };
+    render(<><FieldDock view={store.view} commands={commands} onLayers={onLayers} onKey={onKey} /><ClockRamp view={store.view} /></>, host);
     const layersBtn = host.querySelector<HTMLButtonElement>('#layers-open')!;
     expect(layersBtn.hasAttribute('data-key')).toBe(true);
     expect(layersBtn.title).toBe('Layers · XC reach (Day peak)');
@@ -159,7 +160,11 @@ describe('V1 Route suggestion controls, cues, and FieldDock Key/Layers affordanc
     expect(onKey).toHaveBeenCalledOnce();
     expect(onLayers).not.toHaveBeenCalled();
 
-    const keyHtml = renderToString(<KeySheet store={store} commands={{} as never} onLayers={onLayers} onClose={() => {}} />);
+    const keyCommands = {
+      ...commands, setRidgeHatches: vi.fn(), setXcHatches: vi.fn(), setTerrainWave: vi.fn(), setXcShape: vi.fn(), setXcWindow: vi.fn(), setXcPolar: vi.fn(),
+      beginOpacityGesture: vi.fn(), resetOpacityGesture: vi.fn(), setOpacity: vi.fn(), setAscentOnly: vi.fn()
+    };
+    const keyHtml = renderToString(<KeySheet view={store.view} commands={keyCommands} onLayers={onLayers} onClose={() => {}} />);
     expect(keyHtml).toContain('Day peak');
     expect(keyHtml).toContain('aria-label="Layers"');
   });

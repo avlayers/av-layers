@@ -7,7 +7,7 @@ import { act, barsName, leaveSections, S } from '@av/state';
 import { heights } from '@av/tokens';
 import { inSight } from '../src/map/camera.ts';
 import { launchesInView } from '../src/map/launches.ts';
-import { mapStage } from '../src/map/MapView.tsx';
+import { mapStage } from '../src/map/stage.ts';
 import { openTool } from '../src/map/tools.ts';
 import { changed, DESKTOP, feed, find, findAll, go, has, open, pass, resize, settle, use } from './app.ts';
 

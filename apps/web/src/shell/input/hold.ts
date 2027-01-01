@@ -100,7 +100,7 @@ export function hideSoon(): void {
   if (isPressed) timer = setTimeout(hideTip, HIDE_MS);
 }
 /** Whether the last touch was a hold. The click after it is ignored. */
-export function wasHold(): boolean {
+export function consumeHold(): boolean {
   const was = isPressed;
   isPressed = false;
   return was;

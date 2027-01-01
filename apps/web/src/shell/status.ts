@@ -18,7 +18,8 @@ import {
   S,
   shownLayer,
   weekOf,
-  type Command
+  type Command,
+  type Overlay
 } from '@av/state';
 import type { IconName } from '@av/tokens/icons';
 import { layerReading } from '../map/fields.ts';
@@ -36,7 +37,8 @@ export interface Status {
 }
 /** The age of a run: `22 h`. A time would read as that of the map. */
 const ageText = ({ forced }: Run): string => `${Math.max(0, Math.round((msOf(nowT()) - forced) / HOUR_MS))} h`;
-function offline(run: Run | null | undefined): Status {
+function offline(at: ReturnType<typeof forecastPlace>, current: Run | null | undefined): Status {
+  const run = current ?? (at && valueOf(feed().runs(at))?.[0]);
   const { icon, name } = REASONS.offline;
   return run
     ? { icon, from: ageText(run), label: `${name}. Forecast from ${momentText(run.forced)}` }
@@ -64,19 +66,24 @@ function noForecast(extent: ReturnType<typeof extentAt>, lack: Reading<never> | 
   if (extent && ms > extent.end) return outOf('ends', extent.end);
   return lack && { icon: 'off', from: '', label: 'Forecast not loaded' };
 }
-/** What is wrong with the run of this time. */
-function doubt(run: Run, lack: Reading<never> | null): Status | null {
+/** Coverage, model choice and age are independent. They can all be wrong for one run. */
+function checkRun(problems: Status[], run: Run, lack: Reading<never> | null, end: Status | null): void {
   const { name } = run;
   const made = momentText(run.forced);
+  if (isOnline() && run.isStored)
+    problems.push({ icon: 'nosignal', from: ageText(run), label: `Saved forecast from ${made}` });
+  if (end) problems.push(end);
   if (lack?.state === 'blank')
-    return { icon: 'off', from: name, label: `Part of the forecast missing. Showing ${name}` };
+    problems.push({ icon: 'off', from: name, label: `Part of the forecast missing. Showing ${name}` });
   if (S.model && run.model !== S.model) {
     const label = `Selected model has no forecast here at this time. Showing ${name}`;
-    return { icon: 'models', from: name, label, act: 'model:', action: 'Best model' };
+    problems.push({ icon: 'models', from: name, label, act: 'model:', action: 'Best model' });
   }
   const from = ageText(run);
-  if (run.isBehind) return { icon: 'off', from, label: `Newer forecast not loaded. Showing ${made}` };
-  return run.late ? { icon: 'clock', from, label: `New forecast late. Showing ${made}` } : null;
+  if (run.isBehind) problems.push({ icon: 'off', from, label: `Newer forecast not loaded. Showing ${made}` });
+  else if (run.late) problems.push({ icon: 'clock', from, label: `New forecast late. Showing ${made}` });
+  const xc = xcStatus();
+  if (xc) problems.push(xc);
 }
 const WRONG_TIMES: Status = {
   icon: 'phone',
@@ -106,26 +113,24 @@ function xcStatus(): Status | null {
 }
 
 export interface Lost {
+  readonly id: Overlay;
   readonly icon: IconName;
   readonly name: string;
   readonly hint?: string | undefined;
 }
-/** The overlays that are not on the map, although they are on. After the last map hour only airspace can be one. Without a signal nothing new is. */
+/** The overlays that are not on the map, although they are on. After the last map hour only airspace can be one. */
 function lostOverlays(isMapOver: boolean): readonly Lost[] {
-  if (!isOnline()) return [];
   return drawnOverlays().flatMap((id): readonly Lost[] => {
     const lack = overlayLack(id);
     const { icon, name, hint } = OVERLAY_INFO[id];
     if (lack?.state !== 'blank' || lack.gap === 'map-days' || (isMapOver && id !== 'airspace')) return [];
-    return [{ icon, name: name.toLowerCase(), hint: lack.why === 'outside' ? hint : undefined }];
+    return [{ id, icon, name: name.toLowerCase(), hint: lack.why === 'outside' ? hint : undefined }];
   });
 }
-/** Only layers of the map can be missing. */
-const FINE: Status = { icon: 'off', from: '', label: '' };
 interface DataStatus {
   /** The forecast is loading. */
   readonly waits: boolean;
-  readonly status: Status;
+  readonly problems: readonly Status[];
   readonly lost: readonly Lost[];
 }
 export function statusNow(): DataStatus {
@@ -135,18 +140,16 @@ export function statusNow(): DataStatus {
   const waits = zone?.state === 'loading' || isScreenLoading();
   const extent = at && extentAt(at);
   const end = mapOver(extent?.mapUntil);
-  function statusOf(): Status | null {
-    if (zone?.state === 'blank') return WRONG_TIMES;
-    const week = reading && valueOf(reading);
-    const run = week?.run(fullHour(S.t));
-    /* the map can have a forecast that the place does not have */
-    if (!isOnline()) return offline(run ?? (at && valueOf(feed().runs(at))?.[0]));
-    const lack = reading && lackOf(reading);
-    if (!run) return at && noForecast(extent, lack, lack ? undefined : week?.start);
-    /* the server did not answer in time, although other requests get through */
-    if (run.isStored)
-      return { icon: 'nosignal', from: ageText(run), label: `Saved forecast from ${momentText(run.forced)}` };
-    return end ?? doubt(run, lack) ?? xcStatus();
+  const problems: Status[] = [];
+  const week = reading && valueOf(reading);
+  const run = week?.run(fullHour(S.t));
+  const lack = reading && lackOf(reading);
+  if (zone?.state === 'blank') problems.push(WRONG_TIMES);
+  if (!isOnline()) problems.push(offline(at, run));
+  else if (!run) {
+    const missing = at && noForecast(extent, lack, lack ? undefined : week?.start);
+    if (missing) problems.push(missing);
   }
-  return { waits, status: statusOf() ?? FINE, lost: lostOverlays(!!end) };
+  if (run) checkRun(problems, run, lack, end);
+  return { waits, problems, lost: lostOverlays(!!end) };
 }

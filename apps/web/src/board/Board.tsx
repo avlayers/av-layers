@@ -1,5 +1,5 @@
 /** The list of launches, saved ones or those on the map, best first, with the hours of the open day or with seven days. */
-import { dayOf, S } from '@av/state';
+import { dayOf, S } from '@av/state/view';
 import { Fab } from '@av/ui';
 import type { PaneView } from '../parts/panes.ts';
 import { kept } from './commands.ts';

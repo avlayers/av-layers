@@ -1,6 +1,7 @@
 /** Master framework-agnostic 3D Route Explorer & Fly-Along Viewer (`@av/route3d`). */
 import { EQUATOR_M_PER_DEGREE } from '@av/contracts/geometry';
 import * as THREE from 'three';
+import { pointTelemetry, reportChanges, windFromDeg } from './telemetry.ts';
 import {
   EffectComposer,
   EffectPass,
@@ -37,11 +38,11 @@ import {
   type Route3DCameraMode,
   type Route3DController,
   type Route3DData,
+  type Route3DGround,
   type Route3DJumpTarget,
   type Route3DLandmark,
   type Route3DQuality,
   type Route3DSample,
-  type Route3DTelemetry,
   type Route3DViewState
 } from './contract.ts';
 import {
@@ -112,7 +113,6 @@ const STORM_MARK_STEP_M = 6_000;
 
 /** Deterministic 0..1 from two integers, so rain does not move between rebuilds. */
 const hash01 = (a: number, b: number): number => ((Math.imul(a * 374_761_393 + b * 668_265_263, 1_274_126_177) >>> 0) % 10_000) / 10_000;
-const windFromDeg = (u: number, v: number): number => (Math.atan2(-u, -v) / RAD + 360) % 360;
 
 interface LabelAnchor {
   readonly id: string;
@@ -127,7 +127,6 @@ interface LabelAnchor {
   readonly priority: number;
   el: HTMLButtonElement | null;
   shown: boolean;
-  changedAt: number;
   /** Last written opacity and half-pixel position, to skip unchanged style writes. */
   lastOp: string;
   lastX: number;
@@ -470,7 +469,8 @@ export function createRoute3DViewer(
   let disposed = false;
   let contextLost = false;
   const openedAt = performance.now();
-  let hadGround: boolean | null = null;
+  let groundStatus: Route3DGround = 'loading';
+  let partialAirspace = false;
   let precomputeReady = false;
   let dirtyFrames = 30;
   let demSyncTimer: ReturnType<typeof setTimeout> | null = null;
@@ -497,16 +497,9 @@ export function createRoute3DViewer(
     drawAtLeast(frames);
     ambientUntil = performance.now() + AMBIENT_MS;
   };
-  let lastTelemetryKey = '';
   /** The clock at `metres`; none past the place where headwind stops the wing. */
   const clockAt = (metres: number, timeMs: number): number | null => (reaches(metres, data?.reachM) && !(data?.untimed && metres > 1) ? timeMs : null);
-  /** Tells the host only what changed, so a resting view never redraws the app. */
-  const tell = (t: Route3DTelemetry) => {
-    const key = `${t.timeMs}|${Math.round(t.metres)}|${Math.round(t.altM)}|${Math.round(t.groundM)}|${t.varioMps}|${t.groundSpeedMps}|${Math.round(t.headingDeg)}`;
-    if (key === lastTelemetryKey) return;
-    lastTelemetryKey = key;
-    callbacks.onTelemetry?.(t);
-  };
+  const tell = reportChanges(callbacks.onTelemetry);
 
   /** Prepares the atmosphere once a quality needs it. The plain view stands in until then, or if it fails. */
   let isPreparing = false;
@@ -623,14 +616,17 @@ export function createRoute3DViewer(
 
   /** Draws the airspace over the heights known so far. */
   const buildAirspace = () => {
-    if (!data) return;
+    if (!data || !terrain?.isCovered) return;
     if (airspaceGroup) {
       overlayRoot.remove(airspaceGroup);
       disposeObjectTree(airspaceGroup);
     }
-    airspaceEpoch = terrain?.isCovered ? terrain.heightEpoch : -1;
-    airspaceGroup = buildAirspaceGroup(data.airspace, toLocal, (lat, lon) => terrain?.sampleElevationM(lat, lon) ?? 500, data.theme.airspace);
-    airspaceGroup.visible = data.layers.airspace && airspaceEpoch >= 0;
+    airspaceEpoch = terrain.heightEpoch;
+    const ground = terrain;
+    const walls = buildAirspaceGroup(data.airspace, toLocal, (lat, lon) => ground.isBare ? null : ground.knownElevationM(lat, lon), data.theme.airspace);
+    airspaceGroup = walls.group;
+    partialAirspace = walls.partial;
+    airspaceGroup.visible = data.layers.airspace;
     overlayRoot.add(airspaceGroup);
   };
 
@@ -675,6 +671,8 @@ export function createRoute3DViewer(
     const isNewImagery = !!theme.imagery && !!terrain?.imageryUrl && theme.imagery.url !== terrain.imageryUrl;
     if (groundKey !== terrainKey || !terrain || isNewImagery) {
       terrainKey = groundKey;
+      if (groundStatus !== 'loading') callbacks.onGround?.('loading');
+      groundStatus = 'loading';
       terrain?.dispose();
       while (terrainRoot.children.length) terrainRoot.remove(terrainRoot.children[0]!);
       terrain = new QuadtreeTerrain({
@@ -866,7 +864,6 @@ export function createRoute3DViewer(
         priority: 100 - idx,
         el: null,
         shown: false,
-        changedAt: 0,
         lastOp: '',
         lastX: Number.NaN,
         lastY: Number.NaN
@@ -886,7 +883,6 @@ export function createRoute3DViewer(
         priority: lm.priority ?? (lm.kind === 'launch' ? 75 : lm.kind === 'peak' ? 55 : 35),
         el: null,
         shown: false,
-        changedAt: 0,
         lastOp: '',
         lastX: Number.NaN,
         lastY: Number.NaN
@@ -908,7 +904,7 @@ export function createRoute3DViewer(
     if (nearbyCirclesVisual) nearbyCirclesVisual.group.visible = layers.lift !== false;
     if (windArrowsVisual) windArrowsVisual.group.visible = layers.wind;
     // Limits above ground show once all of it is sharp.
-    if (airspaceGroup) airspaceGroup.visible = layers.airspace && airspaceEpoch >= 0;
+    if (airspaceGroup) airspaceGroup.visible = layers.airspace;
     if (windSilk) windSilk.group.visible = layers.wind;
     if (rainLines) rainLines.visible = layers.rain;
   }
@@ -1235,8 +1231,8 @@ export function createRoute3DViewer(
     pAttr.needsUpdate = true;
   };
 
-  /** Places the labels; one that would overlap holds its place for 320 ms first. */
-  const projectLabels = (showNonTp: boolean, minDistM: number, now: number) => {
+  /** Place higher-priority labels first. A hidden label needs 4 px of extra room to reappear without flicker. */
+  const projectLabels = (showNonTp: boolean, minDistM: number) => {
     const pad = viewState.padding;
     placedLabelBuf.length = 0;
 
@@ -1264,19 +1260,16 @@ export function createRoute3DViewer(
         }
       }
       if (wantShow) {
+        const gap = anchor.shown ? 0 : 4;
         for (let j = 0; j < placedLabelBuf.length; j += 2) {
-          if (Math.abs(sx - placedLabelBuf[j]!) < 118 && Math.abs(sy - placedLabelBuf[j + 1]!) < 32) {
+          if (Math.abs(sx - placedLabelBuf[j]!) < 118 + gap && Math.abs(sy - placedLabelBuf[j + 1]!) < 32 + gap) {
             wantShow = false;
             break;
           }
         }
       }
-      if (wantShow !== anchor.shown && now - anchor.changedAt < 320 && anchor.shown && projVec.z >= -1 && projVec.z <= 1) {
-        wantShow = true;
-      }
       if (wantShow !== anchor.shown) {
         anchor.shown = wantShow;
-        anchor.changedAt = now;
         anchor.lastOp = '';
         anchor.lastX = Number.NaN;
         el.style.display = wantShow ? 'flex' : 'none';
@@ -1341,26 +1334,7 @@ export function createRoute3DViewer(
 
       if (now - lastTelemetryNow >= 160) {
         lastTelemetryNow = now;
-        const hasWind = s.windU !== null && s.windV !== null;
-        const windFrom = hasWind ? windFromDeg(s.windU!, s.windV!) : null;
-        const altM = s.topM ?? gnd;
-        tell({
-          timeMs: s.timeMs,
-          metres: viewState.metres,
-          altM,
-          groundM: s.groundM,
-          aglM: Math.max(0, altM - gnd),
-          groundSpeedMps: 0,
-          headingDeg: windFrom ?? 0,
-          courseDeg: windFrom ?? 0,
-          varioMps: s.climbMps,
-          glideRatio: null,
-          windSpeedMps: hasWind ? Math.hypot(s.windU!, s.windV!) : null,
-          windFromDeg: windFrom,
-          gustMps: s.gustMps ?? null,
-          phase: 'point',
-          verdict: s.verdict
-        });
+        tell(pointTelemetry(s, viewState.metres));
       }
 
       syncSunAndMoon(s.timeMs);
@@ -1480,7 +1454,7 @@ export function createRoute3DViewer(
         lastQuadNow = now;
         terrain.update(camera, pxPerRadian());
       }
-      projectLabels(true, 180, now);
+      projectLabels(true, 180);
       if (windSilk && data.layers.wind && terrain?.isCovered) {
         windSilk.update(
           viewState.reducedMotion ? 0 : animTimeS,
@@ -1707,7 +1681,7 @@ export function createRoute3DViewer(
         terrain.update(camera, pxPerRadian());
       }
 
-      projectLabels(data.layers.labels, 240, now);
+      projectLabels(data.layers.labels, 240);
 
       if (windSilk && data.layers.wind && terrain?.isCovered) {
         windSilk.update(
@@ -1821,6 +1795,8 @@ export function createRoute3DViewer(
       if (isUnready || warmed >= warm) return;
       warmed = warm;
     }
+    // On first coverage, draw the walls in the same frame that clears the loading notice.
+    if (terrain?.isCovered && (groundStatus === 'loading' || (groundStatus === 'absent') !== terrain.isBare)) buildAirspace();
     terrain?.sun.value.copy(sunLocal).setW(isPlain ? 1 : 0);
     // The atmosphere may be preparing between frames, with its own render target set.
     const target = renderer.getRenderTarget();
@@ -1859,9 +1835,12 @@ export function createRoute3DViewer(
       renderer.domElement.style.visibility = '';
       callbacks.onDrawn?.();
     }
-    if (terrain?.isCovered && hadGround !== !terrain.isBare) {
-      hadGround = !terrain.isBare;
-      callbacks.onGround?.(hadGround);
+    if (terrain?.isCovered) {
+      const status = terrain.isBare ? 'absent' : partialAirspace ? 'partial' : 'ready';
+      if (groundStatus !== status) {
+        groundStatus = status;
+        callbacks.onGround?.(status);
+      }
     }
   };
 
@@ -1874,6 +1853,7 @@ export function createRoute3DViewer(
       const geometryChanged = next.routeKey !== activeRouteKey;
       activeRouteKey = next.routeKey;
       data = next;
+      lastTelemetryNow = -Infinity;
       rebuildSceneForData(next, geometryChanged);
     },
 

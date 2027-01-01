@@ -76,7 +76,7 @@ function airOf(points: readonly Pos[], offered: number | null = null): Reading<A
 }
 /** The data of a line that is still missing; null once it is complete. */
 export const awaited = (points: readonly Pos[]): Reading<never> | null => missing(reliefOf(points), airOf(points));
-const airspaceOf = (points: readonly Pos[]) => feed().airspace(boxOf(points, MARGIN));
+export const airspaceOf = (points: readonly Pos[]) => feed().airspace(boxOf(points, MARGIN));
 export const zonesOf = (points: readonly Pos[]) => knownZones(airspaceOf(points));
 
 /** The verdict of the launch or the slope where a line starts. Undefined while it is loading. */

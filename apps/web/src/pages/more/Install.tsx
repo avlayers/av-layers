@@ -1,5 +1,5 @@
 /** Installing the app: a button if the browser offers it, else the steps in its menu. */
-import { canSaveAreas } from '@av/state';
+import { canSaveAreas } from '@av/state/view';
 import { Button, Icon } from '@av/ui';
 import { canInstall } from '../../dom/install.ts';
 import { PageHead } from '../../parts/Head.tsx';

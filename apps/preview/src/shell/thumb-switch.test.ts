@@ -135,7 +135,7 @@ describe('thumbSwitches', () => {
     pointer('pointerdown', press('Meteogram'), 290);
     pointer('pointermove', document, 60, STRIP_Y);
     pointer('pointerup', document, 60, STRIP_Y);
-    press('Meteogram').click();
+    press('Meteogram').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
     expect(clicks).toEqual(['Windgram']);
   });
 

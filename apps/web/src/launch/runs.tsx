@@ -4,7 +4,7 @@ import { quantity, type Spot } from '@av/pilot';
 import { RULES, UNKNOWN } from '@av/air';
 import { f } from '@av/air/math';
 import { circle, path, words } from '@av/sky/svg';
-import { assess, chosen, dayOf, format, momentParts, momentText, noonOf, readBars, runAt, S } from '@av/state';
+import { assess, chosen, dayOf, format, momentParts, momentText, noonOf, readBars, runAt, S } from '@av/state/view';
 import { blankAt, Svg } from '@av/ui';
 import { EDGE, GUTTER } from '@av/charts';
 import { chart, hourScale, rowIcon, windScale } from '../paint/chart.ts';

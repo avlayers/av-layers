@@ -22,3 +22,12 @@ export function writeStored(key: string, value: string | null): void {
     else storage?.setItem(key, value);
   } catch { /* this page only */ }
 }
+
+/** A clear action must not claim success when a blocked browser left the key behind. */
+export function removeStored(storage: StorageLike | null, key: string): boolean {
+  try {
+    if (!storage?.removeItem) return false;
+    storage.removeItem(key);
+    return storage.getItem(key) === null;
+  } catch { return false; }
+}

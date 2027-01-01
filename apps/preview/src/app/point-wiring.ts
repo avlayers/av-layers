@@ -11,11 +11,11 @@ import { createPointFeature, type PointFeature, type PointWind } from '../featur
 import type { PointSessionOptions } from '../features/point/point-session';
 import { createPointMarker, type PointMarker } from '../features/point/point-marker';
 import { createPointAnchor } from '../features/point/point-anchor';
-import type { PointCompareView, PointViewMode } from '@av/windgram';
+import type { PointCompareView, PointPanelView, PointViewMode } from '@av/windgram';
 import { UNKNOWN_AIRSPACE, type ChartAirspace } from '@av/windgram/airspace';
 import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
 import type { Site } from '../features/sites/site-catalog';
-import type { PreviewStore } from '../stores/app-store';
+import { pointWindVisible, type PreviewStore } from '../stores/app-store';
 
 type Coords = { lat: number; lon: number };
 type Elevation = { metres: number | null; reference: 'terrain' | 'model' | null };
@@ -66,8 +66,6 @@ interface PointWiringOptions {
 
 /** How a point shows: the card, the Windgram over the card, or the Windgram alone (F), which Escape closes. */
 type PointOpenView = 'card' | 'expanded' | 'windgram';
-/** Which view the Windgram panel opens in. */
-type PointPanelView = 'windgram' | 'models' | 'sounding' | 'meteogram';
 /** The views the panel keeps in the chart's place. */
 type ChartView = 'sounding' | 'meteogram';
 
@@ -272,7 +270,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     card.toggleAttribute('data-wait', Boolean(px));
   };
   const forget = (notify = true): void => {
-    stopComparing(); wanted = null; held = null; keepHeight(null);
+    stopComparing(); wanted = null; activeChart = 'windgram'; held = null; keepHeight(null);
     writer.point({ parent: null });
     dropSpotWait();
     ease = null; coords = null; airspace = null; airspaceRead++; elevation = { metres: null, reference: null }; session++;
@@ -334,6 +332,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
         elevation = { metres: null, reference: null };
         marker.show(point); anchor.show(point);
         if (again?.comparing) comparing = true; else stopComparing();
+        activeChart = 'windgram';
         if (!again) wanted = null;
         writer.point({ open: true, at: point, location: site ?? coordsLabel(point), detailLocation: detailLabel(point, site, elevation, view.intent.value.units, spot?.altitude), saved, site: siteView(), ...(changedPoint ? { elevationM: null, elevationModel: false, ...(!airspace ? { airspaceNearby: false } : {}) } : {}) });
         pinClock();
@@ -368,31 +367,27 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     const active = root.ownerDocument?.activeElement;
     return !!active && !!root.querySelector(selector)?.contains(active);
   };
-  const viewButton = (id: 'models' | 'windgram' | ChartView) => root.querySelector<HTMLButtonElement>(`#windgram-bar [data-point-view="${id}"], #point-body [data-point-view="${id}"]`);
-  /** Shows the view asked for once the Windgram can: its button waits for the panel's chart (and the Sounding's, an hour of the day with levels). */
-  const showWantedView = (): void => {
+  /** Wait for a mounted chart and, for Sounding, a day with levels. */
+  const showWantedView = (expansionFinished = false): void => {
     if (!wanted) return;
-    const button = viewButton(wanted);
-    if (!view.point.value.expanded) wanted = null;
-    else if (button && !button.disabled && !button.closest<HTMLElement>('.av-windgram-bar')?.hidden) { wanted = null; if (button.ariaPressed !== 'true') button.click(); }
-    // Loaded with no levels for the day: the Windgram stays. With no panel yet, the expand decides.
-    else if (button && !view.point.value.busy) wanted = null;
+    if (!view.point.value.expanded) { wanted = null; return; }
+    const shown = feature.showPanel(wanted);
+    if (shown) wanted = null;
+    else if (!view.point.value.busy && (shown === false || expansionFinished)) {
+      // The chart is unavailable or the panel failed to load. Restore its actual view in the URL.
+      wanted = null;
+      options.viewChanged?.('replace');
+    }
   };
   /** With no view named, the panel keeps the view it shows (a day pick, F). */
   const expand = (show?: PointPanelView): void => {
     if (!view.point.value.open) return;
     const focusFollows = focusIn('#point-summary') || focusIn('#point-wind-ribbon');
-    // A Windgram not drawn yet opens in the Models view; a drawn one switches to it.
-    const drawn = !!viewButton('models');
-    if (show === 'models' && !drawn && compareView) comparing = true;
-    // The other actions leave the Models view, even if it was open last time.
-    if (show !== undefined && show !== 'models' && comparing) { stopComparing(); feature.syncViewMode?.(); }
-    // The Windgram action leaves the Sounding or Meteogram too, which the panel keeps.
-    const windgram = viewButton('windgram');
-    if (show === 'windgram' && windgram && windgram.ariaPressed !== 'true') windgram.click();
     if (show !== undefined) {
       wanted = show === 'sounding' || show === 'meteogram' ? show : null;
-      activeChart = show;
+      if (show === 'models' && compareView) comparing = true;
+      else if (comparing) { stopComparing(); feature.syncViewMode?.(); }
+      if (show === 'windgram') feature.showPanel(show);
     }
     const wasExpanded = view.point.value.expanded ?? false;
     writer.point({ expanded: true, windOpen: false });
@@ -400,17 +395,16 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     else if (show !== undefined) options.viewChanged?.('replace');
     if (ease) ease.settled = false; else if (coords) ease = { point: coords, settled: false };
     void feature.expand().then(() => {
-      if (show === 'models' && drawn && !comparing && view.point.value.expanded) viewButton('models')?.click();
-      showWantedView();
-      // Loaded and still no panel: the Windgram failed, so nothing waits for it.
-      if (!viewButton('windgram') && !view.point.value.busy) wanted = null;
+      // A newly mounted panel already opened on Models. A retained one needs the selection.
+      if (show === 'models' && comparing && view.point.value.expanded) feature.showPanel('models');
+      showWantedView(true);
       if (focusFollows) setTimeout(() => { if (view.point.value.expanded) root.querySelector<HTMLElement>('#point-body')?.focus(); }, 0);
       if (ease) easeAfterLayout(ease);
     });
   };
   const collapse = (): void => {
     if (!view.point.value.expanded) return;
-    direct = false; wanted = null; activeChart = 'windgram'; expandedPushed = false; fullPushed = false;
+    direct = false; wanted = null; expandedPushed = false; fullPushed = false;
     // The Windgram's bar and day switch sit in the dock and hide with it.
     const focusFollows = focusIn('#point-card') || focusIn('#windgram-bar') || focusIn('.day-views');
     for (const open of root.querySelectorAll<HTMLDetailsElement>('#point-card details[open], #windgram-bar details[open]')) open.open = false;
@@ -481,7 +475,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
       const pt = view.point.value;
       if (pt.full) { writer.point({ full: false }); options.viewChanged?.('replace'); }
       else if (pt.expanded && !direct) collapse();
-      else if (!pt.expanded && pt.windOpen && !pt.failed && !pt.outside) toggleWind(false);
+      else if (pointWindVisible(pt)) toggleWind(false);
       else wiring.close();
     },
     isOpen: () => Boolean(view.point.value.open || feature.current || feature.pending),
@@ -513,7 +507,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
       // The panel and marker stay; the old model's Windgram goes.
       held.waiting = true; held.comparing = comparing;
       // The next model's Windgram opens on the Sounding or Meteogram again once it draws.
-      wanted ??= (['sounding', 'meteogram'] as const).find(id => viewButton(id)?.ariaPressed === 'true') ?? null;
+      if (activeChart === 'sounding' || activeChart === 'meteogram') wanted ??= activeChart;
       keepHeight(pointBody()?.offsetHeight ?? null);
       // Focus on a control the suspend removes stays in the panel.
       const refocus = focusIn('#point-body');

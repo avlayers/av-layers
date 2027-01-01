@@ -1,7 +1,7 @@
 /** A launch in the list by week: its name with seven days below. */
 import type { Reading } from '@av/feed';
 import { callText } from '@av/pilot';
-import { dayLabel, DAYS, markOf, weekDays, type Bars } from '@av/state';
+import { dayLabel, DAYS, markOf, weekDays, type Bars } from '@av/state/view';
 import { Mark, Svg } from '@av/ui';
 import { dayStrip } from '../paint/strip.ts';
 import { chosenRow, type Row } from './rows.ts';

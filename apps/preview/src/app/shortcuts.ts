@@ -1,7 +1,7 @@
 import { stepTheme } from '../themes/registry';
 import { withBaseSystem } from '../platform/units';
 import type { PreviewCommands } from './preview-commands';
-import type { PreviewStore } from '../stores/app-store';
+import { pointWindVisible, type PreviewStore } from '../stores/app-store';
 import type { DismissStack } from './dismiss-stack';
 import { NO_WIND, referenceOff } from '../features/controls/field-overlays';
 import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
@@ -112,8 +112,7 @@ export function installShortcuts(options: ShortcutOptions): void {
       case 'X': commands.toggleRoute(); return true;
       case 'N': commands.toggleWeatherLayer('convergenceLines'); return true;
       case 'A': {
-        const pt = view.point?.value;
-        const ribbonWind = Boolean(pt?.open && pt.windOpen && !pt.expanded && !pt.failed && !pt.outside);
+        const ribbonWind = pointWindVisible(view.point?.value);
         const off = referenceOff(
           cur.customLayer,
           (cur.windVisible && view.wind.value.supported) || ribbonWind,
@@ -132,16 +131,19 @@ export function installShortcuts(options: ShortcutOptions): void {
     }
   };
 
+  // A modal owns its keys, including arrows in capture and route editing in bubble.
+  const modalOpen = () => document.querySelector?.('[role="dialog"][aria-modal="true"]');
   // MapLibre's keyboard handler pans on ←/→ before the event bubbles to document; claim them first when the map has focus.
   on('keydown', event => {
     const key = event.key;
-    if (event.defaultPrevented || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || downloading?.()) return;
+    if (event.defaultPrevented || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || downloading?.() || modalOpen()) return;
     if ((key !== 'ArrowLeft' && key !== 'ArrowRight') || isTyping(event.target) || !ownsTarget(event.target)) return;
     if (stepX(key)) { event.preventDefault(); event.stopPropagation(); }
   }, true);
 
   on('keydown', event => {
     const key = event.key;
+    if (key !== 'Escape' && modalOpen()) return;
     if (key === 'Escape' && !event.defaultPrevented) {
       // Focus inside the closing popover returns to its summary instead of falling to <body>.
       if (popovers.closeTop(event.target)) { event.preventDefault(); return; }

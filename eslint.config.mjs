@@ -1,7 +1,6 @@
 import reactHooks from 'eslint-plugin-react-hooks';
 import tseslint from 'typescript-eslint';
 import { layers, V2_PACKAGES } from './scripts/lint-layers.ts';
-import { views } from './scripts/lint-views.ts';
 
 // UI copy is glanced at, not read: no disclaimers and no "X, not Y" contrasts (AGENTS.md, UI text).
 const COPY_NODES = ['Literal[value', 'TemplateElement[value.raw', 'JSXText[value'];
@@ -73,6 +72,14 @@ const READABLE = {
 };
 // The two front ends share packages, link formats and stored data, but no code (docs/swap.md).
 const NO_V1 = ['**/preview/**', '@av/preview'];
+const PREVIEW_IMPORTS = {
+  paths: ['@av/contracts', '@av/contracts/models'],
+  patterns: ['@av/forecast', '@av/forecast/*', '**/apps/batch/**', '**/apps/api/**', '**/models.json', '**/web/src/**', '@av/web']
+};
+const OFFLINE_STORAGE = ['caches', 'indexedDB'];
+const VIEW_MESSAGE = 'Read from @av/state/view. Put shared updates in a domain action (apps/web/README.md, Write a view).';
+const DEVICE_PROPERTIES = [{ object: 'navigator', property: 'serviceWorker' }, { object: 'navigator', property: 'storage' }];
+const WEB_RULES = [...VIEW_RULES, ...STYLE_RULES];
 const NOT_FROM_PACKAGES = ['**/apps/**', '**/scripts/**'];
 const STATE_WRITES = {
   selector:
@@ -96,7 +103,7 @@ export default tseslint.config(
   },
   {
     // Preact hooks follow React's rules; the plugin's recommended preset adds React Compiler checks that do not apply.
-    files: ['apps/{preview,web}/src/**/*.tsx', 'packages/{ui,charts,windgram}/src/**/*.tsx'],
+    files: ['apps/{preview,web}/src/**/*.{ts,tsx}', 'packages/{ui,charts,windgram,route3d}/src/**/*.{ts,tsx}'],
     plugins: { 'react-hooks': reactHooks },
     rules: { 'react-hooks/rules-of-hooks': 'error', 'react-hooks/exhaustive-deps': 'error' }
   },
@@ -110,23 +117,14 @@ export default tseslint.config(
   {
     files: ['packages/*/src/**/*.{ts,tsx}', 'apps/web/src/**/*.{ts,tsx}'],
     ignores: ['**/*.test.{ts,tsx}'],
-    plugins: { av: { rules: { layers, views } } },
+    plugins: { av: { rules: { layers } } },
     rules: { 'av/layers': 'error' }
-  },
-  {
-    files: ['apps/web/src/**/*.tsx'],
-    // These draw on a canvas or hold one.
-    ignores: ['**/*.test.tsx', 'apps/web/src/map/{MapView,scene}.tsx'],
-    rules: { 'av/views': 'error' }
   },
   {
     files: ['packages/{client,packs,records,windgram,xc}/src/**/*.{ts,tsx}', 'apps/preview/src/**/*.{ts,tsx}'],
     ignores: ['**/*.test.ts'],
     rules: {
-      'no-restricted-imports': ['error', {
-        paths: ['@av/contracts', '@av/contracts/models'],
-        patterns: ['@av/forecast', '@av/forecast/*', '**/apps/batch/**', '**/apps/api/**', '**/models.json', '**/web/src/**', '@av/web']
-      }]
+      'no-restricted-imports': ['error', PREVIEW_IMPORTS]
     }
   },
   {
@@ -140,7 +138,7 @@ export default tseslint.config(
   {
     files: ['apps/web/src/**/*.{ts,tsx}', 'packages/{ui,map,charts}/src/**/*.{ts,tsx}'],
     ignores: ['**/*.test.{ts,tsx}', 'packages/ui/src/svg.tsx'],
-    rules: { 'no-restricted-syntax': ['error', ...VIEW_RULES, ...STYLE_RULES, STATE_WRITES] }
+    rules: { 'no-restricted-syntax': ['error', ...WEB_RULES, STATE_WRITES] }
   },
   {
     // `elements.ts` writes the attributes of all drawings.
@@ -171,8 +169,48 @@ export default tseslint.config(
     files: ['packages/**/*.{ts,tsx}', 'apps/{preview,web}/src/**/*.{ts,tsx}'],
     ignores: ['packages/packs/src/**', 'apps/preview/src/sw/**', 'apps/preview/src/features/packs/**', 'apps/web/src/shell/{offline,wipe,worker}.ts'],
     rules: {
-      'no-restricted-globals': ['error', 'caches', 'indexedDB'],
-      'no-restricted-properties': ['error', { object: 'navigator', property: 'serviceWorker' }, { object: 'navigator', property: 'storage' }]
+      'no-restricted-globals': ['error', ...OFFLINE_STORAGE],
+      'no-restricted-properties': ['error', ...DEVICE_PROPERTIES]
+    }
+  },
+  {
+    files: ['apps/preview/src/**/*.tsx'],
+    ignores: ['**/*.test.tsx'],
+    rules: {
+      'no-restricted-imports': ['error', {
+        paths: PREVIEW_IMPORTS.paths,
+        patterns: [
+          { group: PREVIEW_IMPORTS.patterns },
+          {
+            group: ['**/stores/app-store*'],
+            importNames: ['PreviewStore', 'PreviewWriter', 'createPreviewStore'],
+            message: 'Pass read-only PreviewView signals and callbacks from the owner (apps/preview/DESIGN.md).'
+          }
+        ]
+      }]
+    }
+  },
+  {
+    files: ['apps/web/src/**/*.tsx'],
+    ignores: ['**/*.test.tsx'],
+    rules: {
+      'no-restricted-syntax': ['error', ...WEB_RULES, STATE_WRITES,
+        { selector: String.raw`ImportExpression[source.value=/^@av\/state($|\/(?!view$))/]`, message: VIEW_MESSAGE }
+      ],
+      'no-restricted-imports': ['error', {
+        patterns: [
+          { group: NO_V1 },
+          { regex: '^@av/state($|/(?!view$))', message: VIEW_MESSAGE },
+          { group: ['**/dom/touch.ts'], importNames: ['slider', 'explain'], message: VIEW_MESSAGE },
+          { group: ['**/map/tools.ts'], importNames: ['tool'], message: VIEW_MESSAGE }
+        ]
+      }],
+      'no-restricted-globals': ['error', ...OFFLINE_STORAGE, 'fetch', 'localStorage', 'sessionStorage'],
+      // These APIs accept readonly targets. Use a spread for local copies.
+      'no-restricted-properties': ['error', ...DEVICE_PROPERTIES,
+        { object: 'Object', property: 'assign', message: VIEW_MESSAGE },
+        { object: 'Reflect', property: 'set', message: VIEW_MESSAGE }
+      ]
     }
   },
   {

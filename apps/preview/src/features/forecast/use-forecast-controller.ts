@@ -8,6 +8,7 @@ import {
   type ForecastApi,
   type ForecastBuildCandidate,
   type ForecastController,
+  type PreparedBuild,
   type ForecastState
 } from './forecast-controller';
 
@@ -20,7 +21,7 @@ interface UseForecastControllerOptions {
   readonly defaultTime?: (nowMs: number) => string | null;
   readonly fallbackAuto?: FallbackAutoResolver;
   readonly readWithdrawals?: () => Promise<Iterable<Decision> | undefined> | undefined;
-  readonly prepareBuild?: (candidate: ForecastBuildCandidate, signal: AbortSignal) => Promise<'ok' | 'outside' | { readonly error: string | null }>;
+  readonly prepareBuild?: (candidate: ForecastBuildCandidate, signal: AbortSignal) => Promise<PreparedBuild>;
 }
 
 /** Thin Preact adapter over headless `createForecastController`. */

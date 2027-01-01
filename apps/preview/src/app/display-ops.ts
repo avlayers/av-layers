@@ -20,8 +20,9 @@ import { traceMark } from '../platform/trace';
 import { online } from '../platform/network';
 import { AIRSPACE_MIN_ZOOM } from '../features/airspace/airspace-release';
 
-/** The operations the wiring modules call on each other, resolved at call time. */
-export interface PreviewOps {
+export type PreviewOps = DisplayOps & UrlOps;
+
+interface DisplayOps {
   fieldLeads(): boolean;
   syncChannels(): void;
   syncSky(): void;
@@ -51,6 +52,9 @@ export interface PreviewOps {
   /** Whether `model` draws any of the camera's view or the open point. */
   inView(model: ModelId): boolean;
   setUnits(units: DisplayUnits): void;
+}
+
+export interface UrlOps {
   writeUrl(mode: 'push' | 'replace'): boolean;
   shareUrl?(options?: { readonly routeFit?: boolean }): string | null;
   shareView?(options?: { readonly routeFit?: boolean; readonly routeSummary?: { readonly startName?: string; readonly distance?: string } }): void;
@@ -69,7 +73,7 @@ export function pinShownHour(ctx: Pick<PreviewContext, 'store' | 'intent' | 'bui
 }
 
 /** Keeps the store's notices, the timeline and every map channel in step with the selected build and frame. */
-export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<PreviewOps, 'writeUrl' | 'shareUrl' | 'shareView' | 'applyHistory' | 'openPendingSite' | 'openPendingGlide'> {
+export function createDisplayOps(ctx: PreviewContext, replaceUrl: () => void): DisplayOps {
   const { writer, view } = ctx.store, { live, state } = ctx;
   let hintTimer: ReturnType<typeof setTimeout> | null = null;
   ctx.lifecycle?.signal.addEventListener('abort', () => { if (hintTimer !== null) { clearTimeout(hintTimer); hintTimer = null; } }, { once: true });
@@ -77,7 +81,7 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
   const seam = (build: PinnedBuild | null) => {
     if (live.map && ctx.forecast().mapReady) syncCoverageSeam(live.map, build, ctx.layer(), Boolean(live.map.getStyle()?.glyphs));
   };
-  return {
+  const ops: DisplayOps = {
     fieldLeads: () => ctx.intent().liftVisible && !ctx.intent().ridge && !ctx.intent().xcDistance && !live.glide?.active.peek(),
     /** Forwards theme, opacity, visibility and units to every map channel. */
     syncChannels() {
@@ -252,7 +256,7 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       ctx.forecastSession.commitFrame(frame.id, frame.validTime);
       ops.updateTimeUi(); live.point?.feature.followMapFrame(frame.id); ops.updateOverlay(); live.point?.feature.syncSelection();
       if (mode !== 'none') {
-        ops.writeUrl('replace');
+        replaceUrl();
         if (ctx.intent().model === AUTO_MODEL_ID) void ctx.forecastSession.loadAuto();
       }
     },
@@ -262,7 +266,7 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       const current = ctx.build();
       const index = current ? renderedFrames(current.manifest).findIndex(frame => frame.id === id) : -1;
       if (index >= 0) { ops.selectIndex(index, 'replace'); return; }
-      if (cancelled?.changed) ops.writeUrl('replace');
+      if (cancelled?.changed) replaceUrl();
       if (cancelled?.changed && ctx.intent().model === AUTO_MODEL_ID) void ctx.forecastSession.loadAuto();
     },
 
@@ -288,9 +292,10 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       ops.syncChannels();
       live.point?.relabel(units);
       ops.updateScale(); live.point?.feature.syncSelection();
-      ops.writeUrl('replace');
+      replaceUrl();
     }
   };
+  return ops;
 }
 
 /**

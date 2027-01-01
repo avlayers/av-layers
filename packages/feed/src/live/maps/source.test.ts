@@ -35,7 +35,7 @@ function openDoor(missedTiles?: () => number) {
       max: 10,
       repeat: () => read(what, load, box)
     });
-  return { read, beginDraw: () => requests.beginDraw() };
+  return { read, requests, beginDraw: () => requests.beginDraw() };
 }
 
 it('removes answers that are not visible if the memory is full, and tries again', async () => {
@@ -58,6 +58,30 @@ it('removes answers that are not visible if the memory is full, and tries again'
   await vi.advanceTimersByTimeAsync(200);
   expect([free.mock.calls.length, read('one', load)]).toEqual([1, ready('one')]);
 });
+it('does not clear hidden answers for a load handed from the screen to look-ahead', async () => {
+  const { read, requests } = openDoor();
+  const free = vi.fn();
+  read('noon', async hold => {
+    hold(free);
+    return 'noon';
+  });
+  await vi.advanceTimersByTimeAsync(200);
+  const load = vi.fn(async () => {
+    await new Promise(done => setTimeout(done, 50));
+    throw new WindCapacityError();
+  });
+  requests.beginDraw();
+  read('one', load);
+  requests.endDraw();
+  await vi.advanceTimersByTimeAsync(20);
+  requests.beginDraw();
+  requests.ahead(() => read('one', load), 1);
+  requests.endDraw();
+  await vi.advanceTimersByTimeAsync(200);
+  expect(load).toHaveBeenCalledOnce();
+  expect(free).not.toHaveBeenCalled();
+});
+
 it('makes room once for all answers that load at the same time', async () => {
   const { read, beginDraw } = openDoor();
   let room = 1;

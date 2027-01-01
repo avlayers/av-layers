@@ -359,10 +359,10 @@ export function createRouteEditor(options: EditorOptions) {
     if (map.getSource(SOURCE)) { uninstall(); install(); }
   }
 
-  const mapEvents: readonly (readonly [keyof MapEventType, (event: never) => void])[] = [
-    ['contextmenu', context], ['dblclick', double], ['movestart', cancelPress],
-    ['mousemove', hover], ['zoomend', render], ['move', placeBubble], ['resize', onResize], ['click', tap]
-  ];
+  function listenMap<K extends keyof MapEventType>(event: K, handler: (event: MapEventType[K]) => void) {
+    map.on(event, handler);
+    return () => map.off(event, handler);
+  }
 
   function destroy(): void {
     destroyed = true;
@@ -371,7 +371,7 @@ export function createRouteEditor(options: EditorOptions) {
     cancelAnimationFrame(frame);
     container.removeEventListener('pointerdown', down, true);
     container.removeEventListener('mousedown', rightPress, true);
-    for (const [event, handler] of mapEvents) map.off(event, handler as never);
+    for (const off of removeMapListeners) off();
     activeBubble?.remove();
     activeBubble = null;
     bubbleSize = null;
@@ -678,7 +678,11 @@ export function createRouteEditor(options: EditorOptions) {
   map.dragRotate.disable(); map.touchZoomRotate.disableRotation(); map.touchPitch.disable(); map.keyboard.disableRotation();
   container.addEventListener('pointerdown', down, true);
   container.addEventListener('mousedown', rightPress, true);
-  for (const [event, handler] of mapEvents) map.on(event, handler as never);
+  const removeMapListeners = [
+    listenMap('contextmenu', context), listenMap('dblclick', double), listenMap('movestart', cancelPress),
+    listenMap('mousemove', hover), listenMap('zoomend', render), listenMap('move', placeBubble),
+    listenMap('resize', onResize), listenMap('click', tap)
+  ];
   // The route reads north-up and flat; rotation stays off while planning.
   if (map.getBearing() !== 0 || map.getPitch() !== 0) map.easeTo({ bearing: 0, pitch: 0 });
   install();

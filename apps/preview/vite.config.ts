@@ -4,7 +4,7 @@ import { AIRSPACE_PRODUCTION_TAG_RE } from '../../packages/contracts/src/airspac
 import preact from '@preact/preset-vite';
 import { analyticsTag, webAnalytics } from '../../scripts/analytics.js';
 import { budgets } from '../../budgets.js';
-import { bundleBudget, bundleOverrun, chunkNames, compactShaders, ON_OPEN, reportBundle } from '../../scripts/browser-bundle.js';
+import { bundleBudget, bundleOverrun, chunkNames, compactShaders, MAPLIBRE, ON_OPEN, reportBundle } from '../../scripts/browser-bundle.js';
 import { fixedMetrics } from '../../scripts/fixed-metrics.js';
 import { bundledNotices } from '../../scripts/licenses.js';
 import { localTiles } from '../../scripts/local-tiles.js';
@@ -243,7 +243,7 @@ const FIRST_FORECAST_MODULES = /\/src\/(?:shell\/app\.tsx|app\/create-preview-ap
 const LAUNCH_PAGE_MODULE = /\/src\/features\/launches\/launch-page\.tsx$/;
 /** Keep map libraries cached across app deploys. */
 const VENDOR_CHUNKS: readonly (readonly [name: string, pattern: RegExp])[] = [
-  ['maplibre', /\/node_modules\/maplibre-gl\//],
+  ['maplibre', MAPLIBRE],
   ['deck', /\/node_modules\/(?:@deck\.gl|@luma\.gl|@math\.gl|@loaders\.gl|@probe\.gl|mjolnir\.js)\//]
 ];
 /** MapLibre's worker script, which the bundle emits as an asset (`?worker&url`). */

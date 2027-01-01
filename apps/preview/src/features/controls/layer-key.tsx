@@ -1,25 +1,26 @@
 import { SKY_COVER_TIERS, type LayerId } from '@av/contracts/layers';
 import { formatPrecipitation } from '@av/contracts/units';
-import { hourlyFrameCount, precipWindowHours, type DisplayUnits, type PinnedBuild } from '@av/client';
+import { hourlyFrameCount, precipWindowHours, type PinnedBuild } from '@av/client';
 import { effectiveMapTheme } from '../map/basemap';
-import { themeOption, type MapTheme } from '../../themes/registry';
+import { themeOption } from '../../themes/registry';
 import { LIGHTNING_MODELS } from '@av/contracts/model-options';
 import { cloudContourOpacity, CLOUD_CONTOUR_STROKE } from '../sky/cloud-contour-style';
 import { BOLT_FILL, BOLT_RIM, BOLT_SVG, DIAMOND_BOLT, DIAMOND_FACE } from '../sky/bolt-shape';
 import { isobarSteps } from '../sky/isobars';
-import type { ComponentType } from 'preact';
+import type { XcKeyCommands } from '../xc/xc-install';
 import type { PreviewCommands } from '../../app/preview-commands';
 import { fixture } from '../../app/services';
-import type { PreviewIntent, PreviewStore } from '../../stores/app-store';
+import type { PreviewView } from '../../stores/app-store';
 import { controlsDisabled } from '../forecast/forecast-model';
 import { HAZARD_RED, HAZARD_RIM, LAUNCH_GREEN, UNKNOWN_RING } from '../sites/launch-fit';
 import { cloudsPrecluded, fieldOf } from './field-overlays';
 import { fieldNotes, legendModel, linesNote, type LegendModel } from './legend-model';
 import type { LayerTermId } from '../../content/term-glossary';
 import { TermTip } from '../../ui/term-tip';
-import { useEffect, useState } from 'preact/hooks';
+import { useCallback, useMemo } from 'preact/hooks';
+import { useLazyView } from '../../ui/use-lazy-view';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
-import { ridgeStatus } from '../ridge/ridge-status';
+import { ridgeStatusFor } from '../ridge/ridge-status';
 
 const LAYER_TERM_IDS = new Set<string>(['usable-lift-agl', 'usable-lift-msl', 'thermal-velocity', 'surface-lcl-msl', 'cloud-cover-total', 'cape-jkg', 'bl-convergence', 'bl-w', 'visibility']);
 
@@ -63,41 +64,44 @@ function precipLegendMeta(build: PinnedBuild | null, frameId: string | null) {
   return { label: `Precip · ${h}h${out ? ' outlook' : ''} mean`, windowH: w, windowTag: `${h}h${out ? '-outlook' : ''}` };
 }
 
+const loadRidge = () => import('../ridge/ridge-key').then(m => m.ridgeLegend);
+const loadXc = () => import('../xc/xc-install').then(m => m.xcKey);
+interface KeyProps {
+  readonly view: Pick<PreviewView, 'intent' | 'forecast' | 'notices' | 'overlay'>;
+  readonly commands: XcKeyCommands & Pick<PreviewCommands, 'beginOpacityGesture' | 'setOpacity' | 'resetOpacityGesture' | 'setAscentOnly' | 'selectLayer' | 'hint'>;
+  readonly overlay?: 'clouds' | 'rain';
+  readonly note?: string | null;
+}
+
 /** The layer key (Field ramp, opacity, notes, overlays), or one overlay's key when `overlay` is set. */
-export function LayerKey({ store, commands, overlay, note }: { store: PreviewStore; commands: PreviewCommands; overlay?: 'clouds' | 'rain'; note?: string | null }) {
-  const intent = store.view.intent.value, forecast = store.view.forecast.value, notices = store.view.notices.value;
-  const displayed = store.view.overlay.value.displayed, ridgeOn = intent.ridge && !overlay, xcOn = Boolean(intent.xcDistance && !overlay), customOn = ridgeOn || xcOn;
-  const customKind: 'ridge' | 'xc' | null = ridgeOn ? 'ridge' : xcOn ? 'xc' : null;
+export function LayerKey({ view, commands, overlay, note }: KeyProps) {
+  const intent = view.intent.value, forecast = view.forecast.value, notices = view.notices.value;
+  const displayed = view.overlay.value.displayed;
+  const ridgeOn = intent.ridge && !overlay, xcOn = !ridgeOn && Boolean(intent.xcDistance && !overlay);
+  const customOn = ridgeOn || xcOn;
   const { units, ridgeHatches, xcShape, xcWindow, xcPolar, xcHatches, theme, satelliteActive } = intent;
-  const [custom, setCustom] = useState<{
-    kind: 'ridge' | 'xc';
-    model: LegendModel;
-    Ctrl?: ComponentType<{ readonly intent: PreviewIntent; readonly commands: PreviewCommands }>;
-    note?: string;
-  } | null>(null);
-  useEffect(() => {
-    if (!customKind) { setCustom(null); return; }
-    let live = true;
-    void (customKind === 'ridge'
-      ? import('../ridge/ridge-key').then(m => ({ kind: 'ridge' as const, model: m.ridgeLegend(units, ridgeHatches) }))
-      : import('../xc/xc-install').then(m => ({
-        kind: 'xc' as const,
-        ...m.xcKey({ units, xcShape, xcWindow, xcPolar, xcHatches, theme, satelliteActive }, notices.xcFailed)
-      }))
-    ).then(res => live && setCustom(res), () => {});
-    return () => { live = false; };
-  }, [customKind, units, ridgeHatches, xcShape, xcWindow, xcPolar, xcHatches, theme, satelliteActive, notices.xcFailed]);
-  const activeCustom = custom?.kind === customKind ? custom : null;
+  const unavailable = useCallback(() => commands.hint("Couldn't load key · Reopen", 'warn'), [commands]);
+  const [ridgeLegend] = useLazyView(ridgeOn, loadRidge, unavailable);
+  const [xcKey] = useLazyView(xcOn, loadXc, unavailable);
+  const xc = useMemo(() => xcOn && xcKey
+    ? xcKey({ units, xcShape, xcWindow, xcPolar, xcHatches, theme, satelliteActive }, notices.xcFailed)
+    : null, [xcOn, xcKey, units, xcShape, xcWindow, xcPolar, xcHatches, theme, satelliteActive, notices.xcFailed]);
   const build = displayed?.build ?? (overlay ? forecast.build : null), frame = displayed?.frame ?? forecast.selectedFrame;
   const layer = customOn ? null : displayed?.layer ?? null;
   const isobarStep = isobarSteps(Boolean(notices.isobarsFar));
   const notes = fieldNotes(intent, forecast.build, fixture, forecast.resolving), cloudNote = displayed?.layer === 'surface-lcl-msl' && intent.liftVisible ? notices.cloudNote : '';
-  const fieldNote = ridgeOn ? ridgeStatus(store) ?? '' : xcOn ? activeCustom?.note ?? '' : overlay ? note ?? '' : notes.field || cloudNote;
+  const fieldNote = ridgeOn ? ridgeStatusFor(intent.ridge, notices.ridgeFar, notices.ridgeFailed) ?? '' : xcOn ? xc?.note ?? '' : overlay ? note ?? '' : notes.field || cloudNote;
   const lineNote = overlay || customOn ? null : linesNote(intent, notes, displayed, notices.convergenceFailed);
   // Offered over another Field only; Convergence draws the same layer again, as Terrain and wave says.
   const showConv = !customOn && notes.linesBlocked && fieldOf(intent.requestedLayer) !== 'bl-convergence';
   const mapTheme = effectiveMapTheme(intent.theme, intent.satelliteActive);
-  const model = customOn ? activeCustom?.model ?? null : overlay ? null : cachedLegendModel(build, layer, intent.units, mapTheme, intent.ascentOnly, intent.convergenceLinesVisible && !intent.peeking);
+  const linesVisible = intent.convergenceLinesVisible && !intent.peeking;
+  const model = useMemo(() => {
+    if (ridgeOn) return ridgeLegend?.(units, ridgeHatches);
+    if (xcOn) return xc?.model;
+    if (overlay || !build || !layer) return null;
+    return legendModel(build, layer, units, mapTheme, intent.ascentOnly, linesVisible);
+  }, [ridgeOn, ridgeLegend, units, ridgeHatches, xcOn, xc, overlay, build, layer, mapTheme, intent.ascentOnly, linesVisible]);
   const disabled = controlsDisabled(forecast), cloudTheme = themeOption(mapTheme), cloudStops = cloudTheme.cloudLegend, contours = cloudTheme.cloudContours;
   const b = cloudTheme.basemap, contourOpacity = cloudContourOpacity(cloudTheme.cloudStyle), rainStops = cloudTheme.rainLegend;
   const precip = precipLegendMeta(build, frame);
@@ -106,7 +110,7 @@ export function LayerKey({ store, commands, overlay, note }: { store: PreviewSto
 
   return (
     <div class="key-body">
-      {xcOn && activeCustom?.Ctrl ? <activeCustom.Ctrl intent={intent} commands={commands} /> : null}
+      {xc ? <xc.Ctrl intent={intent} commands={commands} /> : null}
       {!overlay ? (
         <div class="key-rows">
           {ridgeOn ? null : <label class="opacity-label key-row" aria-label="Layer opacity">
@@ -243,13 +247,4 @@ export function LayerKey({ store, commands, overlay, note }: { store: PreviewSto
       ) : null}
     </div>
   );
-}
-
-let legendCache: readonly [readonly unknown[], LegendModel | null] | undefined;
-
-function cachedLegendModel(build: PinnedBuild | null, layer: LayerId | null, units: DisplayUnits, theme: MapTheme, ascentOnly: boolean, linesVisible: boolean): LegendModel | null {
-  if (!build || !layer) return null;
-  const key = [build, layer, units, theme, ascentOnly, linesVisible];
-  if (!legendCache || !key.every((v, i) => legendCache![0][i] === v)) legendCache = [key, legendModel(build, layer, units, theme, ascentOnly, linesVisible)];
-  return legendCache[1];
 }

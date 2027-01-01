@@ -375,7 +375,8 @@ describe('location controller', () => {
     later.advance(3_600_000);
     later.controller.locate();
     expect(later.messages.at(-1)).toBe('');
-    later.controller.clear();
+    expect(later.controller.clear()).toBe(true);
+    later.precise().success(fix(6, 45, 20));
     expect(onClear).toHaveBeenCalledTimes(1);
     expect(first.storage.getItem('av.fix.v1')).toBeNull();
     expect(later.messages.at(-1)).toBe('');
@@ -384,6 +385,18 @@ describe('location controller', () => {
     later.controller.locate();
     expect(later.messages.at(-1)).toBe('Locating…');
     expect(later.calls.slice(-2).map(call => call.options.enableHighAccuracy)).toEqual([false, true]);
+  });
+
+  it('ignores late permissions and positions after clearing or leaving the page', async () => {
+    const h = createHarness(memoryStorage(), 'granted');
+    h.controller.prime(true);
+    h.controller.clear();
+    await vi.runAllTimersAsync();
+    expect(h.calls).toHaveLength(0);
+    h.controller.locate();
+    h.controller.dispose();
+    h.precise().success(fix(6, 45, 20));
+    expect(h.storage.getItem('av.fix.v1')).toBeNull();
   });
 
   it('primes the store only when location is already allowed, and a tap meanwhile joins that request', async () => {

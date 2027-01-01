@@ -180,9 +180,9 @@ export class RequestCache {
       load: load as Load<unknown>,
       options: options as ReadOptions<unknown>
     });
-    /* an answer on the screen, such as one that is the same at every hour, is not one ahead */
-    if (isAhead && !this.#isNeeded(entry)) [entry.keptAt, entry.keptPass] = [this.#clock(), pass];
-    else if (!isAhead && !this.#prefetched) [entry.lastRead, entry.keptAt] = [now, -Infinity];
+    /* Play may have read this hour on the previous draw. Only this draw can still need it on screen. */
+    if (isAhead && !this.#isNeeded(entry, this.#drawnAt)) [entry.keptAt, entry.keptPass] = [this.#clock(), pass];
+    else if (!isAhead && !this.#prefetched) [entry.lastRead, entry.keptAt, entry.keptPass] = [now, -Infinity, -1];
     entries.delete(key);
     entries.set(key, entry);
     this.#prefetched?.add(entry);
@@ -358,17 +358,24 @@ export class RequestCache {
     if (reading.state === 'ready') options.release?.(reading.value);
   }
 
+  /** Successive requests of the same kind wait for the last draw of a scrub. */
+  #delay(kind: Kind, entry: Entry): number {
+    const wait = entry.options.wait;
+    if (!wait || entry.isAhead) return 0;
+    const at = this.#readTime();
+    if (at !== kind.lastAsked.at) kind.lastAsked = { at, isSoon: at - kind.lastAsked.at < wait };
+    return kind.lastAsked.isSoon ? wait : 0;
+  }
+
   async #load(kind: Kind, key: string, entry: Entry): Promise<void> {
     const { signal } = entry.controller;
     const { options } = entry;
     let releaseSlot: (() => void) | undefined;
     try {
-      const wait = entry.isAhead ? 0 : (options.wait ?? 0);
-      const at = wait ? this.#readTime() : 0;
-      if (wait && at !== kind.lastAsked.at) kind.lastAsked = { at, isSoon: at - kind.lastAsked.at < wait };
-      if (wait && kind.lastAsked.isSoon) {
+      const wait = this.#delay(kind, entry);
+      if (wait) {
         await pause(wait, signal);
-        if (!this.#isNeeded(entry)) {
+        if (!this.#isNeeded(entry) && entry.keptPass !== this.#pass) {
           this.#remove(kind.entries, key);
           return;
         }
@@ -383,9 +390,11 @@ export class RequestCache {
         if (this.#isNeeded(entry) || lackOf(reading)?.state !== 'loading') this.notify();
       };
       releaseSlot = await kind.limiter?.take(signal, () => entry.lastRead);
+      const isVisible = () => !entry.isAhead && this.#isNeeded(entry);
       const value = await onceSent(signal, () => {
         const before = entry.reading.state === 'ready' ? entry.reading.value : null;
-        return entry.load(signal, part => apply(ready(part, LOADING)), before, !entry.isAhead);
+        if (!this.#isNeeded(entry) && entry.keptPass === this.#pass) entry.isAhead = true;
+        return entry.load(signal, part => apply(ready(part, LOADING)), before, isVisible);
       });
       if (isBlank(value) && (value.why === 'failed' || value.why === 'offline')) this.#fail(entry, value);
       else {
@@ -415,7 +424,8 @@ export class RequestCache {
     entry.failures++;
     entry.reading = entry.reading.state === 'ready' ? ready(entry.reading.value, problem) : problem;
     /* a failure off the screen waits for nothing: the screen starts it again when it shows it */
-    if (entry.isAhead && !this.#isNeeded(entry)) {
+    if (!this.#isNeeded(entry) && (entry.isAhead || entry.keptPass === this.#pass)) {
+      entry.isAhead = true;
       [entry.retryAt, entry.failedPass] = [0, entry.keptPass];
       this.notify();
       return;

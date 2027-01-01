@@ -44,6 +44,8 @@ interface LiveOptions {
   readonly landAfter?: Promise<unknown>;
   /** Greatest number of cells of the model for which the marks are read like pages. Tests of the tiles set it to 0. */
   readonly fewCells?: number;
+  /** Whether the map moves. Checks of which models have a place wait until it stops. */
+  readonly isMoving?: () => boolean;
   /** Override for loading the lazy XC readers chunk (used by tests). */
   readonly loadXc?: () => Promise<typeof import('./xc/index.ts')>;
   /** The app's part of offline areas. Without it the feed saves none. */
@@ -238,7 +240,7 @@ export function createLiveFeed(opts: LiveOptions): LiveFeed {
   const server = connectServer({ baseUrl: base, fetchImpl: load, now, memory });
   const { api } = server;
   const requests = new RequestCache(network.isOnline);
-  const runs = createRuns(api, requests, now, network, signal);
+  const runs = createRuns(api, requests, now, network, signal, opts.isMoving);
   const clocks = new Clocks(now);
   const clockOf = clocks.at.bind(clocks);
   const relief = createGround(requests, ground, readHeights, load);

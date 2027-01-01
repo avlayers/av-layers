@@ -1,6 +1,6 @@
 /** The limits of the pilot, as sliders. */
 import { DEFAULT_LIMITS, LIMIT_COLOURS, LIMIT_IDS, LIMIT_RANGES, type LimitId } from '@av/pilot';
-import { format, limitsNow, limitsOf, S } from '@av/state';
+import { format, limitsNow, limitsOf, S } from '@av/state/view';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, Slider } from '@av/ui';
 import './limitslider.ts';

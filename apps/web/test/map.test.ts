@@ -20,7 +20,7 @@ import { drawn, land, landNames, mapStyle } from '@av/tokens';
 import { drawnColours } from '../src/map/colours.ts';
 import { valueReader, windNow } from '../src/map/fields.ts';
 import { launchesInView } from '../src/map/launches.ts';
-import { mapStage } from '../src/map/MapView.tsx';
+import { mapStage } from '../src/map/stage.ts';
 import { drawBarbs } from '../src/map/windmarks.ts';
 import { spotById } from '../src/places/known.ts';
 import {
@@ -223,6 +223,7 @@ describe('the colours', () => {
     expect(drawnColours()!.at).toBe(NOON + 0.5);
   });
   it('read each hour once, whatever else loads', async () => {
+    resize(DESKTOP); /* without a phone's values at the centre, which read a point */
     let reads = 0;
     const counted = perObject((field: Field) => ({
       ...field,

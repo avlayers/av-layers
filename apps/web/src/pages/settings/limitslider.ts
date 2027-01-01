@@ -2,7 +2,7 @@
 import { DEFAULT_LIMITS, LIMIT_IDS, LIMIT_RANGES, type LimitId, type Limits } from '@av/pilot';
 import { clamp, mix, stepped } from '@av/air/math';
 import { define, format, limitsOf, named, render, S } from '@av/state';
-import { slider } from '../../dom/touch.ts';
+import { rollback, slider } from '../../dom/touch.ts';
 
 function setLimits(limits: Limits): void {
   S.limits = limits;
@@ -17,6 +17,7 @@ function setLimit(id: LimitId, value: number, { from = limitsOf(S), by = 0 } = {
 /** The limits at the start of a drag. */
 let from = DEFAULT_LIMITS;
 slider('limit', {
+  snapshot: () => rollback(S, 'limits', 'hasLimits'),
   sideways: true,
   start() {
     from = limitsOf(S);

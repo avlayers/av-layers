@@ -24,6 +24,8 @@ interface SiteSearchProps {
 /** Each mark's style name and words: read after the name by screen readers, and the hover title. */
 const MARKS: Record<number, { name: string; words: string }> = { [FIT_ON]: { name: 'on', words: 'Wind on' }, [FIT_CROSS]: { name: 'cross', words: 'Check' }, [FIT_OFF]: { name: 'off', words: 'Wind off' } };
 
+const hitId = (hit: SiteHit) => `site-result-${hit.place ? 'place' : 'launch'}-${hit.lat}-${hit.lon}`;
+const NEAR_ME = 'site-result-near';
 const coords = (hit: SiteHit) => `${hit.lat.toFixed(4)}°, ${hit.lon.toFixed(4)}°`;
 
 /**
@@ -33,7 +35,8 @@ const coords = (hit: SiteHit) => `${hit.lat.toFixed(4)}°, ${hit.lon.toFixed(4)}
  * map's wing with the map's green mark, or faded when off, for the hour on screen, and the first group holding a mark names that hour.
  */
 export function SiteSearch({ units, disabled, onPrepare, onFind, onMarks, onLocate, onOpen }: SiteSearchProps) {
-  const [open, setOpen] = useState(false), [query, setQuery] = useState(''), [active, setActive] = useState(0), [loaded, setLoaded] = useState(0);
+  const [open, setOpen] = useState(false), [query, setQuery] = useState(''), [active, setActive] = useState<string | null>(null), [loaded, setLoaded] = useState(0);
+  const [pressed, setPressed] = useState<readonly SiteResultGroup[] | null>(null);
   const [loading, setLoading] = useState(0), [failed, setFailed] = useState(false), [mine, setMine] = useState<GeoPoint | 'asked' | 'none' | null>(null);
   const box = useRef<HTMLDivElement>(null), input = useRef<HTMLInputElement>(null), opener = useRef<HTMLButtonElement>(null);
   /** Counts position requests and what ends them, so an answer applies only while its request is the latest. */
@@ -43,7 +46,7 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onMarks, onLoca
     const done = (ok: boolean) => { setLoading(count => count - 1); setLoaded(count => count + 1); setFailed(!ok); };
     void onPrepare().then(done, () => done(false));
   };
-  const close = (refocus: boolean) => { setOpen(false); setActive(0); setMine(null); asked.current++; if (refocus) opener.current?.focus(); };
+  const close = (refocus: boolean) => { setOpen(false); setPressed(null); setActive(null); setMine(null); asked.current++; if (refocus) opener.current?.focus(); };
   const locate = () => {
     if (mine === 'asked') return;
     const request = ++asked.current;
@@ -53,7 +56,7 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onMarks, onLoca
     onLocate(point => {
       if (request !== asked.current) return;
       setMine(point ?? 'none');
-      if (first) setActive(0);
+      if (first) setActive(null);
       first = false;
     });
   };
@@ -70,7 +73,23 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onMarks, onLoca
   const typed = query.trim() !== '', from = !typed && mine && typeof mine === 'object' ? mine : undefined;
   // `loaded` re-runs the search when more launches arrive; `onFind` reads them.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const groups = useMemo(() => open ? onFind(query, from) : [], [open, query, loaded, from, onFind]), hits = groups.flatMap(group => group.hits);
+  const results = useMemo(() => open ? onFind(query, from) : [], [open, query, loaded, from, onFind]);
+  const groups = pressed ?? results, hits = groups.flatMap(group => group.hits);
+  // Keep a pointer target still until its click or cancellation, even if a fresh fix arrives.
+  useLayoutEffect(() => {
+    if (!pressed) return;
+    let timer: number;
+    const release = () => { timer = window.setTimeout(() => setPressed(null), 0); };
+    window.addEventListener('pointerup', release, { once: true });
+    window.addEventListener('pointercancel', release, { once: true });
+    window.addEventListener('blur', release, { once: true });
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('pointerup', release);
+      window.removeEventListener('pointercancel', release);
+      window.removeEventListener('blur', release);
+    };
+  }, [pressed]);
   // Re-read when the map's marks change, only while open; a change never reruns the search.
   const marksVersion = open ? siteMarksVersion.value : 0;
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `marksVersion` re-reads marks that `onMarks` holds outside React
@@ -81,7 +100,9 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onMarks, onLoca
   const hourGroup = favourites ?? (marks ? groups.find(group => group.hits.some(hit => markOf(hit) || hazardOf(hit))) : undefined);
   const period = marks?.gustWindowH;
   const windLabel = `SFC ${windSpeedUnitLabel(units)}${period == null ? '' : period ? ` · G ${period}h max` : ' · G instant'}`;
-  const nearMe = !typed && !from, rows = hits.length + (nearMe ? 1 : 0), chosen = Math.min(active, rows - 1);
+  const nearMe = !typed && !from, ids = hits.map(hitId);
+  if (nearMe) ids.push(NEAR_ME);
+  const rows = ids.length, chosen = active === null ? 0 : ids.indexOf(active);
   const pick = (index: number) => {
     const hit = hits[index];
     if (hit) { close(false); onOpen(hit); } else if (nearMe && index === hits.length) locate();
@@ -92,7 +113,6 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onMarks, onLoca
     : typed && !hits.length ? (loading ? 'Loading launches…' : 'No launch or place found')
     : from && !hits.length ? (loading ? 'Loading launches…' : 'No launch near you') : '';
   useEffect(() => { if (open) box.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }); }, [open, chosen]);
-  let row = 0;
 
   return (
     <div id="site-search" class="site-search" ref={box}>
@@ -106,17 +126,19 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onMarks, onLoca
         <div id="site-search-panel" class="site-search-panel pop-body">
           <input
             ref={input} type="search" role="combobox" aria-label="Search launches, towns, or coordinates" aria-expanded="true" aria-controls="site-search-results"
-            aria-activedescendant={rows ? `site-result-${chosen}` : undefined} autocomplete="off" spellcheck={false} enterkeyhint="go"
+            aria-activedescendant={ids[chosen]} autocomplete="off" spellcheck={false} enterkeyhint="go"
             placeholder="Launch, town, or coordinates" value={query}
-            onInput={event => { setQuery((event.currentTarget as HTMLInputElement).value); setActive(0); setMine(null); asked.current++; }}
+            onInput={event => { setQuery((event.currentTarget as HTMLInputElement).value); setActive(null); setMine(null); asked.current++; }}
             onKeyDown={event => {
               if (event.isComposing) return;
               if (event.key === 'Escape') { event.preventDefault(); close(true); }
-              else if (event.key === 'Tab') close(false);
+              else if (event.key === 'Tab' && (event.shiftKey || !retry)) close(false);
               else if (event.key === 'Enter') { event.preventDefault(); pick(chosen); }
               else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                 event.preventDefault();
-                if (rows) setActive((chosen + (event.key === 'ArrowDown' ? 1 : rows - 1)) % rows);
+                const down = event.key === 'ArrowDown';
+                const next = down ? chosen + 1 : (chosen <= 0 ? rows : chosen) - 1;
+                if (rows) setActive(ids[next % rows]!);
               }
             }}
           />
@@ -128,11 +150,11 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onMarks, onLoca
                   {group === favourites ? <b><br />{windLabel}</b> : null}
                 </p>
                 {group.hits.map(hit => {
-                  const index = row++, place = hit.name ? (hit.own && hit.name !== defaultName(hit) ? defaultName(hit) : formatPlace(hit, units)) : 'Open forecast', hazard = hazardOf(hit), warning = hazard === 'hazard' ? 'Hazard' : hazard === 'unknown' ? 'Unevaluated' : null, shown = warning ? undefined : MARKS[markOf(hit)];
+                  const id = hitId(hit), place = hit.name ? (hit.own && hit.name !== defaultName(hit) ? defaultName(hit) : formatPlace(hit, units)) : 'Open forecast', hazard = hazardOf(hit), warning = hazard === 'hazard' ? 'Hazard' : hazard === 'unknown' ? 'Unevaluated' : null, shown = warning ? undefined : MARKS[markOf(hit)];
                   return (
                     <button
-                      key={index} id={`site-result-${index}`} type="button" role="option" tabIndex={-1} aria-selected={index === chosen}
-                      class="site-result" onPointerMove={() => setActive(index)} onClick={() => pick(index)}
+                      key={id} id={id} type="button" role="option" tabIndex={-1} aria-selected={id === ids[chosen]}
+                      class="site-result" onPointerDown={() => setPressed(groups)} onPointerMove={() => { if (!pressed) setActive(id); }} onClick={() => { close(false); onOpen(hit); }}
                     >
                       <span class="site-result-name">
                         {hit.name && !hit.place ? <span class="site-result-mark" data-mark={shown?.name} title={shown && `${shown.words} · ${marks!.hour}`} aria-hidden="true"><Glyph id={hit.own ? 'star' : 'launch'} width={12} height={12} /></span> : null}
@@ -150,15 +172,15 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onMarks, onLoca
             ))}
             {nearMe ? (
               <button
-                id={`site-result-${hits.length}`} type="button" role="option" tabIndex={-1} aria-selected={chosen === hits.length}
-                class="site-result" onPointerDown={event => event.preventDefault()} onPointerMove={() => setActive(hits.length)} onClick={() => pick(hits.length)}
+                id={NEAR_ME} type="button" role="option" tabIndex={-1} aria-selected={chosen === hits.length}
+                class="site-result" onPointerDown={event => event.preventDefault()} onPointerMove={() => setActive(NEAR_ME)} onClick={() => pick(hits.length)}
               >
                 <span class="site-result-name">{mine === 'asked' ? 'Locating…' : 'Launches near me'}</span>
               </button>
             ) : null}
           </div>
           <p class="site-search-none" role="status" hidden={!status}>
-            {status}{retry ? <button type="button" class="site-search-retry" onClick={() => { prepare(); input.current?.focus(); }}>Retry</button> : null}
+            {status}{retry ? <button type="button" class="site-search-retry" onKeyDown={event => { if (event.key === 'Tab' && !event.shiftKey) close(false); }} onClick={() => { prepare(); input.current?.focus(); }}>Retry</button> : null}
           </p>
         </div>
       ) : null}

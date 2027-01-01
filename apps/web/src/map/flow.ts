@@ -85,7 +85,10 @@ function follow(stage: Stage, trails: Flow, { x, y, k }: Seen): boolean {
   c.globalCompositeOperation = 'copy';
   c.drawImage(c.canvas, dx, dy, w, h);
   c.restore();
-  if (kept) kept = kept.map((v, i) => clamp(v + (i & 1 ? dy : dx), 0, i & 1 ? h : w)) as unknown as Rect;
+  if (kept) {
+    const [left, top, right, bottom] = kept;
+    kept = [clamp(left + dx, 0, w), clamp(top + dy, 0, h), clamp(right + dx, 0, w), clamp(bottom + dy, 0, h)];
+  }
   return true;
 }
 /** The wind on a grid of the screen, where down is south. */
@@ -130,6 +133,8 @@ export function drawFlow(stage: Stage, style: MapStyle): void {
     return;
   }
   flow = flowFor(stage, style);
+  /* Measuring the stage when the land arrives also erases a still picture of this same view. */
+  if (stage.isBlank('flow')) seen = null;
   const [x, y] = stage.at(0, 0);
   const now: Seen = {
     x,
@@ -144,7 +149,11 @@ export function drawFlow(stage: Stage, style: MapStyle): void {
   } else {
     if (wind && (isMoved || isNew || kept)) flow.setGrid(gridOf(stage, wind));
     kept = null;
-    if (!isCovered() && !frame) frame = requestAnimationFrame(at => tick(stage.sheet('flow'), at));
+    if (wind && !isCovered()) {
+      /* A zoom marks the sheet blank even while the animation holds its context. */
+      const c = stage.sheet('flow');
+      frame ||= requestAnimationFrame(at => tick(c, at));
+    }
   }
   if (wind) stay.end();
   seen = now;

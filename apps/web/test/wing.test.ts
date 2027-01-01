@@ -7,7 +7,7 @@ import { assessNow, clockNow, format, hourOf, S } from '@av/state';
 import { readLink, writeLink } from '@av/state/link';
 import { rows, type Row } from '../src/board/rows.ts';
 import { drawnColours } from '../src/map/colours.ts';
-import { mapStage } from '../src/map/MapView.tsx';
+import { mapStage } from '../src/map/stage.ts';
 import { mapHour } from '../src/map/tools.ts';
 import { landsAt, routeNow, wingNow } from '../src/route/flight.ts';
 import { metresUnder } from '../src/route/profile.ts';
@@ -98,7 +98,8 @@ describe('the wing', () => {
       expect.stringContaining(`${wayReason(worst!)}, `),
       expect.stringMatching(/^Gusts over limit, \d\d:\d\d, \d/)
     ]);
-    await go(findAll('.values button')[1]!.dataset['act']!);
+    findAll('.values button .sign')[1]!.click();
+    await settle();
     expect([worst!.reason, wingNow()!.stretch.reason]).toEqual(['airspace', 'gust']);
   });
   it('is as high as it gets in the airspace that the route is warned of', async () => {

@@ -13,7 +13,7 @@ import {
   type SkyShape,
 } from '@av/windgram/sky';
 import { h, type VNode } from 'preact';
-import type { PreviewStore } from '../../stores/app-store';
+import type { PreviewView } from '../../stores/app-store';
 
 const readScalar = (frame: PointFrame, layer: LayerId): number | null => {
   const cell = frame.layers[layer];
@@ -64,11 +64,11 @@ export function pointSky(frame: PointFrame | undefined, stars: HourAssessment | 
   });
 }
 
-export function pointHourFrame(point: PreviewStore['view']['point']['value']) {
+export function pointHourFrame(point: PreviewView['point']['value']) {
   return point.series?.frames.find(f => Date.parse(f.validTime) === point.validMs);
 }
 
-export function PointSky(props: { frame?: PointFrame | undefined; point: PreviewStore['view']['point']['value']; build?: PinnedBuild | null; size: number }) {
+export function PointSky(props: { frame?: PointFrame | undefined; point: PreviewView['point']['value']; build?: PinnedBuild | null; size: number }) {
   const { point, build = point.seriesBuild ?? null, size } = props;
   const { at, validMs, card } = point;
   if (!at || validMs == null) return null;

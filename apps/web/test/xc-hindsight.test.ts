@@ -1,14 +1,67 @@
 /** V2 XC lockstep parity: Day start window default, Hour override, Launch -> Route 1-tap, FAI score badge, and Danger/cues. */
 import { describe, expect, it, vi } from 'vitest';
 import { clockAt, LOADING, mapReading, ready } from '@av/feed';
-import { xy } from '@av/pilot';
+import { xy, type Pos } from '@av/pilot';
 import { barsName, clockNow, keptRoute, leaveSections, middle, S } from '@av/state';
-import { inViewRoute, xcOrigin } from '../src/route/commands.ts';
+import { inViewRoute, xcOrigin } from '../src/route/selection.ts';
 import { handOver } from '../src/map/camera.ts';
 import { changed, DESKTOP, feed, find, go, open, PHONE, resize, setLine, settle, textOf, use } from './app.ts';
+import { finger } from './hand.ts';
 import { unflyableEstimate } from './xc-crossing.ts';
 
 describe('XC whole-day defaults, FAI score badge, and 1-tap Launch -> Route', () => {
+  it.each([false, true])('keeps a press on its original task when the cache changes (redrawn: %s)', async redrawn => {
+    resize(PHONE);
+    let updated = false;
+    let displayed: readonly Pos[] = [];
+    use(
+      changed({
+        xcRoutes: (...args) =>
+          mapReading(feed.xcRoutes(...args), result => {
+            const triangle = result.routes.find(task => task.mode === 'fai')!;
+            if (!updated) displayed = triangle.turnpoints.map(tp => tp.at);
+            return updated
+              ? {
+                  ...result,
+                  routes: result.routes.map(task => ({ ...task, turnpoints: [...task.turnpoints].reverse() }))
+                }
+              : result;
+          })
+      })
+    );
+    await open('route', 'route-page:xc');
+    const row = find('[data-act="route-xc:fai"]');
+    expect(row.textContent).toContain('FAI triangle');
+    expect(displayed.length).toBeGreaterThanOrEqual(4);
+    const press = finger(row).down(175, 551);
+    await settle();
+    expect(row.isConnected).toBe(true);
+    updated = true;
+    if (redrawn) await settle();
+    press.up();
+    // An intervening draw replaced the pressed task, so the gesture must do nothing.
+    expect(S.route.points).toEqual(redrawn ? [] : displayed);
+    if (redrawn) {
+      expect(row.isConnected).toBe(false);
+      await go('route-xc:fai');
+      expect(S.route.points).toEqual([...displayed].reverse());
+    }
+  });
+
+  it.each([PHONE, DESKTOP])('reads XC tasks with the layer picker open only if both panes fit ($w px)', async size => {
+    resize(size);
+    const read = vi.fn(feed.xcRoutes.bind(feed));
+    use(changed({ xcRoutes: read }));
+    await open('route', 'route-page:xc');
+    read.mockClear();
+    await go('layers', 'xc-polar:hang-glider');
+    const visible = size === DESKTOP;
+    expect(document.querySelector('.xc-task') !== null).toBe(visible);
+    expect(read.mock.calls.some(args => args[2] === 'hang-glider')).toBe(visible);
+    await go('layers');
+    expect(find('[data-act="xc-polar:hang-glider"]').getAttribute('aria-checked')).toBe('true');
+  });
+
   it('keeps the origin and selected date when Day redraws from a noon anchor', async () => {
     const read = vi.fn(feed.xcRoutes.bind(feed));
     use(changed({ xcRoutes: read }));

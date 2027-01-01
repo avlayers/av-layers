@@ -144,6 +144,7 @@ export class SkyComposite implements MapChannel {
     if (this.disposed) return;
     if (build.expiresAtMs <= Date.now()) { this.clear(); return; }
     const buildChanged = this.build !== build;
+    const hourStep = !buildChanged && this.frame !== frame && this.moveTimer === null && !this.map.isMoving();
     if (buildChanged || this.frame !== frame) {
       this.pauseCoverWarm();
       this.sampler.pauseWarming(buildChanged ? undefined : frame);
@@ -153,7 +154,7 @@ export class SkyComposite implements MapChannel {
     this.ahead = false;
     this.build = build;
     this.frame = frame;
-    this.syncActiveFrame();
+    this.syncActiveFrame(hourStep);
   }
 
   /** Frame intent for synoptic horizon warming; see `SynopticSampler.preferFrames`. */
@@ -517,7 +518,7 @@ export class SkyComposite implements MapChannel {
     this.coarse = false;
   }
 
-  private async refreshCover(build: PinnedBuild, frame: string, raw: ReturnType<typeof rawMapViewBounds>): Promise<void> {
+  private async refreshCover(build: PinnedBuild, frame: string, raw: ReturnType<typeof rawMapViewBounds>, hourStep: boolean): Promise<void> {
     const grid = coverGrid(build);
     if (!grid) return;
     const selected = this.selection()!;
@@ -531,7 +532,7 @@ export class SkyComposite implements MapChannel {
       const field = cover ?? await this.sampler.load(build, frame, raw, { needClouds: true, needMslp: false });
       if (controller.signal.aborted) return;
       if (field?.hasClouds) {
-        await this.clouds.paint(field, this.styles, SKY_OPACITY, true, { signal: controller.signal, expiresAtMs: build.expiresAtMs });
+        await this.clouds.paint(field, this.styles, SKY_OPACITY, true, { signal: controller.signal, expiresAtMs: build.expiresAtMs, hourStep });
         if (controller.signal.aborted) return;
         this.coarse = !cover;
         this.cover = cover;
@@ -557,7 +558,7 @@ export class SkyComposite implements MapChannel {
     this.emitStatus();
   }
 
-  private syncActiveFrame(): void {
+  private syncActiveFrame(hourStep = false): void {
     const build = this.build, frame = this.frame;
     if (!build || !frame) return;
 
@@ -573,7 +574,9 @@ export class SkyComposite implements MapChannel {
       && loading.styles === this.styles && sameView(loading.raw, raw);
     if (!ready && !pending) {
       this.releaseCover();
-      if (this.loadable('clouds') && numeric) void this.refreshCover(build, frame, raw);
+      if (this.loadable('clouds') && numeric) {
+        void this.refreshCover(build, frame, raw, hourStep && !!cover && sameView(cover, raw));
+      }
     }
     if (this.wanted('clouds') && !this.loadable('clouds')) {
       this.painted.clouds = null;

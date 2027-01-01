@@ -2,15 +2,16 @@ import { fileURLToPath } from 'node:url';
 import { preact } from '@preact/preset-vite';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { webAnalytics } from '../../scripts/analytics.js';
-import { bundleBudget, chunkNames, compactShaders } from '../../scripts/browser-bundle.js';
+import { bundleBudget, chunkNames, compactShaders, MAPLIBRE } from '../../scripts/browser-bundle.js';
 import { fixedMetrics } from '../../scripts/fixed-metrics.js';
 import { bundledNotices } from '../../scripts/licenses.js';
 import { localTiles } from '../../scripts/local-tiles.js';
 
 /** The oldest supported browsers, the same as for v1. src/main.ts checks for them. */
 const BROWSER_FLOOR = ['safari17.4', 'chrome116', 'firefox124'];
-/** Modules that load right after the entry: the forecast, map tiles and time zones. */
+/** Modules that load right after the entry: forecast, weather overlays, map tiles and time zones. */
 const FIRST_LOOK = [
+  'apps/web/src/map/weather.ts',
   'packages/feed/src/live/index.ts',
   'packages/feed/src/live/tilereaders.ts',
   'packages/client/src/client-timezone.ts'
@@ -110,8 +111,10 @@ export default defineConfig(({ command, mode }) => ({
         chunkFileNames: chunkNames('w'),
         entryFileNames: 'assets/w-[hash].js',
         // Combine tiny shared chunks while keeping XC overlays separate.
-        experimentalMinChunkSize: 700,
-        hoistTransitiveImports: false
+        experimentalMinChunkSize: 1200,
+        hoistTransitiveImports: false,
+        onlyExplicitManualChunks: true,
+        manualChunks: id => (MAPLIBRE.test(id.replaceAll('\\', '/')) ? 'maplibre' : undefined)
       }
     }
   }

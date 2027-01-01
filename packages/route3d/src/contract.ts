@@ -23,6 +23,8 @@ export interface Route3DSample {
   readonly speedMps?: number;
   /** Wind `(altM) => [uEast, vNorth]` m/s at a height; null where the forecast has none there. */
   readonly windAtAlt?: ((altM: number) => readonly [number, number] | null) | null;
+  /** Inputs of windAtAlt so a change away from the selected altitude redraws the field. */
+  readonly windProfile?: readonly (number | null)[];
   /** Usable thermal top, m MSL. */
   readonly topM: number | null;
   /** Cumulus base, m MSL; null without cumulus. */
@@ -205,6 +207,8 @@ export interface Route3DData {
   readonly layers: Route3DLayers;
   /** Honest data gap notice (e.g. "Cloud data missing" or "Offline"), null when complete. */
   readonly lacks?: string | null;
+  /** Coverage notice independent of the forecast and terrain. */
+  readonly airspaceLack?: string | null;
 }
 
 export interface Route3DViewState {
@@ -248,6 +252,9 @@ export interface Route3DTelemetry {
   readonly verdict: Route3DVerdict;
 }
 
+/** Partial when ground is drawn but missing beneath some ground-relative airspace. */
+export type Route3DGround = 'loading' | 'absent' | 'partial' | 'ready';
+
 export interface Route3DCallbacks {
   readonly onMetresChange?: (metres: number, timeMs: number | null) => void;
   readonly onTelemetry?: (snapshot: Route3DTelemetry) => void;
@@ -259,8 +266,8 @@ export interface Route3DCallbacks {
   readonly onError?: (reason: string) => void;
   /** Once, after the first frame: ground fills the view, sharp round the place, or its tiles took too long. */
   readonly onDrawn?: () => void;
-  /** Once all the ground in view is sharp or has had its time, and on each change: whether any ground is drawn. */
-  readonly onGround?: (hasGround: boolean) => void;
+  /** Coverage for the current location, reset when the viewer moves. */
+  readonly onGround?: (ground: Route3DGround) => void;
 }
 
 export interface Route3DJumpTarget {
@@ -361,7 +368,7 @@ export function emptySample(lat: number, lon: number, groundM: number, timeMs: n
 
 /** The ground, turnpoints and airspace of a route that has no forecast, or none yet. */
 export function routeGround(
-  d: Pick<Route3DData, 'routeKey' | 'totalMetres' | 'startMs' | 'format' | 'turnpoints' | 'airspace' | 'landmarks' | 'theme' | 'lacks'>
+  d: Pick<Route3DData, 'routeKey' | 'totalMetres' | 'startMs' | 'format' | 'turnpoints' | 'airspace' | 'landmarks' | 'theme' | 'lacks' | 'airspaceLack'>
 ): Route3DData {
   const mid = d.turnpoints[Math.floor(d.turnpoints.length / 2)]!;
   return {
@@ -373,6 +380,23 @@ export function routeGround(
     anchors: [],
     layers: { clouds: false, rain: false, wind: false, airspace: true, ribbon: false, labels: true }
   };
+}
+
+/** The two hosts retain immutable borders across draws. Hash degrees at centimetre precision. */
+const ringKeys = new WeakMap<Route3DAirspaceZone['rings'], number>();
+function ringsKey(rings: Route3DAirspaceZone['rings']): number {
+  const held = ringKeys.get(rings);
+  if (held !== undefined) return held;
+  let key = rings.length;
+  for (const ring of rings) {
+    key = Math.imul(key ^ ring.length, 0x01000193);
+    for (const [lon, lat] of ring) {
+      key = Math.imul(key ^ Math.round(lon * 1e7), 0x01000193);
+      key = Math.imul(key ^ Math.round(lat * 1e7), 0x01000193);
+    }
+  }
+  ringKeys.set(rings, key);
+  return key;
 }
 
 /** Content key of `data`: hosts call `updateData` only when it changes, so forecast arrival and model switches redraw. */
@@ -392,53 +416,46 @@ export function dataKey(d: Route3DData): string {
     for (let i = 0; i < v.length; i++) word(v.charCodeAt(i));
     word(v.length);
   };
-  const { theme, layers } = d;
-  const any = (v: unknown): void => {
-    if (typeof v === 'string') str(v);
-    else if (typeof v === 'number') num(v);
-    else if (typeof v === 'boolean') word(v ? 1 : 2);
-    else if (v && typeof v === 'object') {
-      for (const [k, x] of Object.entries(v)) {
-        str(k);
-        any(x);
-      }
-    } else word(3);
+  // The small, plain scene description can be compared by value. Stream the large numeric
+  // arrays into the key directly so a redraw never serializes the entire forecast or a canvas.
+  const { samples, airspace, way, glidePath, groundOverlay, format, ...metadata } = d;
+  str(JSON.stringify([metadata, format.key, groundOverlay?.key]));
+  const position = ({ lat, lon }: { lat: number; lon: number }) => {
+    word(Math.round(lat * 1e7));
+    word(Math.round(lon * 1e7));
   };
-  // Theme by value, tiles and imagery included; functions skip.
-  any(theme);
-  any(layers);
-  for (const v of [d.mode, d.routeKey, d.lacks, d.format.key, d.glideColor, d.groundOverlay?.key]) str(v);
-  for (const v of [d.totalMetres, d.startMs, d.endMs, d.launchDwellS, d.airspeedMps, d.planAirspeedMps, d.sinkMps, d.reachM ?? null, +!!d.untimed]) num(v);
-  for (const s of d.samples) {
-    for (const v of [s.lat, s.lon, s.metres, s.timeMs, s.groundM, s.altM, s.speedMps, s.topM, s.lclM, s.lowBaseM, s.climbMps]) num(v);
+  word(samples.length);
+  for (const s of samples) {
+    position(s);
+    for (const v of [s.metres, s.timeMs, s.groundM, s.altM, s.speedMps, s.topM, s.lclM, s.lowBaseM, s.climbMps]) num(v);
     for (const v of [s.windU, s.windV, s.groundWind?.[0], s.groundWind?.[1], s.gustMps, s.waveW, s.cloudLow, s.cloudMid, s.cloudHigh, s.cape, s.precipRate]) num(v);
     for (const v of [s.stormLevel, s.fogTopM, s.visibilityM]) num(v);
+    word(s.windProfile?.length ?? 0);
+    if (s.windProfile) for (const v of s.windProfile) num(v);
     const aloft = s.windAtAlt?.(s.altM);
     num(aloft?.[0]);
     num(aloft?.[1]);
     str(s.verdict);
     str(s.reason);
   }
-  for (const t of d.turnpoints) {
-    for (const v of [t.lat, t.lon, t.metres, t.timeMs, t.groundM]) num(v);
-    for (const v of [t.id, t.name, t.verdict, t.clockLabel, t.distLabel]) str(v);
-  }
-  for (const a of d.anchors) {
-    num(a.metres);
-    for (const v of [a.id, a.kind, a.label, a.sub, a.tone]) str(v);
-  }
-  for (const l of d.landmarks) {
-    for (const v of [l.lat, l.lon, l.elevM, l.topM, l.climbMps, l.priority]) num(v);
-    for (const v of [l.id, l.name, l.sub, l.kind, l.verdict]) str(v);
-  }
-  for (const z of d.airspace) {
-    for (const v of [z.floorM, z.ceilingM, z.rings.length, z.rings[0]?.length]) num(v);
+  word(airspace.length);
+  for (const z of airspace) {
+    num(z.floorM);
+    num(z.ceilingM);
+    word(+z.floorAgl);
+    word(+z.ceilingAgl);
+    word(ringsKey(z.rings));
     for (const v of [z.id, z.name, z.kind]) str(v);
   }
-  for (const [m, z] of d.way ?? []) {
+  word(way?.length ?? 0);
+  for (const [m, z] of way ?? []) {
     num(m);
     num(z);
   }
-  for (const g of d.glidePath ?? []) for (const v of [g.lat, g.lon, g.altM, g.groundM]) num(v);
+  for (const g of glidePath ?? []) {
+    position(g);
+    num(g.altM);
+    num(g.groundM);
+  }
   return (h >>> 0).toString(36);
 }

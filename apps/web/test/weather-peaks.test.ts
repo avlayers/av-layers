@@ -7,7 +7,7 @@ import { perObject } from '@av/air/cache';
 import { RULES } from '@av/air';
 import { S } from '@av/state';
 import { drawn } from '@av/tokens';
-import { mapStage } from '../src/map/MapView.tsx';
+import { mapStage } from '../src/map/stage.ts';
 import { drawClouds, drawRain } from '../src/map/weather.ts';
 import { changed, feed, FROM, open, settle, use } from './app.ts';
 import { inkOn } from './pens.ts';

@@ -122,7 +122,20 @@ function higherTier(cell: number): boolean {
     mean < SKY_COVER_TIERS.overcast && peak >= SKY_COVER_TIERS.overcast;
 }
 
-interface CoverRequest { signal: AbortSignal; expiresAtMs: number }
+interface CoverRequest {
+  signal: AbortSignal;
+  expiresAtMs: number;
+  /** A new hour over the last settled cover can start drawing in the input task. */
+  hourStep?: boolean;
+}
+
+// The first batch shares the task with input, lift and wind. Leave room for their work.
+const SLICE_MS = { step: 12, other: 6 };
+
+function checkCover(request: CoverRequest): void {
+  request.signal.throwIfAborted();
+  if (Date.now() >= request.expiresAtMs) throw new Error('Expired cloud cover');
+}
 
 function finish<T>(work: Generator<void, T>): T {
   for (;;) {
@@ -132,14 +145,13 @@ function finish<T>(work: Generator<void, T>): T {
 }
 
 /** Give input and rendering a turn between batches of rows. A cache hit finishes on the first step. */
-async function paintInSlices(work: Generator<void>, { signal, expiresAtMs }: CoverRequest): Promise<void> {
+async function paintInSlices(work: Generator<void>, request: CoverRequest): Promise<void> {
+  const slice = request.hourStep ? SLICE_MS.step : SLICE_MS.other;
   let tasks: ReturnType<typeof messageTasks> | undefined;
   try {
     for (;;) {
-      signal.throwIfAborted();
-      if (Date.now() >= expiresAtMs) throw new Error('Expired cloud cover');
-      // Start a miss in its own task, after the work that settled the map.
-      const until = tasks ? performance.now() + 6 : 0;
+      checkCover(request);
+      const until = tasks || request.hourStep ? performance.now() + slice : 0;
       do {
         if (work.next().done) return;
       } while (performance.now() < until);
@@ -375,13 +387,13 @@ export class CloudLayerController {
   }
 
   paint(field: SynopticField | CloudCover, styles: ChannelStyles, opacity: number, visible: boolean, request?: CoverRequest): void | Promise<void> {
-    const work = this.draw(field, styles, opacity, visible);
+    const work = this.draw(field, styles, opacity, visible, request);
     if (!request) return finish(work);
     this.sampling++;
     return paintInSlices(work, request).finally(() => { this.sampling--; });
   }
 
-  private *draw(field: SynopticField | CloudCover, styles: ChannelStyles, opacity: number, visible: boolean): Generator<void, void> {
+  private *draw(field: SynopticField | CloudCover, styles: ChannelStyles, opacity: number, visible: boolean, request?: CoverRequest): Generator<void, void> {
     // Texel tables serve the numeric cover only.
     if (!('sample' in field)) this.texels.release();
     if (!this.supported || !field.hasClouds) {
@@ -391,14 +403,16 @@ export class CloudLayerController {
     const bmpKey = `${field.id}:${styles.cloudStyle}:${styles.darkChrome ? 'd' : 'l'}`;
     const geo = this.contours.get(field.id) ?? (yield* contourRows(field, this.texels));
     // Hold a cached image only for the final upload. Its lease may be reclaimed between contour batches.
-    let entry = this.images.get(bmpKey);
+    const hit = this.images.get(bmpKey);
+    let entry = hit;
     if (!entry) {
       const image = new ImageData(CLOUD_CANVAS_W, CLOUD_CANVAS_H);
       yield* cloudRows(field, styles.cloudStyle, styles.darkChrome, image.data, CLOUD_CANVAS_W, CLOUD_CANVAS_H, this.texels);
       const coordinates: Coordinates = [[field.west, field.north], [field.east, field.north], [field.east, field.south], [field.west, field.south]];
       entry = { image, coordinates };
-      this.images.set(bmpKey, entry, this.shownBitmapKey);
     }
+    if (request) checkCover(request);
+    if (!hit) this.images.set(bmpKey, entry, this.shownBitmapKey);
     lruSet(this.contours, field.id, geo, MAX_CONTOUR_CACHE);
 
     if (!this.map.getSource(CLOUD_SOURCE_ID)) {

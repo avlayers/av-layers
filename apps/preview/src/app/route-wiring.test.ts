@@ -59,6 +59,19 @@ it('leaves Glide\'s hand-off out of the URL until the planner takes it, and lets
   expect(session.restore).toHaveBeenCalledWith('glide', true, { routeSpeed: 30, routeSpeedMode: 'air' }, current);
 });
 
+it('does not bring back a pending link after Back has already closed it', async () => {
+  const { route, session, load } = setup();
+  const pending = route.restore(encoded, true, link);
+  const resume = route.suspend(false);
+  expect(resume).toBeTypeOf('function');
+  expect(routeOpen.value).toBe(false);
+  route.restore(null, false);
+  resume?.();
+  load();
+  await pending;
+  expect(session.restore).not.toHaveBeenCalled();
+});
+
 it('reserves data-route and strip height before the planner chunk loads, and clears them on load failure or close', async () => {
   const attrs = new Map<string, boolean>(), props = new Map<string, string>([['--rail-clearance', '160px']]);
   const root = {

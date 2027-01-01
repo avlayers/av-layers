@@ -215,7 +215,7 @@
     font-weight: var(--wm-weight-strong);
     white-space: nowrap;
   }
-  .segments [aria-checked='true'] {
+  .segments :is([aria-checked='true'], [aria-pressed='true']) {
     background: var(--wm-raised);
     color: var(--wm-ink);
     box-shadow: var(--wm-shadow);

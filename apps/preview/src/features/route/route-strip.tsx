@@ -1,21 +1,19 @@
 import { DAY_MS, MINUTE_MS } from '@av/contracts/time';
 import { resolvedWindUnit, shortTimeZoneNameAt, timeZoneOffsetMinutesAt, type DisplayUnits, type PinnedBuild, type WindSpeedUnit } from '@av/client';
 import type { XcPolarId, XcRouteMode } from '@av/contracts/layers';
-import { KPH_PER_MPS, METRES_PER_MILE } from '@av/contracts/units';
+import { METRES_PER_MILE } from '@av/contracts/units';
 import type { RouteEstimateResponse, XcWindowMode } from '@av/contracts/xc-route';
 import type { WindgramTheme } from '@av/windgram';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { PackState } from '../../app/pack-wiring';
-import { openRouteSnowglobe, syncRouteSnowglobe } from '../../app/snowglobe-state';
-import { offlineFixture } from '../../app/services';
-import { cardHour } from '../point/point-card';
+import { cardHour } from '../point/point-widgets';
 import { FINE_MEDIA } from '../../platform/layout';
 import { online } from '../../platform/network';
 import { attachSheetDrag } from '../../shell/sheet-drag';
 import { SHEET_FAR_PX } from '../../shell/gesture-tokens';
 import { Glyph, type GlyphId } from '../../ui/glyphs';
-import { shareLink } from '../navigation/share-link';
+import { copyText, shareLink } from '../navigation/share-link';
 import { cumulativeM, flightMs, TASK_FORMATS, type TaskFormat, type SpeedMode, type Turnpoint } from '@av/client/route/model';
 import { roughArrival } from '@av/contracts/route-limits';
 import { groundArrivalRangeMs, type Condition, type Verdict } from '@av/client/route/reading';
@@ -54,8 +52,6 @@ export interface RouteActions {
   /** Switches between still-air (`'air'`) and achieved ground-average (`'ground'`) speed modes. */
   speedMode?(mode: SpeedMode): void;
   scrub(atM: number | null, scenarioFrame?: string | null): void;
-  /** The 3D view's playhead: the map's hour follows its clock. */
-  fly(atM: number | null, timeMs?: number | null): void;
   sheet(next: Sheet): void;
   /** Switches between XC and Wave cross-section modes. */
   mode?(next: RouteMode): void;
@@ -90,10 +86,9 @@ export interface RouteActions {
 
 interface StripProps {
   readonly points: readonly Turnpoint[];
+  /** The planner clears this when the route, start, speed or build changes. */
   readonly profile: RouteProfile | null;
   readonly verdict: Verdict | null;
-  /** The profile answers the route, start, speed and build on screen; its verdict and times show only then. */
-  readonly current: boolean;
   /** The turnpoint heights a task needs could not be read: .xctsk, CUP and XCTrack are off. */
   readonly taskBlocked: boolean;
   readonly taskHeights?: readonly number[];
@@ -151,6 +146,8 @@ interface StripProps {
   readonly xcStart?: XcWindowMode;
   readonly controlled?: boolean;
   readonly routeControlled?: boolean;
+  /** Absent in the offline fixture, null while the planner checks the route. */
+  readonly on3D?: (() => void) | null;
   readonly actions: RouteActions;
 }
 
@@ -189,9 +186,9 @@ function formatArrival(startAt: number, durMs: number, mode: SpeedMode, timeZone
 }
 
 /** Copies the turnpoints as "lat, lon" lines for pasting elsewhere. */
-function copyCoordinates(points: readonly Turnpoint[], actions: RouteActions): void {
+function copyCoordinates(points: readonly Turnpoint[], hint: RouteActions['hint']): void {
   const text = points.map(point => `${point.lat.toFixed(5)}, ${point.lon.toFixed(5)}${point.name ? ` ${point.name}` : ''}`).join('\n');
-  void navigator.clipboard?.writeText(text).then(() => actions.hint('Coordinates copied'), () => actions.hint('Couldn\'t copy'));
+  void copyText(text, hint, 'Coordinates copied');
 }
 
 /**
@@ -199,8 +196,7 @@ function copyCoordinates(points: readonly Turnpoint[], actions: RouteActions): v
  * picked, and the tools pinned at its foot. Resizing grows the sheet upward, so no tool moves.
  */
 export function RouteStrip(props: StripProps) {
-  const { profile, units, actions, sheet } = props;
-  const fresh = props.current && profile && profile.points === props.points ? profile : null;
+  const { profile: fresh, units, actions, sheet } = props;
   const checking = props.loading || !!fresh?.pending;
   // Geometry follows edits immediately; times and verdict wait for the current request.
   const length = useMemo(() => props.points.length > 1 ? cumulativeM(props.points).at(-1) ?? null : null, [props.points]);
@@ -265,20 +261,6 @@ export function RouteStrip(props: StripProps) {
   const stripRef = useRef<HTMLElement>(null);
   const sheetRef = useRef(sheet);
   sheetRef.current = sheet;
-  const globeSpec = useMemo(() => offlineFixture || checking || props.points.length < 2 ? null : ({
-    points: props.points,
-    cumulative: fresh?.cumulative,
-    startMs: fresh?.startMs,
-    speedMps: fresh?.speedMps ?? props.speedKmh / KPH_PER_MPS,
-    scrub: actions.fly,
-    profile: fresh,
-    timeZone: props.timeZone,
-    failed: props.failed ?? null
-  }), [props.points, props.speedKmh, fresh, checking, actions.fly, props.timeZone, props.failed]);
-  // An open 3D view keeps the last route while the forecast is checked again.
-  const hasRoute = props.points.length > 1;
-  useEffect(() => { if (globeSpec || !hasRoute) syncRouteSnowglobe(globeSpec); }, [globeSpec, hasRoute]);
-  useEffect(() => () => syncRouteSnowglobe(null), []);
   useEffect(() => {
     const el = stripRef.current;
     if (!el) return;
@@ -374,7 +356,7 @@ export function RouteStrip(props: StripProps) {
         <span class="route-tools">
           <button type="button" class="route-tool route-touch" aria-label="Add turnpoints" title="Add turnpoints" aria-pressed={props.adding} data-highlight={props.firstRun && !props.adding ? '' : undefined} onClick={actions.add}><Glyph id="add-point" width={20} height={20} /></button>
           <button type="button" class="route-tool route-wide" aria-label={drawLabel} title={drawLabel} aria-pressed={props.drawing} onClick={actions.draw}><Glyph id={drawGlyph} width={drawSize} height={drawSize} /></button>
-          {!offlineFixture && <button type="button" class="route-tool route-3d" aria-label="3D view" title="3D view" disabled={!globeSpec} onClick={() => { if (globeSpec) openRouteSnowglobe(globeSpec); }}>3D</button>}
+          {props.on3D !== undefined && <button type="button" class="route-tool route-3d" aria-label="3D view" title="3D view" disabled={!props.on3D} onClick={props.on3D ?? undefined}>3D</button>}
           <Download start={start && `${start} ${tzAbbr}`} distance={length !== null ? distanceText(length, units) : ''} points={props.points} taskHeights={props.taskHeights} actions={actions} taskBlocked={props.taskBlocked} offlineSupported={props.offlineSupported ?? false} offline={props.offline ?? false} packable={props.packable ?? true} offlinePack={props.offlinePack ?? null} />
           <details id="route-more" class="pop route-menu" onToggle={event => setMenuOpen((event.currentTarget as HTMLDetailsElement).open)}>
             <summary class="route-tool" aria-label="More route tools" title="More"><Glyph id="ellipsis" width={18} height={18} /></summary>
@@ -390,7 +372,7 @@ export function RouteStrip(props: StripProps) {
                 <Tool glyph={props.suggesting ? 'busy' : 'xc-distance'} spin={props.suggesting} label={props.suggesting ? 'Finding…' : 'Suggest'} title="Suggest XC route" disabled={!online.value || props.suggesting} onClick={() => actions.suggestNow?.()} />
                 <Tool glyph="loop" label="Loop" title="Close the loop" disabled={props.points.length < 2 || closed(props.points)} onClick={actions.closeLoop} />
                 <Tool glyph="reverse" label="Reverse" disabled={props.points.length < 2} onClick={actions.reverse} />
-                <Tool glyph="copy" label="Copy" title="Copy coordinates" onClick={() => copyCoordinates(props.points, actions)} />
+                <Tool glyph="copy" label="Copy" title="Copy coordinates" onClick={() => copyCoordinates(props.points, actions.hint)} />
                 <Tool glyph={drawGlyph} label={props.drawing ? 'Stop' : 'Draw'} title={drawLabel} pressed={props.drawing} narrow onClick={actions.draw} />
                 <Tool glyph="trash" label="Clear" danger onClick={actions.clear} />
               </div>
@@ -468,7 +450,9 @@ function HourRow({ hours, selected, conditions, stale, onStart }: { hours: Hours
 }
 const CONDITION_WORD: Readonly<Record<Condition, string>> = { none: 'no forecast', hazard: 'hazard', nolift: 'no lift', low: 'low ceiling', unstable: 'unstable air', advisory: 'weather advisory', weak: 'weak lift', good: 'workable lift' };
 
-type TaskProps = Pick<StripProps, 'points' | 'taskHeights' | 'actions' | 'taskBlocked'>;
+type TaskProps = Pick<StripProps, 'points' | 'taskHeights' | 'taskBlocked'> & {
+  readonly actions: Pick<RouteActions, 'waypoints' | 'hint' | 'shareUrl' | 'share' | 'setOffline' | 'retryOffline'>;
+};
 
 /** The route's Offline switch, file formats, link and XCTrack handoff. */
 function Download({ start, distance, offlineSupported, offline, packable, offlinePack, ...task }: TaskProps & {
@@ -564,9 +548,9 @@ function Download({ start, distance, offlineSupported, offline, packable, offlin
   );
 }
 
-async function prepareTask(actions: RouteActions) {
+async function prepareTask(waypointsFor: RouteActions['waypoints']) {
   const [waypoints, { xctrackCode, xctrackLink, qrSvg, taskFile, download }] =
-    await Promise.all([actions.waypoints(true), import('./route-export')]);
+    await Promise.all([waypointsFor(true), import('./route-export')]);
   return waypoints && {
     qr() {
       const text = xctrackCode(waypoints);
@@ -591,7 +575,7 @@ function XcTrack({ actions, taskBlocked: blocked, points, taskHeights }: TaskPro
     setReady(null);
     if (!open || blocked) { setOpen(false); setShowQr(false); return; }
     let live = true;
-    void prepareTask(actions).then(task => {
+    void prepareTask(actions.waypoints).then(task => {
       if (!live) return;
       if (!task) { setOpen(false); if (task === null) actions.hint(NO_HEIGHTS); return; }
       setReady(task);
@@ -773,7 +757,7 @@ function savedWhen(ms: number | null): string {
 }
 
 /** Routes closed lately: the launch it starts on, its length and turnpoints, and when; a tap brings it back. */
-function Recent({ actions, units }: { actions: RouteActions; units: DisplayUnits }) {
+function Recent({ actions, units }: { actions: Pick<RouteActions, 'recent' | 'openRecent'>; units: DisplayUnits }) {
   const routes = actions.recent();
   if (!routes.length) return null;
   return (

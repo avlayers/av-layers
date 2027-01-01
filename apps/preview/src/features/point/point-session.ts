@@ -3,7 +3,7 @@ import {
 } from '@av/client';
 import { formatSitePlaceTime, resolveSiteTimeZone } from '@av/client/timezone';
 import { renderedFrames } from '@av/contracts/publication';
-import type { ChartLaunch, PointCompareView, PointViewMode, WindgramTheme } from '@av/windgram';
+import type { ChartLaunch, PointCompareView, PointPanelView, PointViewMode, WindgramTheme } from '@av/windgram';
 import { cardAirspace, frameLimitHour, type CardAirspace, type ChartAirspace } from '@av/windgram/airspace';
 import { renderBuildDetails } from './build-details';
 import { pointHoursFor } from './day-strip';
@@ -73,7 +73,7 @@ export interface PointSessionOptions {
   readonly ensureLive: () => boolean;
   readonly selectFrameById: (id: string) => void;
   readonly onViewModeChange?: (mode: PointViewMode) => void;
-  readonly onPanelViewChange?: (view: 'windgram' | 'sounding' | 'meteogram' | 'models') => void;
+  readonly onPanelViewChange?: (view: PointPanelView) => void;
   /** Loads the 'forecast' horizon; resolves once it has loaded. */
   readonly onRequestFullHorizon?: () => Promise<void> | void;
   readonly onVisibleDaysChange?: (days: readonly string[] | null) => void;
@@ -104,6 +104,8 @@ export interface PointSession {
   /** Back to the card: the timeline stops highlighting the Windgram's days. */
   collapse(): void;
   syncViewMode?(): void;
+  /** False for an unavailable view and undefined before the panel mounts. */
+  showPanel(view: PointPanelView): boolean | undefined;
   /** Re-publishes the card if the map's 750 m wind changed. */
   syncAloft?(): void;
   updateSelection(): void;
@@ -453,6 +455,10 @@ export function createPointSession(options: PointSessionOptions): PointSession {
 
   return {
     open, close, suspend, loadRange, expand, collapse, syncViewMode, syncAloft, updateSelection,
+    showPanel(view) {
+      const host = body();
+      return host ? windgram?.showPointPanel(host, view) : undefined;
+    },
     followMapFrame(frameId) { series.followMapFrame(frameId); updateSelection(); },
     async showFrame(id) {
       if (!series.current) return;

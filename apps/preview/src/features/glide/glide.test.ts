@@ -3,7 +3,7 @@ import { signal } from '@preact/signals';
 import type { PinnedBuild, PointSeries } from '@av/client';
 import type { WindDataSource } from '@av/client/wind';
 import { Window } from 'happy-dom';
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { installGlide } from './glide';
 import { launchHours } from './glide-hours';
 import { glideMap } from './glide-map';
@@ -24,6 +24,12 @@ vi.mock('./glide-terrain', async importOriginal => {
 vi.mock('./glide-hours', async importOriginal => {
   const actual = await importOriginal<typeof import('./glide-hours')>();
   return { ...actual, launchHours: vi.fn(actual.launchHours), judgeHours: vi.fn(() => new Map([['a', { mark: 'hazard', word: 'Gusts', glyph: 'gust' }], ['b', { mark: null }]])) };
+});
+
+afterEach(() => {
+  vi.mocked(glideMap).mockClear();
+  vi.mocked(loadTerrain).mockReset();
+  vi.mocked(launchHours).mockReset();
 });
 
 function previewMap(root: HTMLElement) {

@@ -1,12 +1,10 @@
 import { formatZoneTime, type PinnedBuild } from '@av/client';
 import { renderedFrames } from '@av/contracts/publication';
 import { solarPosition } from '@av/solar';
-import type { PreviewStore } from '../../stores/app-store';
+import type { PreviewView } from '../../stores/app-store';
 import type { OverlayState } from '../../channels/overlay-state';
 import { xcStatusFor } from '../xc/xc-status';
 import { modelLabel } from './topbar-model';
-
-type View = PreviewStore['view'];
 
 export function xcSolarNight(forecast: {
   readonly build: PinnedBuild | null;
@@ -57,7 +55,7 @@ export function overlayNotices(state: OverlayState, ctx: StatusContext): string 
 }
 
 /** The overlay's status line, derived from the store on each read. */
-export function overlayStatus(view: View): string {
+export function overlayStatus(view: Pick<PreviewView, 'forecast' | 'intent' | 'notices' | 'overlay'>): string {
   const { pendingModel, resolving, expired, timeZone } = view.forecast.value, intent = view.intent.value;
   const xcFail = intent.xcDistance ? xcStatusFor(true, view.notices.value.xcFailed) : null;
   const xcLabel = xcFail ?? (intent.xcWindow !== 'hour' ? 'XC reach · Day peak' : xcSolarNight(view.forecast.value) ? 'XC reach · Night' : 'XC reach');
@@ -68,7 +66,7 @@ export function overlayStatus(view: View): string {
 }
 
 /** The tile notice: a Field's tiles or XC reach that failed. */
-export function overlayTileError(view: View): string {
+export function overlayTileError(view: Pick<PreviewView, 'intent' | 'notices' | 'overlay'>): string {
   const intent = view.intent.value;
   if (view.notices.value.gpuLost || !intent.liftVisible || intent.ridge) return '';
   if (intent.xcDistance) {
@@ -80,13 +78,13 @@ export function overlayTileError(view: View): string {
 }
 
 /** The model being switched to, as the busy toast names it, or ''. */
-export function modelSwitchNotice(forecast: View['forecast']['value']): string {
+export function modelSwitchNotice(forecast: PreviewView['forecast']['value']): string {
   const name = forecast.pendingModel ? modelLabel(forecast.pendingModel) : forecast.autoSwitching ? 'Auto' : '';
   return name && `Loading ${name}…`;
 }
 
 /** The toast stack under the top bar, in order; `offline` adds the synthetic-data notice first. */
-export function toastList(notices: Pick<View['notices']['value'], 'horizon' | 'hint' | 'hintTone' | 'places' | 'newRun' | 'newRunState' | 'basemapDown' | 'satelliteFailed' | 'gpuLost' | 'error' | 'errorLink'>, tileError: string, switching: string, location: View['location']['value'], offline: boolean, networkOnline = true): readonly ToastItem[] {
+export function toastList(notices: Pick<PreviewView['notices']['value'], 'horizon' | 'hint' | 'hintTone' | 'places' | 'newRun' | 'newRunState' | 'basemapDown' | 'satelliteFailed' | 'gpuLost' | 'error' | 'errorLink'>, tileError: string, switching: string, location: PreviewView['location']['value'], offline: boolean, networkOnline = true): readonly ToastItem[] {
   return [
     ...offline ? [{ tone: 'warn', text: 'Synthetic fixture data' } as const] : [],
     { id: 'horizon-notice', tone: 'info', text: notices.horizon },

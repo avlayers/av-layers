@@ -46,7 +46,7 @@ describe('a name', () => {
     S.t = 8;
     await settle();
     const sign = find('.head [data-act] .sign');
-    sign.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    finger(sign).down(24, 320).up();
     expect([isTipShown(), document.querySelector('.tip')!.textContent]).toEqual([true, sign.dataset['hold']]);
     expect([S.pane, S.page]).toEqual(['launch', null]);
     await pass(5000);
@@ -63,7 +63,7 @@ describe('a name', () => {
   });
   it('of a sign in the picture of the hour is shown by a tap on it, and a tap beside it opens the day', async () => {
     await open('open:elfer');
-    const tapOn = (el: Element): void => void el.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    const tapOn = (el: Element): void => finger(el).down(90, 400).up();
     tapOn(find('.sky [data-part=wind]'));
     expect([isTipShown(), S.page]).toEqual([true, null]);
     await pass(5000);
@@ -108,7 +108,7 @@ describe('a name', () => {
   });
   it('of a sign goes with it', async () => {
     await open('open:elfer');
-    find('.head [data-hold]').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    finger(find('.head [data-hold]')).down(24, 320).up();
     const wasShown = isTipShown();
     await go('close');
     expect([wasShown, isTipShown()]).toEqual([true, false]);

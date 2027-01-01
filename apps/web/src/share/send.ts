@@ -1,30 +1,43 @@
 /** Sends pictures and links: with the share sheet of the device, or else by saving the picture and copying the link. */
 import { act, clockNow, routeRun, S, toast } from '@av/state';
 import { writeLink, type Sending } from '@av/state/link';
+import '../dom/clipboard.ts';
 import { saveFile } from '../dom/files.ts';
+import type { Shot } from './shot/card.ts';
+import { pngOf } from './shot/png.ts';
 
 /** A link to the current view. */
 export const linkTo = (how: Sending): string =>
   `${location.origin}${location.pathname}${writeLink(S, clockNow(), { run: routeRun(), ...how })}`;
+export const copyLink = (url: string): void => act(`copy-link:${url}`);
+export const hasShareSheet = (): boolean => typeof navigator.share === 'function';
 /** False if there is no share sheet, or if it does not open. Closing it counts as shared. */
-const offer = (data: ShareData): Promise<boolean> =>
-  navigator.share(data).then(
-    () => true,
-    (error: unknown) => error instanceof Error && error.name === 'AbortError'
-  );
-const TITLE = 'Windmark';
-/** Without a share sheet the link can only be copied. */
-export const hasShareSheet = (): boolean => 'share' in navigator;
-/** The text goes with the link in a message. */
-export async function sendLink(url: string, textOf: () => Promise<string | undefined>): Promise<void> {
-  /* a link without its text is better than none */
-  const text = async (): Promise<string> => (await textOf().catch(() => undefined)) ?? TITLE;
-  const isSent = hasShareSheet() && (await offer({ title: TITLE, text: await text(), url }));
-  if (!isSent) act(`copy-link:${url}`);
+async function offer(data: ShareData): Promise<boolean> {
+  if (!hasShareSheet()) return false;
+  try {
+    await navigator.share(data);
+    return true;
+  } catch (error) {
+    return error instanceof Error && error.name === 'AbortError';
+  }
 }
-export async function sendPicture(picture: Blob): Promise<void> {
-  const file = new File([picture], 'windmark.png', { type: picture.type });
-  if (navigator.canShare?.({ files: [file] }) && (await offer({ files: [file] }))) return;
-  saveFile(file, file.name);
-  toast('camera', 'Image saved');
+const TITLE = 'Windmark';
+/** The link can be sent even while the forecast loads. */
+export async function sendLink(url: string, text = TITLE): Promise<void> {
+  if (!(await offer({ title: TITLE, text, url }))) copyLink(url);
+}
+export async function sendPicture(shot: Shot | null | undefined): Promise<void> {
+  if (!shot) {
+    toast('camera', shot === null ? 'Image unavailable' : 'Image not ready yet');
+    return;
+  }
+  try {
+    const picture = await pngOf(shot);
+    const file = new File([picture], 'windmark.png', { type: picture.type });
+    if (navigator.canShare?.({ files: [file] }) && (await offer({ files: [file] }))) return;
+    saveFile(file, file.name);
+    toast('camera', 'Download requested');
+  } catch {
+    toast('camera', 'Image could not be saved');
+  }
 }

@@ -3,7 +3,6 @@ import type { DisplayUnits } from '@av/client';
 import { displayedGustSpeed, displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import { rgba } from '../../layers/bands';
 import { scalarLayer } from '../../layers/registry';
-import type { PreviewStore } from '../../stores/app-store';
 import { HATCH, HATCH_GROUND, RidgeState, TOO_STRONG_GUST_MPS, TOO_STRONG_MPS } from './ridge-rules';
 
 /** Light ridge beats start below the thermal cutoff. From 0.6 m/s the two fields share colours. */
@@ -36,10 +35,4 @@ export const RIDGE_EXPERIMENTAL_NOTE = 'Slope lift from terrain and wind · stil
 /** Why Ridge draws nothing in view, or null. */
 export function ridgeStatusFor(ridge: boolean, ridgeFar?: boolean, ridgeFailed?: boolean): string | null {
   return ridgeFar ? 'Zoom in to see ridge lift' : ridge && ridgeFailed ? 'Ridge didn\'t load' : null;
-}
-
-/** Why Ridge draws nothing in view, or null. */
-export function ridgeStatus(store: PreviewStore): string | null {
-  const notices = store.view.notices.value;
-  return ridgeStatusFor(store.view.intent.value.ridge, notices.ridgeFar, notices.ridgeFailed);
 }

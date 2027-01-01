@@ -12,7 +12,7 @@ import {
   XC_WING_OPTIONS,
   type Lack,
   type Overlay
-} from '@av/state';
+} from '@av/state/view';
 import { land, type LandName } from '@av/tokens';
 import { Icon, Segments, Slider, spoken, Svg, Toggle } from '@av/ui';
 import { COLOURS, LAYERS, type Colour } from '../map/layers.ts';

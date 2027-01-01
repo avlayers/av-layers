@@ -13,7 +13,7 @@ import { applyHazardSpans } from '@av/client/route/hazards';
 import { crux, groundNear, unforecastM, type GroundLine } from '@av/client/route/reading';
 import type { FlownRoute } from '@av/client/route/hours';
 import { hazardItems, hazardWord } from '../point/hazard-items';
-import { cardHour, cardWeekday } from '../point/point-card';
+import { cardHour, cardWeekday } from '../point/point-widgets';
 import { solarPosition } from '@av/solar';
 import type { RouteWind } from './route-winds';
 

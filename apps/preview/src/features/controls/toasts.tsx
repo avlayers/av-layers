@@ -2,15 +2,15 @@ import type { ComponentChildren } from 'preact';
 import type { PreviewCommands } from '../../app/preview-commands';
 import { fixture } from '../../app/services';
 import { online } from '../../platform/network';
-import type { PreviewStore } from '../../stores/app-store';
+import type { PreviewView } from '../../stores/app-store';
 import { useSelect } from '../../stores/use-select';
 import { Glyph } from '../../ui/glyphs';
 import { modelSwitchNotice, overlayTileError, toastList } from './notices-model';
 
 /** Every notice as a toast in one stack under the top bar. */
-export function Toasts({ store, commands, children }: { store: PreviewStore; commands: PreviewCommands; children?: ComponentChildren }) {
+export function Toasts({ view, commands, children }: { readonly view: Pick<PreviewView, 'notices' | 'intent' | 'overlay' | 'location' | 'forecast'>; readonly commands: Pick<PreviewCommands, 'updateRun'>; children?: ComponentChildren }) {
   const snap = useSelect(() => {
-    const notices = store.view.notices.value;
+    const notices = view.notices.value;
     return {
       horizon: notices.horizon,
       hint: notices.hint,
@@ -23,9 +23,9 @@ export function Toasts({ store, commands, children }: { store: PreviewStore; com
       gpuLost: notices.gpuLost,
       error: notices.error,
       errorLink: notices.errorLink,
-      tileError: overlayTileError(store.view),
-      switching: modelSwitchNotice(store.view.forecast.value),
-      location: store.view.location.value,
+      tileError: overlayTileError(view),
+      switching: modelSwitchNotice(view.forecast.value),
+      location: view.location.value,
       isOnline: online.value
     };
   });

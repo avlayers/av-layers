@@ -1,17 +1,13 @@
-/** Taps, drags, second fingers and the mouse. */
+/** Chart drags, the time bar and sliders. */
 import { describe, expect, it, vi } from 'vitest';
-import { HOLD_MS } from '@av/map';
-import { dayOf, define, defineLazy, hourOf, S, shownT, toast, watch, type CommandName } from '@av/state';
+import { dayOf, define, defineLazy, hourOf, S, shownT, toast, type CommandName } from '@av/state';
 import { heightAt } from '@av/charts';
-import { slider } from '../src/dom/touch.ts';
 import { rests } from '../src/parts/pane/index.ts';
 import { viewOf } from '../src/paint/view.ts';
 import { fillScreen, finger, pointer } from './hand.ts';
 import { DESKTOP, find, findAll, go, nameOf, NOON, open, pass, resize, root, settle, tap, textOf } from './app.ts';
 
 fillScreen();
-/** A second tap after this long is not the second one of a double tap, ms. */
-const LATE_MS = 400;
 
 describe('a chart', () => {
   const chart = (): HTMLElement => find('[data-section=meteogram] [data-slide^=chart]');
@@ -168,6 +164,21 @@ describe('the time bar', () => {
       expect([S.t, S.message], name).toEqual([NOON, null]);
     }
   });
+  it('cancels the hour without undoing another window’s saved places or a new map setting', async () => {
+    await open('open:elfer');
+    const spot = S.site!;
+    const bar = find('[data-slide="bar:main"]');
+    const t = S.t;
+    pointer(bar, 'pointerdown', 385, 820);
+    pointer(bar, 'pointermove', 370, 820);
+    expect(S.t).not.toBe(t);
+    S.saved = [spot];
+    const opacity = 0.37;
+    S.map.opacity = opacity;
+    pointer(bar, 'pointercancel', 365, 820);
+    await settle();
+    expect([S.t, S.saved, S.map.opacity]).toEqual([t, [spot], opacity]);
+  });
   it('stops the film with a touch, also one that the system cancels', async () => {
     await open('play');
     await pass(1500);
@@ -279,99 +290,6 @@ describe('a slider', () => {
   });
 });
 
-describe('a tap', () => {
-  it('may move by a few pixels', async () => {
-    await open('layer:climb');
-    finger(find('.key')).down(80, 700).to(86, 704).up();
-    expect(S.isPicking).toBe(true);
-  });
-  it('is not the click after a drag, also not a late one', async () => {
-    await open('open:elfer');
-    const acts: string[] = [];
-    const off = watch(name => acts.push(name));
-    /* a drag on the picture changes the hour, a tap opens the day */
-    finger(find('[data-slide=turn]')).down(200, 700).to(230, 700).to(260, 700).up();
-    await pass(120);
-    find('[data-slide=turn]').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
-    expect([hourOf(S.t), acts]).toEqual([NOON + 2, []]);
-    finger(find('[data-slide=turn]')).down(200, 700).up();
-    off();
-    expect(acts).toEqual(['page']);
-  });
-  it('is not the second one of a double tap on what the first one brought under the finger', async () => {
-    /** Taps on an element, and right after it at the same place on what is there then. */
-    const twice = async (first: string, second: string, pause = 0): Promise<void> => {
-      await pass(LATE_MS);
-      finger(find(first)).down(200, 700).up();
-      await settle();
-      await pass(pause);
-      finger(find(second)).down(200, 700).up();
-      await settle();
-    };
-    await open('open:elfer');
-    await twice('.head [data-act=step]', '.page-names [data-act="page:meteogram"]');
-    expect(S.page).toBe('windgram');
-    await open('list:view');
-    await twice('[data-act=board]', '.board-row');
-    expect(S.pane).toBe('board');
-    await open('list:view');
-    await twice('[data-act=board]', '.board-row', LATE_MS);
-    expect(S.pane).toBe('launch');
-    /* the same button counts twice */
-    await open();
-    await twice('[data-act=board]', '[data-act=board]');
-    expect(S.pane).toBeNull();
-  });
-  it('is not a tap with a second finger on the screen', async () => {
-    const heard: string[] = [];
-    slider('probe-test', {
-      start: ({ arg }) => heard.push(`${arg} down`),
-      move: ({ arg, dx }) => heard.push(`${arg} ${dx}`),
-      end: ({ arg }, isTap) => heard.push(`${arg} ${isTap ? 'tap' : 'up'}`)
-    });
-    await open();
-    root.insertAdjacentHTML('beforeend', '<i data-slide="probe-test:a"></i><i data-slide="probe-test:b"></i>');
-    const [a, b] = ['a', 'b'].map((arg, i) => finger(find(`[data-slide="probe-test:${arg}"]`), i + 1));
-    a!.down(10, 10).to(40, 10);
-    b!.down(200, 10);
-    a!.to(90, 10).up();
-    b!.up();
-    for (const probe of findAll('[data-slide^=probe-test]')) probe.remove();
-    expect(heard).toEqual(['a down', 'a 30', 'a up', 'b down', 'b tap']);
-  });
-  it('is not the end of a long press on the map, which has brought a pane under the finger', async () => {
-    await open();
-    const map = finger(find('[data-map]')).down(200, 600);
-    await pass(1.2 * HOLD_MS);
-    expect(S.pane).toBe('launch');
-    map.up();
-    const click = (): boolean =>
-      find('.sky').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
-    click();
-    expect(S.page).toBeNull();
-    await pass(LATE_MS);
-    pointer(find('.sky'), 'pointerdown', 200, 600);
-    pointer(find('.sky'), 'pointerup', 200, 600);
-    click();
-    expect(S.page).toBe('windgram');
-  });
-  it('on the map only closes the list of layers, and the glide below it keeps its goal', async () => {
-    await open('open:elfer', 'glide', 'tap:195912,129480', 'layers');
-    const { goal } = S.glide;
-    finger(find('[data-map]')).down(100, 300).up();
-    await pass(LATE_MS);
-    expect([S.isPicking, S.pane, S.glide.goal]).toEqual([false, 'glide', goal]);
-  });
-  it('ends the naming of a place, and opens no other one', async () => {
-    await open();
-    const { x, y } = S.map;
-    await go(`here:${x},${y}`, 'save', 'rename');
-    const { id } = S.site!;
-    expect(S.naming).toBe(true);
-    await go(`tap:${x + 60},${y + 60}`);
-    expect([S.naming, S.site?.id]).toEqual([false, id]);
-  });
-});
 it('shows at once which button waits for its code', async () => {
   await open();
   let arrive = (): void => {};

@@ -160,12 +160,9 @@ export function attachSheetDrag(sheet: HTMLElement, options: SheetDragOptions): 
 
     if (active.locked !== 'v') return;
 
-    // Drop trailing synthetic click after any locked vertical drag (mouse, pen, or touch) so grip/header buttons never re-toggle on release.
-    suppressNextClick(GHOST_CLICK_MS);
-    const swallow = (ev: Event) => { ev.preventDefault(); ev.stopPropagation(); };
-    doc.addEventListener('click', swallow, { capture: true, once: true });
-    setTimeout(() => doc.removeEventListener('click', swallow, true), GHOST_CLICK_MS);
     if (cancelled) { resetTransform(true); return; }
+    // Only the release can generate a follow-up click. A fresh pointer press clears the stack's guard.
+    suppressNextClick(GHOST_CLICK_MS);
 
     const stale = event.timeStamp - active.lastT > VELOCITY_STALE_MS;
     const v = stale ? 0 : active.v;

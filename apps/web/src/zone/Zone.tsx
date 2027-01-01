@@ -1,7 +1,7 @@
 /** The airspace page: one zone from the side, with the ground and the lift of the hour. */
 import type { ComponentChildren } from 'preact';
 import type { Airspace } from '@av/feed';
-import { isSamePlace, isWide, S } from '@av/state';
+import { isSamePlace, isWide, S } from '@av/state/view';
 import { IconButton, Sign, Svg } from '@av/ui';
 import { nameAround } from '../map/near.ts';
 import { Head, judged } from '../parts/Head.tsx';
