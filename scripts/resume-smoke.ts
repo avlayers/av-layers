@@ -8,6 +8,7 @@ import { parseArgs } from 'node:util';
 import { chromium, type Page } from 'playwright';
 import { parseScrubOptions } from './preview-scrub-marks.js';
 import { runScrub, scrubHours } from './preview-scrub.js';
+import { runTouchSmoke } from './touch-smoke.js';
 import { runWindFeatureSmoke } from './wind-feature-smoke.js';
 import { prepareFixtureData, startFixtureStack } from './fixture-stack.js';
 
@@ -35,6 +36,7 @@ try {
     const wind = await runWindFeatureSmoke({ baseUrl: stack.baseUrl }, browser);
     if (!wind.ok) throw new Error('Wind smoke failed');
   }
+  await runTouchSmoke(browser, stack.baseUrl, stack.apiUrl);
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, locale: 'en-US', timezoneId: 'America/Denver' });
   await context.route(url => !url.href.startsWith(stack.baseUrl) && !url.href.startsWith(stack.apiUrl), route => route.fulfill({ status: 200, contentType: 'application/x-protobuf', body: '' }));
   // The fixture's run is the current hour; its second hour's map reads, and the shared data layout, fail as a lost
