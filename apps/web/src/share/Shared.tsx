@@ -3,11 +3,11 @@ import type { Spot } from '@av/pilot';
 import { dayOf, dayText, missedMoment, missedText, momentText, nowT, S, siteNow, stillLoading } from '@av/state/view';
 import { Button, Icon, Svg } from '@av/ui';
 import { PageHead } from '../parts/Head.tsx';
+import { InMaps } from '../places/InMaps.tsx';
 import { Nothing } from '../parts/Nothing.tsx';
 import { TimeBar } from '../timebar/TimeBar.tsx';
 import { limitsText } from './limits.ts';
 import './openshared.ts';
-import { InMaps } from '../places/InMaps.tsx';
 import { launchCard, SHOT_W } from './card.ts';
 import { paneIcons } from '@av/tokens/pane-icons';
 

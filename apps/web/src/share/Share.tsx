@@ -1,7 +1,7 @@
 /** The share page: a link with the forecast in words, the place in a maps app, and a page for the driver. */
 import { useEffect, useState } from 'preact/hooks';
 import { latLon, type LatLon } from '@av/pilot';
-import { dataVersion, S, type Command } from '@av/state/view';
+import { dataVersion, keptRoute, S, type Command } from '@av/state/view';
 import type { IconRef } from '@av/tokens/icons';
 import { paneIcons } from '@av/tokens/pane-icons';
 import { Icon, spoken, Word } from '@av/ui';
@@ -27,8 +27,8 @@ const sharedLink = (): string => linkTo({ sent: Date.now() });
 /** Where the view starts: the start of the route or glide, or the open launch or place. Null without one. */
 function startOfView(): { readonly at: LatLon; readonly name: string } | null {
   if (S.pane === 'route') {
-    const [start] = S.route.points;
-    return start ? { at: latLon(start), name: '' } : null;
+    const { points } = S.route;
+    return points[0] ? { at: latLon(points[0]), name: keptRoute(points)?.name ?? '' } : null;
   }
   if (S.pane === 'glide') {
     const { from } = S.glide;
