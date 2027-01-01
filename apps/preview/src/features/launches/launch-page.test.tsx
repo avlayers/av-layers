@@ -2833,6 +2833,28 @@ describe('LaunchPage Copy link canonical URL (#694)', () => {
     expect(host.querySelector('.launch-copy')).toBeNull();
   });
 
+  it('ignores a late clipboard denial for a previous hour and keeps the deck mounted', async () => {
+    const build = makeBuild();
+    const [before, after] = build.manifest.frames;
+    const copy = deferred<void>();
+    clipboardWrite.mockReturnValueOnce(copy.promise);
+    mocks.latest.mockResolvedValue(build);
+    mountPage({ route: makeRoute({ model: 'gfs', span: '1d', validTime: before!.validTime }) });
+    await flushEffects(6);
+    copyButton().click();
+    expect(clipboardWrite).toHaveBeenCalledOnce();
+    latestOnFrame()(after!.id);
+    await flushMicrotasks();
+    copy.reject(new Error('Denied'));
+    await flushMicrotasks();
+    expect(host.querySelector('.launch-copy')).toBeNull();
+    expect(mocks.deckMount).toHaveBeenCalledOnce();
+    expect(mocks.deckDispose).not.toHaveBeenCalled();
+    render(null, host);
+    await flushEffects();
+    expect(mocks.deckDispose).toHaveBeenCalledOnce();
+  });
+
   it('copies the newly displayed hour canonical URL matching mapHref at 0 ms and 100 ms before the 300 ms debounce fires, and flushes replaceState', async () => {
     const build = makeBuild();
     const [frame0, frame1, frame2] = build.manifest.frames;
