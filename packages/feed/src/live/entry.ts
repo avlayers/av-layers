@@ -46,7 +46,7 @@ export interface Entry {
   failures: number;
   /** Time of the next retry or refresh, ms. Infinity for a final answer. */
   retryAt: number;
-  /** Time and pass of the last read by `ahead`. */
+  /** Last read by `ahead`. Promotion keeps its time for trimming but ends ownership by that pass. */
   keptAt: number;
   keptPass: number;
   /** Its running load was started by `ahead`. */
@@ -96,9 +96,10 @@ export const isDropped = (entry: Entry, isOver: boolean, pass: number, now: numb
   entry.keptPass !== pass && (entry.running !== null || (isOver && now - entry.keptAt >= KEEP_MS));
 /** A complete answer that was loaded ahead. */
 export const wasAhead = (entry: Entry): boolean =>
-  entry.keptAt > -Infinity && !entry.running && entry.reading.state === 'ready';
-/** The screen does not wait for a load that was started ahead of it: it starts again in front, with the tiles that have arrived. */
+  entry.keptPass !== -1 && !entry.running && entry.reading.state === 'ready';
+/** A complete answer keeps its original grace. A load started ahead starts again in front, with the tiles that have arrived. */
 export function inFront(held: Entry): Entry {
+  if (held.running || held.failures || held.reading.state !== 'ready') held.keptAt = -Infinity;
   if (!held.running || !held.isAhead) return held;
   held.controller.abort();
   return { ...unread(), load: held.load, options: held.options, reading: held.reading, retryAt: 0 };
