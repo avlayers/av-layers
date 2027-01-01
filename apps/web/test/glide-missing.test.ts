@@ -4,6 +4,7 @@ import { UNKNOWN } from '@av/air';
 import { blank, LOADING, ready } from '@av/feed';
 import { kmh } from '@av/pilot';
 import { S } from '@av/state';
+import { glideGround } from '../src/glide/start.ts';
 import { glideNow } from '../src/glide/model.ts';
 import { reachPaint } from '../src/glide/reach/index.ts';
 import { moveWing, ride } from '../src/glide/wing.ts';
@@ -15,6 +16,18 @@ import { calmWeek } from './weather.ts';
 
 /** A goal that a glide from Elfer reaches. */
 const GOAL = 'tap:195912,129480';
+
+it('keeps waiting for a missing start cell only while more terrain is loading', async () => {
+  await open('open:seegrube', 'glide');
+  expect(glideShot()).toBeTruthy();
+  const terrain = { at: () => null };
+  for (const rest of [LOADING, blank('offline'), undefined]) {
+    use(changed({ relief: () => ready(terrain, rest) }));
+    await settle();
+    expect(glideGround()).toEqual(rest ?? blank('failed'));
+    expect(glideShot()).toBe(rest === LOADING ? undefined : null);
+  }
+});
 
 it('draws no range and hides wind-dependent numbers without a wind forecast, until still air is chosen', async () => {
   const view = () => [

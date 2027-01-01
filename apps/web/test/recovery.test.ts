@@ -133,6 +133,8 @@ it.each([
   const retry = vi.fn(() => use(feed));
   use(changed({ relief: () => blank('failed'), retry }));
   await settle();
+  // A first visit also waits for the route or glide picture module.
+  await vi.waitFor(() => expect(has('.shot button')).toBe(true));
   expect(has('.shot .loading')).toBe(false);
   expect(has('[aria-label="Copy link"]')).toBe(true);
   await tap('[aria-label="Send image"]');
