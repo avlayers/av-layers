@@ -6,7 +6,6 @@ import {
   actText,
   assign,
   define,
-  drawNow,
   inPane,
   isIn3d,
   isPaneFull,
@@ -106,17 +105,8 @@ function peek(on: boolean): void {
 }
 
 /** Null leaves the key to the browser. */
-type Action = (() => void) | null;
-const command = (text: Command) => (): void => {
-  act(text);
-};
+type Action = Command | (() => void) | null;
 const isPress = (key: string): boolean => key === 'Enter' || key === ' ';
-function whileTyping(key: string, target: Element): Action {
-  if (key === 'Escape') return command('back');
-  if (key !== 'Enter') return null;
-  if (target.matches('[data-type=search]')) return command('go-first');
-  return target.matches('[data-type=name]') ? command('named') : null;
-}
 /** In the search the arrow keys move between the field and the results. */
 function amongResults(key: string, focus: Element): Action {
   const by = { ArrowDown: 1, ArrowUp: -1 }[key];
@@ -158,7 +148,7 @@ function shortcut(key: string, isRepeat: boolean): Action {
   const does = STEPS[key] ?? KEYS[key] ?? KEYS[key.toLowerCase()];
   if (does === undefined) return null;
   if (isRepeat && !(key in STEPS)) return nothing;
-  return command(typeof does === 'string' ? does : does());
+  return typeof does === 'string' ? does : does();
 }
 /** Buttons and links handle Enter and Space themselves; a slider ignores them. */
 const isPressed = (key: string, focus: Element): boolean => isPress(key) && focus.matches('button,a,[role=slider]');
@@ -168,7 +158,7 @@ function onDrawing(key: string, focus: Element): Action {
   return isPress(key) && focus.matches('[role=button]') && text ? () => actText(text) : null;
 }
 /** Only `?` works on a full page. Letters can be turned off in the settings. */
-const isShortcut = (key: string): boolean => (S.full ? key === '?' : key.length > 1 || !S.hasNoLetterKeys);
+const isShortcut = (key: string): boolean => (!S.full || key === '?') && (key.length > 1 || !S.hasNoLetterKeys);
 /** The key as in `KEYS`: the Latin letter on a Cyrillic or Greek keyboard, and `Shift` before an arrow. */
 function nameOf({ key, code, shiftKey }: KeyboardEvent): string {
   if (key.length === 1 && key > '\u036f' && code.startsWith('Key')) return code.slice(3).toLowerCase();
@@ -177,35 +167,21 @@ function nameOf({ key, code, shiftKey }: KeyboardEvent): string {
 /** Undo. With Shift it means redo, which there is not. */
 function withControl({ key, shiftKey }: KeyboardEvent): Action {
   const undo = S.full || pickerCoversTool() ? undefined : paneView(S.pane)?.undo;
-  return key === 'z' && !shiftKey && undo ? command(undo) : null;
+  return key === 'z' && !shiftKey && undo ? undo : null;
 }
 function onControl(key: string, target: Element): Action {
   return amongResults(key, target) ?? onChoice(key, target) ?? onSlider(key, target) ?? onDrawing(key, target);
 }
-function actionOf(event: KeyboardEvent, root: HTMLElement): Action {
-  if (event.isComposing || event.defaultPrevented) return null;
-  const { repeat, altKey, metaKey, ctrlKey } = event;
+export function shortcutFor(event: KeyboardEvent, target: Element): Action {
   const key = nameOf(event);
-  const { target } = event;
-  if (!(target instanceof Element)) return null;
-  const isInside = root.contains(target);
-  if (target.matches('input,textarea'))
-    return isInside && !target.closest('[inert]') ? (amongResults(key, target) ?? whileTyping(key, target)) : null;
-  if (metaKey || ctrlKey) return withControl(event);
-  if (altKey || (!isInside && target !== document.body)) return null;
-  if (key === 'Escape') return command('back');
-  const own = isInside ? onControl(key, target) : null;
-  if (own || (isInside && isPressed(key, target))) return own;
-  return isShortcut(key) ? shortcut(key, repeat) : null;
+  if (target.matches('input,textarea')) return amongResults(key, target);
+  if (event.metaKey || event.ctrlKey) return withControl(event);
+  if (event.altKey) return null;
+  const own = onControl(key, target);
+  if (own || isPressed(key, target)) return own;
+  return isShortcut(key) ? shortcut(key, event.repeat) : null;
 }
-export function listenKeys(root: HTMLElement): void {
-  document.addEventListener('keydown', event => {
-    const does = actionOf(event, root);
-    if (!does) return;
-    event.preventDefault();
-    does();
-    drawNow();
-  });
+export function listenForRelease(): void {
   document.addEventListener('keyup', ({ key }) => {
     if (key === ' ') peek(false);
   });

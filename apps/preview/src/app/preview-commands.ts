@@ -112,9 +112,11 @@ export interface PreviewCommands {
   togglePacks(): void;
   /** Retries offline downloads that stopped short. */
   retryPacks(): void;
+  /** Escape leaves one level, from full screen down to the map. */
+  backPoint(): void;
   closePoint(): void;
   /** Returns from the Windgram panel to its point card. */
-  collapsePoint?(): void;
+  collapsePoint(): void;
   /** Fills the screen with the open Windgram, or returns it to its card. */
   togglePointFull(): void;
   /** Opens or closes the day-wind ribbon for the active point. */

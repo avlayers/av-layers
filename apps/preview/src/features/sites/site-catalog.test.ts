@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { hasSiteTile } from '@av/client/site-inventory';
 import { SITE_ZOOM as TILE_ZOOM, siteTileAt as tileKey } from '@av/client/sites';
 import { SiteCatalog, tilesFor } from './site-catalog';
-import { LaunchCatalog } from './launch-catalog';
+import { launchDetails, LaunchCatalog } from './launch-catalog';
 import { SITE_PRIOR_VERSIONS, SITE_TILES } from '@av/client/site-version';
 import { buildRedirects } from '../../../vite.config';
 
@@ -40,6 +40,27 @@ it('resolves one bucket on a cold link and uses the full index as fallback and w
   fetcher.mockClear();
   expect(await catalog.resolveSlug('hill')).toBe(catalog.named()[0]);
   expect(fetcher).not.toHaveBeenCalled();
+});
+
+it('keeps a saved translation only if it still names the launch', () => {
+  const catalog = new LaunchCatalog(async () => null);
+  const site = { name: 'Montagne', lat: 46, lon: 7 };
+  const saved = { ...site, english: 'Mountain' };
+  expect(launchDetails(catalog, site, saved).site.english).toBe('Mountain');
+  expect(launchDetails(catalog, { ...site, name: 'Col' }, saved).site.english).toBeUndefined();
+  expect(launchDetails(catalog, { ...site, name: 'Col', english: 'Pass' }, saved).site.english).toBe('Pass');
+});
+
+it('borrows directions only for a missing column at the same launch and drops them on an authoritative empty tile', async () => {
+  const site = { name: 'Hill', lat: 46, lon: 7 };
+  const saved = { ...site, wind: 2, windEstimated: true as const, own: true as const };
+  const catalog = new LaunchCatalog(async () => ({ pge: { ...section([['Hill', 46, 7]]), wind: [0] } }));
+  expect(launchDetails(catalog, site, saved)).toEqual({ kind: 'ready', directions: 'pending', site: { ...site, wind: 2, windEstimated: true } });
+  expect(launchDetails(catalog, { ...site, lat: 46.1 }, saved).site.wind).toBeUndefined();
+  expect(launchDetails(catalog, { ...site, name: 'Hill (no PG)' }, saved).site.wind).toBeUndefined();
+  expect(launchDetails(catalog, { ...site, wind: 8 }, saved).site).toEqual({ ...site, wind: 8 });
+  await catalog.loadTile(ALPS);
+  expect(launchDetails(catalog, catalog.launchAt(site)!, saved)).toEqual({ kind: 'ready', directions: 'empty', site });
 });
 
 describe('committed site tiles', () => {

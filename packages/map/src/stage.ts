@@ -93,35 +93,35 @@ export class Stage {
   size: Size = { w: 0, h: 0, below: 0 };
   /** True while touch or mouse moves the map. */
   busy = false;
-  private readonly sheets = {} as Record<Sheet, CanvasRenderingContext2D>;
+  readonly #sheets = {} as Record<Sheet, CanvasRenderingContext2D>;
   /** Canvases without a drawing. They are hidden, because every visible one costs time in each frame. */
-  private readonly blank = new Set<Sheet>();
+  readonly #blank = new Set<Sheet>();
   /** Device pixels per CSS pixel: of the screen, and of each canvas. */
-  private density = 0;
-  private readonly densities = {} as Record<Sheet, number>;
-  private ground: Ground | null = null;
+  #density = 0;
+  readonly #densities = {} as Record<Sheet, number>;
+  #ground: Ground | null = null;
   /** The land has changed since its last drawing. */
-  private hasNewLand = false;
-  private frame = 0;
-  private afterFrame: (() => void) | undefined;
+  #hasNewLand = false;
+  #frame = 0;
+  #afterFrame: (() => void) | undefined;
   /** What the next frame has to draw. */
-  private parts: Parts = 'labels';
-  private glide = 0;
-  private restTimer: ReturnType<typeof setTimeout> | undefined;
-  private readonly paint: (stage: Stage, parts: Parts) => void;
-  private readonly handlers: MapHandlers;
+  #parts: Parts = 'labels';
+  #glide = 0;
+  #restTimer: ReturnType<typeof setTimeout> | undefined;
+  readonly #paint: (stage: Stage, parts: Parts) => void;
+  readonly #handlers: MapHandlers;
 
   constructor(view: View, handlers: MapHandlers, paint: (stage: Stage, parts: Parts) => void) {
     this.view = view;
-    this.handlers = handlers;
-    this.paint = paint;
+    this.#handlers = handlers;
+    this.#paint = paint;
     this.el = Object.assign(document.createElement('div'), { className: 'map-stage' });
     this.el.dataset['map'] = '';
     for (const name of SHEETS) {
       const canvas = document.createElement('canvas');
       canvas.dataset['sheet'] = name;
       canvas.setAttribute('aria-hidden', 'true');
-      this.sheets[name] = canvas.getContext('2d')!;
+      this.#sheets[name] = canvas.getContext('2d')!;
       this.el.append(canvas);
     }
     this.marks = Object.assign(document.createElement('div'), { className: 'map-marks' });
@@ -130,10 +130,10 @@ export class Stage {
       this.el,
       {
         placeAt: at => this.toWorld(...at),
-        touchStart: () => this.stop(),
-        drag: (dx, dy) => this.pan(dx, dy),
+        touchStart: () => this.#stop(),
+        drag: (dx, dy) => this.#pan(dx, dy),
         pinch: (by, middle, dx, dy) => {
-          this.pan(dx, dy);
+          this.#pan(dx, dy);
           this.zoom(by, ...middle);
         },
         zoom: (by, at) => this.zoom(by, ...(at ?? [])),
@@ -143,7 +143,7 @@ export class Stage {
         doubleTap: at => this.zoom(DOUBLE_TAP_ZOOM, ...at),
         longPress: at => handlers.longPress(at),
         startDrag: (mark, at) => handlers.startDrag?.(mark, at) ?? null,
-        release: velocity => this.release(velocity)
+        release: velocity => this.#release(velocity)
       },
       { marks: '[data-mark]' }
     );
@@ -156,43 +156,43 @@ export class Stage {
 
   /** Called once: the land takes a while to load. */
   use(ground: Ground): void {
-    this.ground = ground;
+    this.#ground = ground;
     this.el.prepend(ground.el);
     ground.onChange?.(() => {
-      this.hasNewLand = true;
-      this.request('labels');
+      this.#hasNewLand = true;
+      this.#request('labels');
     });
     this.size = { ...this.size, w: 0, h: 0 };
     this.measure();
   }
   get land(): Ground | null {
-    return this.ground;
+    return this.#ground;
   }
   /** Without land, or before it has loaded, the marks are on a plain background. */
   get range(): Range {
-    return this.ground?.range ?? WHOLE_WORLD;
+    return this.#ground?.range ?? WHOLE_WORLD;
   }
   /** Whether a retained picture needs repainting, even at the same size. */
   isBlank(name: Sheet): boolean {
-    return this.blank.has(name);
+    return this.#blank.has(name);
   }
   /** A canvas to draw on. Call it only if there is something to draw. */
   sheet(name: Sheet): CanvasRenderingContext2D {
-    const c = this.sheets[name];
-    if (this.blank.delete(name)) {
-      const d = this.densities[name]!;
+    const c = this.#sheets[name];
+    if (this.#blank.delete(name)) {
+      const d = this.#densities[name]!;
       c.setTransform(d, 0, 0, d, 0, 0);
       c.clearRect(0, 0, this.size.w, this.size.h);
     }
     return c;
   }
   clear(name: Sheet): void {
-    this.blank.add(name);
+    this.#blank.add(name);
   }
   /** Draws in world units. `k` is px per unit, for line widths. */
   world(name: Sheet, draw: (c: CanvasRenderingContext2D, k: number) => void): void {
     const c = this.sheet(name);
-    const d = this.densities[name]!;
+    const d = this.#densities[name]!;
     const { k } = this.view;
     const [x, y] = this.at(0, 0);
     c.save();
@@ -217,19 +217,19 @@ export class Stage {
     const h = this.el.clientHeight;
     const density = Math.max(1, devicePixelRatio || 1);
     if (!w || !h) return;
-    if (w !== this.size.w || h !== this.size.h || density !== this.density) {
-      this.density = density;
+    if (w !== this.size.w || h !== this.size.h || density !== this.#density) {
+      this.#density = density;
       this.size = { ...this.size, w, h };
       for (const name of SHEETS) {
-        const { canvas } = this.sheets[name];
+        const { canvas } = this.#sheets[name];
         const sharp = Math.min(density, name === 'top' ? MAX_DENSITY.top : MAX_DENSITY.others);
-        this.densities[name] = sharp;
+        this.#densities[name] = sharp;
         canvas.width = Math.round(w * sharp);
         canvas.height = Math.round(h * sharp);
         /* a new size empties a canvas and resets its scale, which `sheet` sets */
-        this.blank.add(name);
+        this.#blank.add(name);
       }
-      this.ground?.resize(w, h, Math.min(MAX_DENSITY.others, density));
+      this.#ground?.resize(w, h, Math.min(MAX_DENSITY.others, density));
     }
     this.redraw();
   }
@@ -237,7 +237,7 @@ export class Stage {
   cover(by: Pick<Size, 'below' | 'beside' | 'behind'>): void {
     const { below, beside } = this.size;
     this.size = { ...this.size, ...by };
-    this.request(by.below === below && by.beside === beside ? 'labels' : 'all');
+    this.#request(by.below === below && by.beside === beside ? 'labels' : 'all');
   }
 
   /** Below another view its marks cannot get the focus, and it follows that view also out of its range. */
@@ -248,17 +248,17 @@ export class Stage {
 
   /** Repeated requests share one frame and its completion, even when drawing is skipped. */
   redraw(finish?: () => void): void {
-    if (finish) this.afterFrame = finish;
-    this.request('all');
+    if (finish) this.#afterFrame = finish;
+    this.#request('all');
   }
-  private request(parts: Parts): void {
-    if (parts === 'all') this.parts = parts;
-    this.frame ||= requestAnimationFrame(() => {
-      this.frame = 0;
-      const finish = this.afterFrame;
-      this.afterFrame = undefined;
+  #request(parts: Parts): void {
+    if (parts === 'all') this.#parts = parts;
+    this.#frame ||= requestAnimationFrame(() => {
+      this.#frame = 0;
+      const finish = this.#afterFrame;
+      this.#afterFrame = undefined;
       try {
-        this.draw(this.parts);
+        this.draw(this.#parts);
       } finally {
         finish?.();
       }
@@ -266,15 +266,15 @@ export class Stage {
   }
   draw(asked: Parts = 'all'): void {
     if (!this.size.w || !this.el.isConnected) return;
-    this.parts = 'labels';
-    const parts = this.clamp() ? 'all' : asked;
-    if (parts === 'all' || this.hasNewLand) this.ground?.draw(this.view, this.size);
-    this.hasNewLand = false;
-    this.paint(this, parts);
-    for (const name of SHEETS) this.sheets[name].canvas.hidden = this.isBlank(name);
+    this.#parts = 'labels';
+    const parts = this.#clamp() ? 'all' : asked;
+    if (parts === 'all' || this.#hasNewLand) this.#ground?.draw(this.view, this.size);
+    this.#hasNewLand = false;
+    this.#paint(this, parts);
+    for (const name of SHEETS) this.#sheets[name].canvas.hidden = this.isBlank(name);
   }
   /** Keeps the view in its range. Returns whether that has moved the map. */
-  private clamp(): boolean {
+  #clamp(): boolean {
     if (this.marks.inert) return false;
     const { x, y, k } = this.view;
     clampView(this.view, this.size, this.range);
@@ -282,8 +282,8 @@ export class Stage {
   }
   /** Cross-fades a canvas from what it shows now to what it shows next. */
   crossFade(name: Sheet): void {
-    if (this.handlers.isStill() || !this.size.w) return;
-    const { canvas } = this.sheets[name];
+    if (this.#handlers.isStill() || !this.size.w) return;
+    const { canvas } = this.#sheets[name];
     const copy = canvas.cloneNode() as HTMLCanvasElement;
     copy.getContext('2d')!.drawImage(canvas, 0, 0);
     canvas.after(copy);
@@ -295,61 +295,61 @@ export class Stage {
     setTimeout(() => copy.remove(), durations.fade);
   }
   zoom(factor: number, px = edges(this.size)[0] / 2, py = edges(this.size)[1] / 2): void {
-    this.takeOver();
+    this.#takeOver();
     zoomAt(this.view, this.size, this.range, px, py, factor);
-    this.rest();
+    this.#rest();
     this.redraw();
   }
   /** Moves the map like a finger that moves by this distance, px. */
   drag(dx: number, dy: number): void {
-    this.pan(dx, dy);
-    this.rest();
+    this.#pan(dx, dy);
+    this.#rest();
   }
 
   /* ---- movement ---- */
-  private pan(dx: number, dy: number): void {
-    this.takeOver();
+  #pan(dx: number, dy: number): void {
+    this.#takeOver();
     this.view.x -= dx / this.view.k;
     this.view.y -= dy / this.view.k;
     this.redraw();
   }
   /** Reports the start of a movement, so animations of the camera end. */
-  private takeOver(): void {
+  #takeOver(): void {
     if (this.busy) return;
     this.busy = true;
-    this.handlers.moved?.();
+    this.#handlers.moved?.();
   }
-  private release([vx, vy]: Point): void {
-    if (Math.hypot(vx, vy) > MIN_THROW && !this.handlers.isStill()) this.continueGlide(vx, vy, performance.now());
-    else this.rest();
+  #release([vx, vy]: Point): void {
+    if (Math.hypot(vx, vy) > MIN_THROW && !this.#handlers.isStill()) this.#continueGlide(vx, vy, performance.now());
+    else this.#rest();
   }
   /** A thrown map slows down. */
-  private continueGlide(vx: number, vy: number, before: number): void {
-    this.glide = requestAnimationFrame(now => {
+  #continueGlide(vx: number, vy: number, before: number): void {
+    this.#glide = requestAnimationFrame(now => {
       /* the time of a frame can be earlier than that of the touch before it */
       const ms = clamp(now - before, 0, FRAME_MS);
       const left = Math.exp(-ms / GLIDE_MS);
-      this.pan(vx * ms, vy * ms);
+      this.#pan(vx * ms, vy * ms);
       if (Math.hypot(vx, vy) * left > MIN_SPEED) {
-        this.continueGlide(vx * left, vy * left, now);
+        this.#continueGlide(vx * left, vy * left, now);
         return;
       }
-      this.glide = 0;
-      this.rest();
+      this.#glide = 0;
+      this.#rest();
     });
   }
   /** Returns whether the map was moving. */
-  private stop(): boolean {
-    const wasGliding = this.glide !== 0;
-    cancelAnimationFrame(this.glide);
-    this.glide = 0;
+  #stop(): boolean {
+    const wasGliding = this.#glide !== 0;
+    cancelAnimationFrame(this.#glide);
+    this.#glide = 0;
     return wasGliding;
   }
-  private rest(): void {
-    clearTimeout(this.restTimer);
-    this.restTimer = setTimeout(() => {
+  #rest(): void {
+    clearTimeout(this.#restTimer);
+    this.#restTimer = setTimeout(() => {
       this.busy = false;
-      this.handlers.settled?.();
+      this.#handlers.settled?.();
       this.redraw();
     }, REST_MS);
   }

@@ -40,15 +40,6 @@ export function isOnBar(t: number): boolean {
   return day >= 0 && day < DAYS;
 }
 export const heldToDay = (hour: number): number => heldTo(hours, hour);
-/**
- * A time with the same weather as `t`. Between two full hours the rain is that of the later one, and the air that of the nearest one, so the
- * weather changes only at full and at half hours.
- */
-export const weatherTime = (t: number): number => {
-  const hour = Math.floor(t);
-  if (t === hour) return t;
-  return t - hour < 0.5 ? hour + 0.25 : hour + 1;
-};
 /** A time, limited to the days and the daytime of the time bar. */
 const heldToBar = (t: number): number => clamp(dayOf(t), 0, DAYS - 1) * 24 + heldToDay(hourOf(t));
 /** UTC forecast represented by a local hour, with the later UTC hour at half past. */

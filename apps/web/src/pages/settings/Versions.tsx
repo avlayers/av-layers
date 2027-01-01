@@ -3,7 +3,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { canSaveAreas } from '@av/state/view';
 import { loadVersions, type AppVersion } from '@av/versions';
 import './commands.ts';
-import { exportStatus } from '../../share/send.ts';
+import { exportStatus, pendingLabel } from '../../share/send.ts';
 import { Row } from '../../parts/Line.tsx';
 
 const OWN = 'v2';
@@ -24,7 +24,7 @@ export function Versions() {
           ))}
         </div>
       </Row>
-      {status === 'pending' && <p class="words">Checking XC schedule</p>}
+      {status === 'pending' && <p class="words">{pendingLabel()}</p>}
       {status === 'unavailable' && <p class="words">Version switch omits unavailable XC schedule</p>}
       {!canSaveAreas() && versions.some(({ name }) => name === 'v1') && <p class="words">Use v1 for offline areas.</p>}
     </section>

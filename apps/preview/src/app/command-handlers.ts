@@ -1,10 +1,11 @@
+import { pointWindVisible } from '../stores/app-store';
 import { routeAside, packsOpen } from './exclusive-panels';
 import { copyText } from '../features/navigation/share-link';
 import type { XcSettings } from '../features/xc/xc-settings';
 import { RIDGE_BUILD } from '../features/ridge/ridge-release';
 import { clearStoredRoutes } from './route-wiring';
 import { asStartField, CLOUD_COVER_OVERLAY, cloudsPrecluded, convergenceLayer, DEFAULT_OVERLAYS, fieldOf, overlayIntent, overlaysOf, type MoreSet } from '../features/controls/field-overlays';
-import { AUTO_MODEL_ID, drawableFrames, normalizePoint, type GeoPoint, type PointHorizon } from '@av/client';
+import { AUTO_MODEL_ID, drawableFrames, normalizePoint, samePoint, type GeoPoint, type PointHorizon } from '@av/client';
 import { withinGeographicBounds } from '@av/contracts/geometry';
 import { regionBounds } from '../features/controls/topbar-model';
 import { fixture } from './services';
@@ -73,6 +74,11 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
   let unstashed: { place: SavedPlace; session: number } | null = null;
   /** The jump whose switch to Auto is loading, or null. */
   let autoJump: object | null = null;
+
+  function pointSteps() {
+    const view = history.readView();
+    return view?.kind === 'point' && samePoint(view.at, live.point?.at() ?? null) ? view.pushed : undefined;
+  }
 
   /** Stores the shown view's opacity beside earlier stored choices; a linked opacity for another view stays unsaved. */
   const saveOpacity = (): void => {
@@ -431,7 +437,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     },
     forecastAtCenter() {
       const center = live.map?.getCenter();
-      if (center) void commands.openWindgramAt(normalizePoint(center.lat, center.lng));
+      if (center) void commands.openWindgramAt(live.reticleTarget?.() ?? normalizePoint(center.lat, center.lng));
     },
     async openWindgramAt(at, opened) {
       if (!live.map || ctx.mapFailed() || !live.point) return;
@@ -586,13 +592,19 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     },
     togglePacks() { live.packs?.toggle(); },
     retryPacks() { live.packs?.retry(); },
+    backPoint() {
+      const pt = ctx.store.view.point.value;
+      if (state.pending?.site) commands.closePoint();
+      else if (pt.full) commands.togglePointFull();
+      else if (live.point?.shownAs() === 'expanded') commands.collapsePoint();
+      else if (pointWindVisible(pt)) commands.togglePointWind?.(false);
+      else commands.closePoint();
+    },
     closePoint() {
       state.pending = null;
       const point = live.point;
       if (!point) return;
-      const card = point.cardPushed?.() ?? false;
-      const expanded = point.expandedPushed?.() ?? false;
-      const full = point.fullPushed?.() ?? false;
+      const { card, expanded, full } = pointSteps() ?? {};
       if (card && expanded) history.traverse(full ? -3 : -2, point.close);
       else if (card && !ctx.store.view.point.value.expanded) history.traverse(-1, point.close);
       else point.close();
@@ -600,8 +612,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     collapsePoint() {
       const point = live.point;
       if (!point) return;
-      const expanded = point.expandedPushed?.() ?? false;
-      const full = point.fullPushed?.() ?? false;
+      const { expanded, full } = pointSteps() ?? {};
       if (expanded) history.traverse(full ? -2 : -1, point.collapse);
       else point.collapse();
     },
@@ -609,10 +620,9 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       const next = !ctx.store.view.point.value.full;
       const apply = () => {
         writer.point({ full: next });
-        const pushed = ops.writeUrl(next ? 'push' : 'replace');
-        live.point?.setFullPushed?.(next && pushed);
+        ops.writeUrl(next ? 'push' : 'replace');
       };
-      if (!next && live.point?.fullPushed?.()) history.traverse(-1, apply);
+      if (!next && pointSteps()?.full) history.traverse(-1, apply);
       else apply();
     },
     togglePointWind(open) {

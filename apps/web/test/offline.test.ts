@@ -5,7 +5,10 @@ import { createSampleFeed } from '@av/sample';
 import type { Box } from '@av/pilot';
 import { act, clockNow, S } from '@av/state';
 import { mapStyle } from '@av/tokens';
-import { PACKS_KEY } from '@av/versions';
+import { PACKS_KEY, POLICY_KEY } from '@av/versions';
+import { createLiveAreas } from '../../../packages/feed/src/live/areas/index.ts';
+import { NOW, session } from '../../../packages/feed/test/areas.ts';
+import { host } from '../src/shell/offline.ts';
 import { drawShade, mask } from '../src/map/shade.ts';
 import {
   assets,
@@ -109,6 +112,32 @@ describe('the offline page', () => {
     use(withAreas({ knowsWifi: true }));
     await open('show:offline');
     expect(chosen().map(([name, on]) => on === 'true' && name)).toContain('Wi-Fi');
+  });
+  it('applies Auto update in this tab through the visible control', async () => {
+    const { calls, packs } = session();
+    const areas = createLiveAreas({
+      api: 'https://api.test',
+      airspaceTag: '',
+      host,
+      foreground: () => false,
+      isOnline: () => true,
+      onChange: () => {},
+      shown: new Promise(() => {}),
+      now: () => NOW,
+      packs
+    });
+    try {
+      use(changed({ savesAreas: true, areas: () => ready(areas.read()) }));
+      await open('show:offline');
+      await tap('[data-act="area-policy:any"]');
+      expect(calls.sync).toHaveBeenCalledTimes(1);
+      await tap('[data-act="area-policy:manual"]');
+      expect(find('[data-act="area-policy:manual"]').getAttribute('aria-checked')).toBe('true');
+      expect(calls.cancel.mock.calls).toEqual([[true]]);
+    } finally {
+      areas.dispose();
+      localStorage.removeItem(POLICY_KEY);
+    }
   });
   it('says why it has no areas', async () => {
     const page = async (reading: Reading<Areas>) => {

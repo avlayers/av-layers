@@ -85,254 +85,257 @@ const NO_GRIP: Grip = { span: 1, middle: [0, 0] };
 const distance = (a: Point, b: Point): number => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
 export class Gestures<T> {
-  private readonly el: HTMLElement;
-  private readonly handlers: GestureHandlers<T>;
-  private readonly options: GestureOptions;
-  private readonly touches = new Map<number, Point>();
-  private mode: Mode = 'pan';
+  readonly #el: HTMLElement;
+  readonly #handlers: GestureHandlers<T>;
+  readonly #options: GestureOptions;
+  readonly #touches = new Map<number, Point>();
+  #mode: Mode = 'pan';
   /** The touch has not moved yet and can become a tap. */
-  private isStill = true;
-  private start: Point = [0, 0];
-  private grip = NO_GRIP;
-  private trail: Moment[] = [];
+  #isStill = true;
+  #start: Point = [0, 0];
+  #grip = NO_GRIP;
+  #trail: Moment[] = [];
   /** The element at touch down, and what a drag moves. */
-  private mark: HTMLElement | null = null;
-  private isButton = false;
+  #mark: HTMLElement | null = null;
+  #isButton = false;
   /** The touch down stopped a movement. */
-  private hasStoppedMotion = false;
+  #hasStoppedMotion = false;
   /** After a long press the release is no tap. */
-  private isHeld = false;
-  private dragged: Drag<T> | null = null;
+  #isHeld = false;
+  #dragged: Drag<T> | null = null;
   /** The touch that can still become a long press: its start, and what it does then. */
-  private holding: { readonly since: number; press(): void } | null = null;
+  #holding: { readonly since: number; press(): void } | null = null;
   /** A tap that waits for a second one. */
-  private firstTap: (Moment & { valid: TapGuard; target: T }) | null = null;
-  private validTap: TapGuard = () => true;
+  #firstTap: (Moment & { valid: TapGuard; target: T }) | null = null;
+  #validTap: TapGuard = () => true;
   /** Element rect cached only for active pointers; cleared when touches become empty. */
-  private boxFrame: BoxFrame | null = null;
+  #boxFrame: BoxFrame | null = null;
 
   constructor(el: HTMLElement, handlers: GestureHandlers<T>, options: GestureOptions = {}) {
-    this.el = el;
-    this.handlers = handlers;
-    this.options = options;
-    el.addEventListener('pointerdown', event => this.down(event));
-    el.addEventListener('pointermove', event => this.move(event));
-    el.addEventListener('pointerup', event => this.up(event));
-    el.addEventListener('pointercancel', event => this.up(event));
-    el.addEventListener('lostpointercapture', event => this.up(event));
-    el.addEventListener('wheel', event => this.wheel(event), { passive: false });
+    this.#el = el;
+    this.#handlers = handlers;
+    this.#options = options;
+    el.addEventListener('pointerdown', event => this.#down(event));
+    el.addEventListener('pointermove', event => this.#move(event));
+    el.addEventListener('pointerup', event => this.#up(event));
+    el.addEventListener('pointercancel', event => this.#up(event));
+    el.addEventListener('lostpointercapture', event => this.#up(event));
+    el.addEventListener('wheel', event => this.#wheel(event), { passive: false });
     /* a mark that has the keyboard focus */
     el.addEventListener('click', event => {
-      const mark = event.detail ? null : this.closest(event, options.marks);
+      const mark = event.detail ? null : this.#closest(event, options.marks);
       if (mark) handlers.pressMark?.(mark);
     });
   }
-  private closest(event: Event, selector: string | undefined): HTMLElement | null {
+  #closest(event: Event, selector: string | undefined): HTMLElement | null {
     return selector ? (event.target as Element).closest<HTMLElement>(selector) : null;
   }
-  private measure(): BoxFrame {
-    const box = this.el.getBoundingClientRect();
-    return { left: box.left, top: box.top, scale: box.width / this.el.clientWidth || 1 };
+  #measure(): BoxFrame {
+    const box = this.#el.getBoundingClientRect();
+    return { left: box.left, top: box.top, scale: box.width / this.#el.clientWidth || 1 };
   }
-  private pointOf({ clientX, clientY }: PointerEvent | WheelEvent, frame = this.boxFrame ?? this.measure()): Point {
+  #pointOf({ clientX, clientY }: PointerEvent | WheelEvent, frame = this.#boxFrame ?? this.#measure()): Point {
     return [(clientX - frame.left) / frame.scale, (clientY - frame.top) / frame.scale];
   }
 
   /* ---- touch down ---- */
-  private down(event: PointerEvent): void {
-    const isCarrying = this.touches.size > 0 && this.mode === 'object' && !this.isStill;
+  #down(event: PointerEvent): void {
+    const isCarrying = this.#touches.size > 0 && this.#mode === 'object' && !this.#isStill;
     if ((event.button > 0 && event.button !== RIGHT) || isCarrying) return;
-    const hasStopped = this.handlers.touchStart();
-    if (this.touches.size === 0 || (this.touches.size === 1 && this.touches.has(event.pointerId)))
-      this.boxFrame = this.measure();
-    const at = this.pointOf(event);
-    this.touches.set(event.pointerId, at);
-    if (this.touches.size === 1) {
-      this.hasStoppedMotion = hasStopped;
-      this.begin(event, at);
-    } else this.pinch();
-    if (!this.isButton) this.capture(event.pointerId);
+    const hasStopped = this.#handlers.touchStart();
+    if (this.#touches.size === 0 || (this.#touches.size === 1 && this.#touches.has(event.pointerId)))
+      this.#boxFrame = this.#measure();
+    const at = this.#pointOf(event);
+    this.#touches.set(event.pointerId, at);
+    if (this.#touches.size === 1) {
+      this.#hasStoppedMotion = hasStopped;
+      this.#begin(event, at);
+    } else this.#pinch();
+    if (!this.#isButton) this.#capture(event.pointerId);
   }
-  private slides({ button, shiftKey }: PointerEvent): boolean {
-    return button === RIGHT || (this.handlers.slide !== undefined && button === 0 && shiftKey);
+  #slides({ button, shiftKey }: PointerEvent): boolean {
+    return button === RIGHT || (this.#handlers.slide !== undefined && button === 0 && shiftKey);
   }
-  private capture(id: number): void {
+  #capture(id: number): void {
     try {
-      this.el.setPointerCapture(id);
+      this.#el.setPointerCapture(id);
     } catch {
       /* the pointer is gone already */
     }
   }
-  private begin(event: PointerEvent, at: Point): void {
+  #begin(event: PointerEvent, at: Point): void {
     const now = performance.now();
-    this.isStill = true;
-    this.isHeld = false;
-    this.start = at;
-    this.validTap = this.handlers.tapGuard?.() ?? (() => true);
-    this.trail = [{ t: now, at }];
-    this.mark = this.closest(event, this.options.marks);
-    this.isButton = this.closest(event, this.options.buttons) !== null;
-    if (this.slides(event)) {
-      this.mode = 'slide';
+    this.#isStill = true;
+    this.#isHeld = false;
+    this.#start = at;
+    this.#validTap = this.#handlers.tapGuard?.() ?? (() => true);
+    this.#trail = [{ t: now, at }];
+    this.#mark = this.#closest(event, this.#options.marks);
+    this.#isButton = this.#closest(event, this.#options.buttons) !== null;
+    if (this.#slides(event)) {
+      this.#mode = 'slide';
       return;
     }
-    const { firstTap } = this;
+    const firstTap = this.#firstTap;
     if (
       firstTap?.valid() &&
-      !this.mark &&
+      !this.#mark &&
       now - firstTap.t < DOUBLE_TAP_MS &&
       distance(at, firstTap.at) < DOUBLE_TAP_PX
     ) {
-      this.firstTap = null;
-      this.mode = 'zoom';
+      this.#firstTap = null;
+      this.#mode = 'zoom';
       return;
     }
-    this.mode = 'pan';
-    if (!this.isButton && !this.hasStoppedMotion) this.prepare(at, event);
+    this.#mode = 'pan';
+    if (!this.#isButton && !this.#hasStoppedMotion) this.#prepare(at, event);
   }
   /** Starts the drag of an object, or the timer of a long press. */
-  private prepare(at: Point, { pointerType, timeStamp }: PointerEvent): void {
-    const { handlers, mark } = this;
+  #prepare(at: Point, { pointerType, timeStamp }: PointerEvent): void {
+    const handlers = this.#handlers;
+    const mark = this.#mark;
     const target = handlers.startDrag || handlers.longPress ? handlers.placeAt(at) : null;
     if (target === null) return;
-    this.dragged = handlers.startDrag?.(mark, target) ?? null;
-    if (this.dragged) this.mode = 'object';
+    this.#dragged = handlers.startDrag?.(mark, target) ?? null;
+    if (this.#dragged) this.#mode = 'object';
     /* the mouse can be down for any time before a drag */
     if (pointerType === 'mouse') return;
     const own = {
       since: timeStamp,
       press: (): void => {
-        if (this.holding !== own) return;
-        this.holding = null;
-        this.isHeld = true;
-        if (mark || this.dragged || !handlers.longPress || !this.validTap()) return;
-        this.mode = 'held';
+        if (this.#holding !== own) return;
+        this.#holding = null;
+        this.#isHeld = true;
+        if (mark || this.#dragged || !handlers.longPress || !this.#validTap()) return;
+        this.#mode = 'held';
         handlers.longPress(target);
       }
     };
-    this.holding = own;
+    this.#holding = own;
     /* a busy page gets the movements so far with its next frame, and before them this timer */
     setTimeout(() => requestAnimationFrame(own.press), HOLD_MS);
   }
   /** A second finger starts a pinch. */
-  private pinch(): void {
-    this.holding = null;
-    this.mode = 'pinch';
-    this.isStill = false;
-    this.grip = this.gripNow();
+  #pinch(): void {
+    this.#holding = null;
+    this.#mode = 'pinch';
+    this.#isStill = false;
+    this.#grip = this.#gripNow();
   }
-  private gripNow(): Grip {
-    const [a, b] = [...this.touches.values()] as [Point, Point];
+  #gripNow(): Grip {
+    const [a, b] = [...this.#touches.values()] as [Point, Point];
     return { span: distance(a, b) || 1, middle: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] };
   }
 
   /* ---- move ---- */
-  private move(event: PointerEvent): void {
-    const before = this.touches.get(event.pointerId);
+  #move(event: PointerEvent): void {
+    const before = this.#touches.get(event.pointerId);
     if (!before) return;
-    const at = this.pointOf(event);
-    if (this.isStill && distance(at, this.start) <= TAP_PX) return;
+    const at = this.#pointOf(event);
+    if (this.#isStill && distance(at, this.#start) <= TAP_PX) return;
     /* a button keeps the pointer for its tap, but not for a drag */
-    if (this.isStill && this.isButton) this.capture(event.pointerId);
-    this.isStill = false;
-    this.holding = null;
-    this.touches.set(event.pointerId, at);
+    if (this.#isStill && this.#isButton) this.#capture(event.pointerId);
+    this.#isStill = false;
+    this.#holding = null;
+    this.#touches.set(event.pointerId, at);
     const [dx, dy] = [at[0] - before[0], at[1] - before[1]];
-    if (this.mode === 'pinch') this.movePinch();
-    else if (this.mode === 'slide') this.handlers.slide?.(dx, dy);
-    else if (this.mode === 'zoom') this.handlers.zoom(Math.exp(dy * DRAG_ZOOM), null);
-    else if (this.mode === 'pan') {
-      this.handlers.drag(dx, dy);
-      this.record(at);
-    } else if (this.mode === 'object') {
-      this.firstTap = null;
-      const target = this.handlers.placeAt(at);
-      if (target !== null) this.dragged!.move(target);
+    if (this.#mode === 'pinch') this.#movePinch();
+    else if (this.#mode === 'slide') this.#handlers.slide?.(dx, dy);
+    else if (this.#mode === 'zoom') this.#handlers.zoom(Math.exp(dy * DRAG_ZOOM), null);
+    else if (this.#mode === 'pan') {
+      this.#handlers.drag(dx, dy);
+      this.#record(at);
+    } else if (this.#mode === 'object') {
+      this.#firstTap = null;
+      const target = this.#handlers.placeAt(at);
+      if (target !== null) this.#dragged!.move(target);
     }
   }
-  private movePinch(): void {
-    const { span, middle } = this.grip;
-    this.grip = this.gripNow();
-    const [x, y] = this.grip.middle;
-    this.handlers.pinch(this.grip.span / span, this.grip.middle, x - middle[0], y - middle[1]);
+  #movePinch(): void {
+    const { span, middle } = this.#grip;
+    this.#grip = this.#gripNow();
+    const [x, y] = this.#grip.middle;
+    this.#handlers.pinch(this.#grip.span / span, this.#grip.middle, x - middle[0], y - middle[1]);
   }
-  private record(at: Point): void {
+  #record(at: Point): void {
     const now = performance.now();
-    this.trail.push({ t: now, at });
-    while (this.trail.length > 2 && now - this.trail[0]!.t > TRAIL_MS) this.trail.shift();
+    this.#trail.push({ t: now, at });
+    while (this.#trail.length > 2 && now - this.#trail[0]!.t > TRAIL_MS) this.#trail.shift();
   }
-  private get velocity(): Point {
-    const [a, b] = [this.trail[0], this.trail.at(-1)];
+  get #velocity(): Point {
+    const [a, b] = [this.#trail[0], this.#trail.at(-1)];
     const ms = a && b ? b.t - a.t : 0;
     if (!a || !b || ms <= SHORTEST_MS || performance.now() - b.t >= FRESH_MS) return [0, 0];
     return [(b.at[0] - a.at[0]) / ms, (b.at[1] - a.at[1]) / ms];
   }
 
   /* ---- release ---- */
-  private up(event: PointerEvent): void {
-    const at = this.touches.get(event.pointerId);
+  #up(event: PointerEvent): void {
+    const at = this.#touches.get(event.pointerId);
     if (!at) return;
-    this.touches.delete(event.pointerId);
-    const others = this.touches.size;
-    if (others === 0) this.boxFrame = null;
+    this.#touches.delete(event.pointerId);
+    const others = this.#touches.size;
+    if (others === 0) this.#boxFrame = null;
     /* on a busy page the end of a long press can come before its timer */
-    if (event.type === 'pointerup' && this.holding && event.timeStamp - this.holding.since >= HOLD_MS)
-      this.holding.press();
-    this.holding = null;
-    if (others > 1) this.pinch();
+    if (event.type === 'pointerup' && this.#holding && event.timeStamp - this.#holding.since >= HOLD_MS)
+      this.#holding.press();
+    this.#holding = null;
+    if (others > 1) this.#pinch();
     else if (others === 1) {
-      this.mode = 'pan';
-      this.trail = [];
-    } else if (!this.isStill || this.hasStoppedMotion) this.finish(event.type === 'pointerup');
-    else if (event.type === 'pointerup') this.endTap(at);
+      this.#mode = 'pan';
+      this.#trail = [];
+    } else if (!this.#isStill || this.#hasStoppedMotion) this.#finish(event.type === 'pointerup');
+    else if (event.type === 'pointerup') this.#endTap(at);
     // If the timer elapsed under a second press, its release decides which selection stands.
-    if (!others && this.firstTap && performance.now() - this.firstTap.t >= DOUBLE_TAP_MS) this.flushTap();
+    if (!others && this.#firstTap && performance.now() - this.#firstTap.t >= DOUBLE_TAP_MS) this.#flushTap();
   }
-  private flushTap(superseded = false): void {
-    const tap = this.firstTap;
-    this.firstTap = null;
-    if (tap?.valid(superseded)) this.handlers.tap(tap.target);
+  #flushTap(superseded = false): void {
+    const tap = this.#firstTap;
+    this.#firstTap = null;
+    if (tap?.valid(superseded)) this.#handlers.tap(tap.target);
   }
-  private finish(commit: boolean): void {
-    if (this.mode !== 'object') return this.handlers.release(this.mode === 'pan' ? this.velocity : [0, 0]);
-    const drag = this.dragged;
-    this.dragged = null;
+  #finish(commit: boolean): void {
+    if (this.#mode !== 'object') return this.#handlers.release(this.#mode === 'pan' ? this.#velocity : [0, 0]);
+    const drag = this.#dragged;
+    this.#dragged = null;
     if (!commit && drag?.cancel) drag.cancel();
     else drag?.end?.();
   }
   /** A touch that did not move. */
-  private endTap(at: Point): void {
-    const { mode, mark, handlers } = this;
-    if (this.isHeld || this.isButton || !this.validTap()) return;
+  #endTap(at: Point): void {
+    const mode = this.#mode;
+    const mark = this.#mark;
+    const handlers = this.#handlers;
+    if (this.#isHeld || this.#isButton || !this.#validTap()) return;
     if (mode === 'zoom') handlers.doubleTap(at);
-    else if (mode === 'slide') this.clickRight(at);
+    else if (mode === 'slide') this.#clickRight(at);
     else if (mark) {
-      this.firstTap = null;
+      this.#firstTap = null;
       handlers.pressMark?.(mark);
-    } else this.tap(at);
+    } else this.#tap(at);
   }
-  private clickRight(at: Point): void {
-    const target = this.handlers.placeAt(at);
-    if (target !== null) this.handlers.longPress?.(target);
+  #clickRight(at: Point): void {
+    const target = this.#handlers.placeAt(at);
+    if (target !== null) this.#handlers.longPress?.(target);
   }
   /** Outside of marks a tap waits, because it can become a double tap. */
-  private tap(at: Point): void {
-    const target = this.handlers.placeAt(at);
+  #tap(at: Point): void {
+    const target = this.#handlers.placeAt(at);
     if (target === null) return;
-    this.flushTap(true);
-    const tap = { t: performance.now(), at, valid: this.validTap, target };
-    this.firstTap = tap;
+    this.#flushTap(true);
+    const tap = { t: performance.now(), at, valid: this.#validTap, target };
+    this.#firstTap = tap;
     setTimeout(() => {
-      if (this.firstTap === tap && !this.touches.size) this.flushTap();
+      if (this.#firstTap === tap && !this.#touches.size) this.#flushTap();
     }, DOUBLE_TAP_MS);
   }
 
-  private wheel(event: WheelEvent): void {
+  #wheel(event: WheelEvent): void {
     event.preventDefault();
-    this.handlers.touchStart();
-    this.handlers.zoom(
+    this.#handlers.touchStart();
+    this.#handlers.zoom(
       Math.exp(-event.deltaY * (event.ctrlKey ? TRACKPAD_ZOOM : WHEEL_ZOOM)),
-      this.pointOf(event, this.measure())
+      this.#pointOf(event, this.#measure())
     );
   }
 }

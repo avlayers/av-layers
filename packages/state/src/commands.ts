@@ -36,6 +36,7 @@ interface Arguments {
   tap: Pair;
   offer: null;
   near: null;
+  'near-fix': null;
   save: null;
   rename: null;
   name: string;

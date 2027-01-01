@@ -100,11 +100,57 @@ describe('the areas of stars and new runs', () => {
     star({ launches: [{ ...ELFER, name: 'Elferspitze' }] });
     expect([calls.sync.mock.calls.length, calls.retitle.mock.calls.length]).toEqual([1, 1]);
   });
+  it('applies local policy changes immediately and preserves explicit downloads', async () => {
+    const { calls, areas, link, change, later, host } = start();
+    link.wifi = false;
+    await later(4000);
+    areas.read().choose('any');
+    expect(calls.sync).toHaveBeenCalledWith(host.saved());
+    change({ ...idle, busy: true });
+    areas.read().choose('manual');
+    expect(calls.cancel.mock.calls).toEqual([[true]]);
+    // A quick reversal while the cancellation is still settling needs a fresh pass.
+    areas.read().choose('any');
+    expect(calls.sync).toHaveBeenCalledTimes(1);
+    change(idle);
+    await later(4000);
+    expect(calls.sync).toHaveBeenCalledTimes(2);
+    areas.dispose();
+  });
+  it.each(['full', 'network', null] as const)(
+    'rechecks storage after Wi-Fi returned during a transfer (%s)',
+    async failed => {
+      const { calls, change, later, on, link, areas } = start();
+      link.wifi = false;
+      await later(5000);
+      expect(calls.sync).not.toHaveBeenCalled();
+      change({ ...idle, busy: true });
+      link.wifi = true;
+      on().link();
+      await later(2000);
+      change({ ...idle, failed });
+      await later(2000);
+      expect(calls.sync).toHaveBeenCalledTimes(failed === 'full' ? 0 : 1);
+      areas.dispose();
+    }
+  );
+  it('uses the last stored policy if the local write fails', () => {
+    const { calls, areas, host, link } = start();
+    link.wifi = false;
+    vi.spyOn(host.settings, 'write').mockImplementation(() => {});
+    areas.read().choose('any');
+    expect(areas.read().policy).toBe('wifi');
+    expect(calls.sync).not.toHaveBeenCalled();
+    expect(calls.cancel).not.toHaveBeenCalled();
+    areas.dispose();
+  });
   it('stops downloads it started when the policy or the link stops allowing them, and picks up when it allows them again', () => {
-    const { calls, on, settings, link } = start();
+    const { calls, on, settings, link, areas } = start();
+    expect(areas.read().policy).toBe('wifi');
     settings.set(POLICY_KEY, 'manual');
     on().link();
     expect(calls.cancel).toHaveBeenCalledWith(true);
+    expect(areas.read().policy).toBe('manual');
     settings.set(POLICY_KEY, 'any');
     link.wifi = false;
     on().link();

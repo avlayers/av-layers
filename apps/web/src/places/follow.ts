@@ -112,7 +112,7 @@ export function follow(link: Linked): void {
   if (limits || sent !== null) S.senderLimits = limits;
   if (sent !== null && site) {
     S.sent = { ms: sent };
-    S.full = 'shared';
+    openPage('shared');
   }
   if (toDriver) openPage('pickup');
 }

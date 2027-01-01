@@ -36,6 +36,8 @@ function stepAt(metres: number): number {
 function startAt(metres: number, step?: number, by?: number): void {
   const { low } = format().turns;
   const ground = groundBelow() ?? 0;
+  const { from } = S.glide;
+  if (from?.pending) S.glide.from = { at: from.at, spot: from.spot };
   S.glide.startHeight = clamp(stepped(ground + metres, step ?? low, by, low) - ground, ...GLIDE_RANGES.start);
 }
 function climbSteps(steps: number): void {
@@ -105,7 +107,7 @@ export const DIALS: Readonly<Record<DialId, Dial>> = {
 
 slider('dial', {
   snapshot(id) {
-    if (id === 'startHeight') return rollback(S.glide, 'startHeight');
+    if (id === 'startHeight') return rollback(S.glide, 'startHeight', 'from');
     return S.glide.wing ? rollback(S.glide, 'wing') : rollback(S, 'wing');
   },
   sideways: true,
@@ -122,7 +124,7 @@ const PULL = 1.5;
 let from = 0;
 let scale = 1;
 slider('glide-start', {
-  snapshot: () => rollback(S.glide, 'startHeight'),
+  snapshot: () => rollback(S.glide, 'startHeight', 'from'),
   start({ el }) {
     from = S.glide.startHeight;
     scale = Number(el.dataset['drop']) / (el.getBoundingClientRect().height || 1);

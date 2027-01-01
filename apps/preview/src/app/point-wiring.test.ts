@@ -4,8 +4,10 @@ import { fixtureBuild } from '~tests/forecast-fixture';
 
 const easePointIntoClearView = vi.hoisted(() => vi.fn(() => false));
 const lazyState = vi.hoisted(() => ({ failOnce: false }));
+const renderPointWindgram = vi.hoisted(() => vi.fn(() => () => {}));
 vi.mock('@av/windgram', () => ({
-  renderPointWindgram: () => () => {},
+  renderPointWindgram,
+  showPointPanel: () => true,
   disposePointWindgram: () => {}
 }));
 vi.mock('../features/lazy', async () => {
@@ -130,7 +132,7 @@ describe('point wiring history', () => {
     expect(stack).toHaveLength(2);
     expect(stack[0]!.state).toEqual({ avView: { kind: 'map' } });
     expect(new URLSearchParams(stack[0]!.search).has('site')).toBe(false);
-    expect(stack[1]!.state).toEqual({ avView: { kind: 'point', at: { lat: LAUNCH.lat, lon: LAUNCH.lon }, mode: 'card' } });
+    expect(stack[1]!.state).toEqual({ avView: { kind: 'point', at: { lat: LAUNCH.lat, lon: LAUNCH.lon }, mode: 'card', pushed: { card: true, expanded: false, full: false } } });
     expect(new URLSearchParams(stack[1]!.search).get('site')).toBe('45.80650,6.24560');
   });
 
@@ -141,6 +143,7 @@ describe('point wiring history', () => {
       { search: '?model=gfs&lat=45.8&lon=6.2&z=10', state: { avView: { kind: 'map' } } }
     ];
     let index = 0;
+    let blockPush = false;
     const back = vi.fn();
     const go = vi.fn();
     const location = {
@@ -158,6 +161,7 @@ describe('point wiring history', () => {
       search: () => stack[index]!.search,
       state: () => stack[index]!.state,
       push: (url, data) => {
+        if (blockPush) throw new DOMException('limited', 'SecurityError');
         stack.splice(index + 1);
         stack.push({ search: new URL(url, 'https://preview.test').search, state: data });
         index = stack.length - 1;
@@ -213,14 +217,20 @@ describe('point wiring history', () => {
     const commands = createCommands(ctx, ops);
     onTestFinished(() => point.feature.dispose());
 
+    const pushed = (step: 'card' | 'expanded' | 'full') => {
+      const view = history.readView();
+      return view?.kind === 'point' && !!view.pushed?.[step];
+    };
+
+    renderPointWindgram.mockClear();
     // 1. Open (pushed) -> expand (pushed) -> ← calls history.back(); ✕ on expanded calls history.go(-2).
     await point.open({ lat: LAUNCH.lat, lon: LAUNCH.lon }, 'card');
-    expect(point.cardPushed()).toBe(true);
-    expect(point.expandedPushed()).toBe(false);
+    expect(pushed('card')).toBe(true);
+    expect(pushed('expanded')).toBe(false);
     point.expand();
-    expect(point.expandedPushed()).toBe(true);
+    expect(pushed('expanded')).toBe(true);
 
-    commands.collapsePoint!();
+    commands.collapsePoint();
     expect(back).toHaveBeenCalledTimes(1);
     expect(go).not.toHaveBeenCalled();
 
@@ -232,13 +242,13 @@ describe('point wiring history', () => {
     point.close();
     expect(back).not.toHaveBeenCalled();
     expect(go).not.toHaveBeenCalled();
-    expect(point.cardPushed()).toBe(false);
-    expect(point.expandedPushed()).toBe(false);
+    expect(pushed('card')).toBe(false);
+    expect(pushed('expanded')).toBe(false);
 
     // 3. ✕ on an unexpanded pushed card calls history.back().
     stack.splice(1); index = 0;
     await point.open({ lat: LAUNCH.lat, lon: LAUNCH.lon }, 'card');
-    expect(point.cardPushed()).toBe(true);
+    expect(pushed('card')).toBe(true);
     commands.closePoint();
     expect(back).toHaveBeenCalledTimes(1);
     expect(go).not.toHaveBeenCalled();
@@ -248,7 +258,7 @@ describe('point wiring history', () => {
     back.mockClear(); go.mockClear();
     stack.splice(1); index = 0;
     await point.open({ lat: LAUNCH.lat, lon: LAUNCH.lon }, 'card', undefined, { push: false });
-    expect(point.cardPushed()).toBe(false);
+    expect(pushed('card')).toBe(false);
     commands.closePoint();
     expect(back).not.toHaveBeenCalled();
     expect(go).not.toHaveBeenCalled();
@@ -260,7 +270,7 @@ describe('point wiring history', () => {
     const gen = history.beginRestore();
     await point.open({ lat: LAUNCH.lat, lon: LAUNCH.lon }, 'card');
     history.endRestore(gen);
-    expect(point.cardPushed()).toBe(false);
+    expect(pushed('card')).toBe(false);
     commands.closePoint();
     expect(back).not.toHaveBeenCalled();
     expect(go).not.toHaveBeenCalled();
@@ -270,9 +280,9 @@ describe('point wiring history', () => {
     back.mockClear(); go.mockClear();
     stack.splice(1); index = 0;
     await point.open({ lat: LAUNCH.lat, lon: LAUNCH.lon }, 'card');
-    expect(point.cardPushed()).toBe(true);
+    expect(pushed('card')).toBe(true);
     await point.open(OTHER, 'card');
-    expect(point.cardPushed()).toBe(false);
+    expect(pushed('card')).toBe(false);
     commands.closePoint();
     expect(back).not.toHaveBeenCalled();
     expect(go).not.toHaveBeenCalled();
@@ -284,9 +294,9 @@ describe('point wiring history', () => {
     ctx.state.outlook = { from: 'icon-eu', requestedTime: null, cancel() {} };
     await point.open({ lat: LAUNCH.lat, lon: LAUNCH.lon }, 'card');
     point.expand();
-    expect(point.cardPushed()).toBe(false);
-    expect(point.expandedPushed()).toBe(false);
-    commands.collapsePoint!();
+    expect(pushed('card')).toBe(false);
+    expect(pushed('expanded')).toBe(false);
+    commands.collapsePoint();
     expect(back).not.toHaveBeenCalled();
     expect(go).not.toHaveBeenCalled();
     expect(store.view.point.value.expanded).toBe(false);
@@ -297,16 +307,32 @@ describe('point wiring history', () => {
     ctx.state.outlook = null;
 
     // 8. Full-screen Windgram: card -> expand -> full -> ← calls go(-2), ✕ calls go(-3);
-    //    toggling full OFF calls history.back() and clears fullPushed via applyHistory so ← calls back() and ✕ calls go(-2).
+    //    toggling full OFF calls history.back() and restores the previous entry via applyHistory so ← calls back() and ✕ calls go(-2).
     back.mockClear(); go.mockClear();
     stack.splice(1); index = 0;
     await point.open({ lat: LAUNCH.lat, lon: LAUNCH.lon }, 'card');
     point.expand();
     commands.togglePointFull();
     expect(stack).toHaveLength(4);
-    expect(point.fullPushed()).toBe(true);
+    expect(pushed('full')).toBe(true);
 
-    commands.collapsePoint!();
+    // Reload starts with a reserved card and the existing browser entry.
+    const reload = createStartup(location.search, null, false);
+    const restore = history.beginRestore();
+    point.close();
+    history.endRestore(restore);
+    store.writer.point(reload.initial.point);
+    ctx.state.pending = {
+      site: reload.query.site!, arriving: false,
+      view: { mode: 'expanded', chart: reload.query.view!, full: reload.query.full, span: reload.query.span! }
+    };
+    await ops.openPendingSite();
+    expect(stack).toHaveLength(4);
+    expect(store.view.point.value.full).toBe(true);
+    expect(new URLSearchParams(location.search).get('full')).toBe('1');
+    expect(pushed('full')).toBe(true);
+
+    commands.collapsePoint();
     expect(go).toHaveBeenCalledWith(-2);
     expect(back).not.toHaveBeenCalled();
 
@@ -324,10 +350,10 @@ describe('point wiring history', () => {
     index = 2;
     await ops.applyHistory();
     expect(store.view.point.value.full).toBe(false);
-    expect(point.fullPushed()).toBe(false);
+    expect(pushed('full')).toBe(false);
 
     back.mockClear(); go.mockClear();
-    commands.collapsePoint!();
+    commands.collapsePoint();
     expect(back).toHaveBeenCalledTimes(1);
     expect(go).not.toHaveBeenCalled();
 
@@ -336,6 +362,74 @@ describe('point wiring history', () => {
     expect(go).toHaveBeenCalledWith(-2);
     expect(back).not.toHaveBeenCalled();
     point.close();
+
+    // Escape and the grip must leave the same single card entry under the Windgram.
+    for (const collapse of [commands.backPoint, commands.collapsePoint]) {
+      stack.splice(1); index = 0;
+      await point.open(LAUNCH, 'card');
+      point.expand();
+      back.mockClear();
+      collapse();
+      if (back.mock.calls.length) { index--; await ops.applyHistory(); }
+      expect(store.view.point.value).toMatchObject({ open: true, expanded: false });
+      back.mockClear();
+      commands.closePoint();
+      expect(back).toHaveBeenCalledOnce();
+      index--;
+      await ops.applyHistory();
+      expect(store.view.point.value.open).toBe(false);
+    }
+
+    // Forward must restore the same Back steps, even when an entry gets replaced after restoration.
+    for (const full of [false, true]) {
+      stack.splice(1); index = 0;
+      await point.open(LAUNCH, 'card');
+      point.expand();
+      if (full) commands.togglePointFull();
+      // Exercise Forward after the lazy panel has mounted as well as during startup.
+      await vi.waitFor(() => expect(renderPointWindgram).toHaveBeenCalled());
+      const end = index;
+      while (index > (full ? 0 : 1)) { index--; await ops.applyHistory(); }
+      while (index < end) { index++; await ops.applyHistory(); }
+      expect(store.view.point.value).toMatchObject({ open: true, expanded: true, full });
+      ops.writeUrl('replace');
+      if (full) {
+        back.mockClear();
+        commands.backPoint();
+        expect(back).toHaveBeenCalledOnce();
+        index--; await ops.applyHistory();
+        expect(store.view.point.value).toMatchObject({ expanded: true, full: false });
+      }
+      back.mockClear();
+      commands.backPoint();
+      expect(back).toHaveBeenCalledOnce();
+      index--; await ops.applyHistory();
+      expect(store.view.point.value).toMatchObject({ open: true, expanded: false });
+      back.mockClear();
+      commands.closePoint();
+      expect(back).toHaveBeenCalledOnce();
+      index--; await ops.applyHistory();
+      expect(store.view.point.value.open).toBe(false);
+      expect(index).toBe(0);
+    }
+
+    // Failed pushes stay local. Neither a shared link nor a failed expansion owns a Back step.
+    for (const link of [false, true]) {
+      stack.splice(1); index = 0;
+      back.mockClear(); go.mockClear();
+      blockPush = true;
+      await point.open(LAUNCH, 'card', undefined, { push: !link });
+      point.expand();
+      commands.togglePointFull();
+      blockPush = false;
+      commands.backPoint();
+      commands.backPoint();
+      commands.closePoint();
+      expect(back).not.toHaveBeenCalled();
+      expect(go).not.toHaveBeenCalled();
+      expect(store.view.point.value.open).toBe(false);
+      expect(stack).toHaveLength(1);
+    }
 
     // 9. A card opened while a layer is closing owns no Back step, even after the browser pops the layer.
     stack.splice(1); index = 0;
@@ -355,11 +449,11 @@ describe('point wiring history', () => {
     await point.open(LAUNCH, 'card');
     point.expand();
     commands.togglePointFull();
-    expect(point.fullPushed()).toBe(true);
+    expect(pushed('full')).toBe(true);
     commands.togglePointFull();
     expect(store.view.point.value.full).toBe(false);
-    expect(point.fullPushed()).toBe(false);
-    commands.collapsePoint!();
+    expect(pushed('full')).toBe(false);
+    commands.collapsePoint();
     expect(store.view.point.value.expanded).toBe(false);
     commands.closePoint();
     expect(store.view.point.value.open).toBe(false);
@@ -466,9 +560,10 @@ describe('point wiring history', () => {
     await ops.openPendingSite();
     expect(store.view.point.value.open).toBe(true);
     expect(store.view.point.value.windOpen).toBe(true);
+    expect(new URLSearchParams(location.search).get('ribbon')).toBe('1');
 
     // First Escape/back() closes day wind and restores focus to .point-rose-btn while keeping card open
-    point.back();
+    commands.backPoint();
     expect(store.view.point.value.windOpen).toBe(false);
     expect(store.view.point.value.open).toBe(true);
     await new Promise(resolve => setTimeout(resolve, 0));
@@ -480,7 +575,7 @@ describe('point wiring history', () => {
     point.expand('windgram');
     expect(store.view.point.value.expanded).toBe(true);
     expect(store.view.point.value.windOpen).toBe(false);
-    point.back();
+    commands.backPoint();
     expect(store.view.point.value.expanded).toBe(false);
     expect(store.view.point.value.windOpen).toBe(false);
 
@@ -505,7 +600,7 @@ describe('point wiring history', () => {
     // Direct Windgram ('windgram' mode, F key) closes immediately on back() even if windOpen was true
     await point.open(OTHER, 'windgram');
     expect(store.view.point.value.expanded).toBe(true);
-    point.back();
+    commands.backPoint();
     expect(store.view.point.value.open).toBe(false);
     expect(store.view.point.value.windOpen).toBe(false);
   });

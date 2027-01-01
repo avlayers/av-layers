@@ -84,35 +84,35 @@ class Land implements Ground {
   readonly el = Object.assign(document.createElement('div'), { className: 'map-land' });
   readonly range = WHOLE_WORLD;
   readonly credits = CREDITS;
-  private readonly heights: string;
-  private photo: Photo | null = null;
-  private listener: () => void = () => {};
-  private ground: LandTheme;
+  readonly #heights: string;
+  #photo: Photo | null = null;
+  #listener: () => void = () => {};
+  #ground: LandTheme;
   /** Null until the size is known, and without WebGL. */
-  private map: LibreMap | null = null;
-  private isBroken = false;
-  private known: readonly Name[] = [];
+  #map: LibreMap | null = null;
+  #isBroken = false;
+  #known: readonly Name[] = [];
   /** The names in view can be others: a tile has arrived, or others are in view, which may come from memory without an event. */
-  private isStale = true;
-  private tiles = '';
+  #isStale = true;
+  #tiles = '';
   /** Versions of the picture: the latest one, and the one on the screen. */
-  private version = 0;
-  private shown = '';
+  #version = 0;
+  #shown = '';
   /** Sources with failed tiles, and how often in a row they were requested again. */
-  private readonly lost = new Set<string>();
-  private tries = 0;
-  private waiting: ReturnType<typeof setTimeout> | undefined;
+  readonly #lost = new Set<string>();
+  #tries = 0;
+  #waiting: ReturnType<typeof setTimeout> | undefined;
   constructor({ look, heights }: Omit<LandOptions, 'workerUrl'>) {
-    this.ground = look;
-    this.heights = heights;
-    addEventListener('online', this.again);
+    this.#ground = look;
+    this.#heights = heights;
+    addEventListener('online', this.#again);
   }
-  private start(density: number): LibreMap | null {
-    if (this.isBroken) return null;
+  #start(density: number): LibreMap | null {
+    if (this.#isBroken) return null;
     try {
       const map = new LibreMap({
         container: this.el,
-        style: landStyle(this.ground, this.heights, this.photo),
+        style: landStyle(this.#ground, this.#heights, this.#photo),
         interactive: false,
         attributionControl: false,
         /* the name of the whole map is on the stage */
@@ -125,75 +125,75 @@ class Land implements Ground {
       });
       map.on('data', event => {
         if (event.dataType !== 'source') return;
-        if (event.sourceId === NAMES) this.isStale = true;
-        this.version++;
-        this.listener();
+        if (event.sourceId === NAMES) this.#isStale = true;
+        this.#version++;
+        this.#listener();
       });
-      map.on('error', event => this.lose((event as { readonly sourceId?: string }).sourceId));
+      map.on('error', event => this.#lose((event as { readonly sourceId?: string }).sourceId));
       map.on('idle', () => {
-        if (!this.lost.size) this.tries = 0;
+        if (!this.#lost.size) this.#tries = 0;
       });
       return map;
     } catch {
-      this.isBroken = true;
+      this.#isBroken = true;
       return null;
     }
   }
-  private lose(source: string | undefined): void {
+  #lose(source: string | undefined): void {
     if (!source) return;
-    this.lost.add(source);
+    this.#lost.add(source);
     if (navigator.onLine === false) return;
-    this.waiting ??= setTimeout(this.again, PAUSES_MS[Math.min(this.tries, PAUSES_MS.length - 1)]);
+    this.#waiting ??= setTimeout(this.#again, PAUSES_MS[Math.min(this.#tries, PAUSES_MS.length - 1)]);
   }
-  private readonly again = (): void => {
-    clearTimeout(this.waiting);
-    this.waiting = undefined;
-    if (!this.lost.size || navigator.onLine === false) return;
-    this.tries++;
-    for (const id of this.lost) {
-      const source = this.map?.getSource(id) as Refillable | undefined;
+  readonly #again = (): void => {
+    clearTimeout(this.#waiting);
+    this.#waiting = undefined;
+    if (!this.#lost.size || navigator.onLine === false) return;
+    this.#tries++;
+    for (const id of this.#lost) {
+      const source = this.#map?.getSource(id) as Refillable | undefined;
       if (source?.url) source.setUrl?.(source.url);
       else if (source?.tiles) source.setTiles?.(source.tiles);
     }
-    this.lost.clear();
+    this.#lost.clear();
   };
   resize(_width: number, _height: number, density: number): void {
-    this.version++;
-    if (this.map) {
-      this.map.setPixelRatio(density);
-      this.map.resize();
-    } else this.map = this.start(density);
+    this.#version++;
+    if (this.#map) {
+      this.#map.setPixelRatio(density);
+      this.#map.resize();
+    } else this.#map = this.#start(density);
   }
   draw(view: View, size: Size): void {
-    if (!this.map) return;
+    if (!this.#map) return;
     const { x, y, k } = view;
     const { below, beside = 0 } = size;
     const { lat, lon } = latLon([x + beside / 2 / k, y + below / 2 / k]);
-    const now = [lat, lon, k, this.version].join();
-    if (now === this.shown) return;
-    this.shown = now;
+    const now = [lat, lon, k, this.#version].join();
+    if (now === this.#shown) return;
+    this.#shown = now;
     const tiles = tilesIn(view, size);
-    this.isStale ||= tiles !== this.tiles;
-    this.tiles = tiles;
-    this.map.jumpTo({ center: [lon, lat], zoom: zoomOf(k) });
-    this.map.redraw();
+    this.#isStale ||= tiles !== this.#tiles;
+    this.#tiles = tiles;
+    this.#map.jumpTo({ center: [lon, lat], zoom: zoomOf(k) });
+    this.#map.redraw();
   }
   look(next: LandTheme, photo: Photo | null = null): void {
-    if (next === this.ground && photo === this.photo) return;
-    this.ground = next;
-    this.photo = photo;
-    this.version++;
-    this.map?.setStyle(landStyle(next, this.heights, this.photo), { diff: true });
+    if (next === this.#ground && photo === this.#photo) return;
+    this.#ground = next;
+    this.#photo = photo;
+    this.#version++;
+    this.#map?.setStyle(landStyle(next, this.#heights, this.#photo), { diff: true });
   }
   names(): readonly Name[] {
-    if (this.isStale && this.map?.getSource(NAMES)) {
-      this.isStale = false;
-      this.known = namesIn(this.map);
+    if (this.#isStale && this.#map?.getSource(NAMES)) {
+      this.#isStale = false;
+      this.#known = namesIn(this.#map);
     }
-    return this.known;
+    return this.#known;
   }
   onChange(listener: () => void): void {
-    this.listener = listener;
+    this.#listener = listener;
   }
 }
 export function createLand({ workerUrl, ...options }: LandOptions): Ground {

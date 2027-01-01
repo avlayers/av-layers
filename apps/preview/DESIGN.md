@@ -1,8 +1,8 @@
 # Preview design system
 
 The styles, state and structure of v1. `pnpm lint` checks colours, state classes,
-breakpoints and `innerHTML`. `pnpm preview:screens` compares the map page with `main` and
-measures its touch targets.
+breakpoints and `innerHTML`. `pnpm smoke:resume` checks tap areas and actions
+in Chromium. `pnpm preview:screens` compares the map page with `main`.
 [Pilot workflows](../../docs/pilots.md) says who the app serves,
 [AGENTS.md](../../AGENTS.md#ui-text) how its text reads.
 
@@ -56,8 +56,9 @@ TSX callers share more than the class.
 - Focus shows in `--av-focus`. Inside a clipping box or on the map, inset it with
   `--av-focus-inset`. A control inside a drawn box puts the ring on the box.
 - Reduced motion stops every animation, so a busy control keeps a static cue.
-- Controls reach 44 px (`--av-hit`) through a pad around them. Where two touch, trim the
-  pads so they split the gap. Keep `overflow` visible on their ancestors.
+- Each action owns a 44 px target (`--av-hit`). Give adjacent actions separate cells.
+  Check that a tap on the edge does the same thing as a tap on the centre, even in a
+  scroll container. A neighbouring action in the same group is still a miss.
 
 ## Breakpoints
 

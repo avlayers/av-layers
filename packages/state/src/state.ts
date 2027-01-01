@@ -7,6 +7,7 @@ import {
   GLIDE_HEIGHTS_M,
   latLon,
   METRIC,
+  xy,
   type LatLon,
   type Limits,
   type Pos,
@@ -99,7 +100,7 @@ export interface GlideSettings extends Wing {
 }
 interface GlideState {
   /** The start, and its launch if it is one that was open. Null before the first glide. */
-  from: { readonly at: Pos; readonly spot: Spot | null } | null;
+  from: { readonly at: Pos; readonly spot: Spot | null; readonly pending?: RequestedPlace } | null;
   goal: Pos | null;
   /** m above the ground. */
   startHeight: number;
@@ -474,8 +475,17 @@ export function pickupPlan(): readonly Pos[] | Pos | null {
   if (S.pane === 'route') return S.route.points;
   return S.pane === 'glide' ? S.glide.goal : null;
 }
+/** A place keeps its coordinates through terrain and launch lookup. */
+type Selection = RequestedPlace | Spot;
+export const selectedPlace = (state: State): Selection | null => state.requested ?? openPlace(state);
 /** The open place, also while it is loading, or else the centre of the map. */
-export const middle = (): LatLon => S.requested ?? openPlace(S) ?? latLon([S.map.x, S.map.y]);
+export const middle = (): LatLon => selectedPlace(S) ?? latLon([S.map.x, S.map.y]);
+/** A flight uses the selected point, including a pending pin, before any fallback. */
+export function flightOrigin(fallback?: () => Spot | null): Pos {
+  const place = selectedPlace(S);
+  if (!place) return fallback?.()?.at ?? [S.map.x, S.map.y];
+  return 'at' in place ? place.at : xy(place.lat, place.lon);
+}
 /** The place whose time zone the clock shows: the start of the open route or glide, or else `middle()`. */
 export function clockPlace(): LatLon {
   if (S.pane === 'route') {

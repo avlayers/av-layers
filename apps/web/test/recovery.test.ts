@@ -1,14 +1,36 @@
 /** Late or rejected work must not leave a misleading forecast, position or confirmation. */
-import { expect, it, vi } from 'vitest';
-import { xy } from '@av/pilot';
-import { actText, momentText, msOf, S } from '@av/state';
+import { expect, it, onTestFinished, vi } from 'vitest';
+import { restore } from '@av/state/store';
+import { LOADING, ready } from '@av/feed';
+import { writeLink } from '@av/state/link';
+import { distance, placeId, xy } from '@av/pilot';
+import { actText, clockNow, momentText, msOf, S } from '@av/state';
+import { glideNow } from '../src/glide/model.ts';
 import { reportLink } from '../src/pages/settings/report.ts';
 import * as texts from '../src/share/text/index.ts';
 import { launchText } from '../src/share/text/launch.ts';
 import { routeText } from '../src/share/text/route.ts';
 import { linkTo } from '../src/share/send.ts';
 import { writeBack } from '../src/shell/writeback.ts';
-import { changed, find, go, open, pass, press, root, said, settle, tap, use } from './app.ts';
+import {
+  barsNow,
+  changed,
+  DESKTOP,
+  feed,
+  resize,
+  find,
+  go,
+  headText,
+  open,
+  pass,
+  press,
+  root,
+  said,
+  settle,
+  tap,
+  use
+} from './app.ts';
+import { calmWeek } from './weather.ts';
 
 it('leaves no pending save or storage listener on the next page', async () => {
   await open('open:elfer');
@@ -24,6 +46,67 @@ it('leaves no pending save or storage listener on the next page', async () => {
   expect(getItem).not.toHaveBeenCalled();
 });
 
+it.each(['button', 'keyboard', 'route'].flatMap(via => [true, false].map(pending => ({ via, pending }))))(
+  'uses the selected pin via $via, pending=$pending',
+  async ({ via, pending }) => {
+    const at = xy(47.10724, 11.20593);
+    if (pending) use(changed({ spot: () => LOADING }));
+    resize(DESKTOP);
+    await open('?lat=47.10&lon=11.30&z=11&site=47.10724,11.20593');
+    expect(!!S.requested).toBe(pending);
+    if (via === 'keyboard') await press('g');
+    else if (via === 'route') await go('route');
+    else await tap('[data-act=glide]');
+    const start = () => (via === 'route' ? S.route.points[0] : S.glide.from?.at);
+    expect(distance(start()!, at)).toBeLessThan(1);
+    use(feed);
+    await settle();
+    expect(distance(start()!, at)).toBeLessThan(1);
+    if (via !== 'route') {
+      expect(S.glide.startHeight).toBe(10);
+      expect(new URLSearchParams(writeLink(S, clockNow())).get('glide')).toContain('11.2059');
+    }
+  }
+);
+
+it.each([false, true])('settles a pending launch height without replacing an edit (edited=%s)', async edited => {
+  use(changed({ launches: () => LOADING }));
+  await open('?site=47.09860,11.32430', 'glide');
+  expect(S.glide.from).toBeTruthy();
+  if (edited) await go('dial:startHeight,3');
+  const height = edited ? S.glide.startHeight : 10;
+  if (!edited) expect(linkTo({})).toBeNull();
+  use(feed);
+  await settle();
+  expect(S.glide.startHeight).toBe(height);
+  expect(new URLSearchParams(writeLink(S, clockNow())).get('glidePolar')?.split(',')[2]).toBe(String(height));
+});
+
+it.each(['neighbour', 'closure', 'sectors'])('refreshes launch restrictions on reopening Glide (%s)', async update => {
+  const same = update !== 'neighbour';
+  const reversed = update === 'sectors';
+  const wind = calmWeek({ speed: 12 });
+  use(wind);
+  await open('open:elfer', 'glide', 'tap:195912,129480', 'dial:startHeight,3');
+  const { goal, startHeight } = S.glide;
+  const original = S.site!;
+  const { lon } = original;
+  const lat = original.lat + (same ? 0 : 0.0001);
+  const site = placeId({ lat, lon });
+  const launch = reversed
+    ? { ...original, faces: 225, sectors: [0, 0, 0, 0, 1, 2, 1, 0] as const }
+    : { ...original, lat, at: xy(lat, lon), id: same ? original.id : site, closed: true };
+  use(changed({ launches: () => ready(same ? [launch] : [original, launch]) }, wind));
+  // The old glide can still draw on the new feed before the pilot reopens the launch.
+  await settle();
+  await go('leave', `?site=${site}`, 'glide');
+  expect(headText()).toContain(reversed ? 'No-go, Tailwind' : 'No-go, Closed to PG');
+  expect(glideNow()?.start.spot).toEqual(launch);
+  expect(barsNow().some(bar => bar.verdict === 'ok')).toBe(false);
+  expect(new URLSearchParams(writeLink(S, clockNow())).get('glide')).toBe(site);
+  expect([S.glide.goal, S.glide.startHeight]).toEqual(same ? [goal, startHeight] : [null, 10]);
+});
+
 function locate() {
   const requests: { ok: PositionCallback; fail: PositionErrorCallback }[] = [];
   const geolocation = {
@@ -37,6 +120,24 @@ function locate() {
 const fix = (latitude: number, longitude: number) =>
   ({ coords: { latitude, longitude }, timestamp: Date.now() }) as GeolocationPosition;
 const centre = () => [S.map.x, S.map.y];
+it.each([0, 1000])('keeps an accepted GPS fix in the address and saved view after %i ms', async delay => {
+  const requests = locate();
+  await open();
+  localStorage.clear();
+  onTestFinished(() => localStorage.clear());
+  restore(localStorage, { language: 'de-AT', zone: 'Europe/Vienna', now: 0 });
+  onTestFinished(writeBack(root, localStorage));
+  await tap('[data-act=near]');
+  await pass(delay);
+  requests[0]!.ok(fix(47.3, 11.47));
+  await pass(2000);
+  expect(centre()).toEqual(xy(47.3, 11.47));
+  const query = new URLSearchParams(location.search);
+  expect([query.get('lat'), query.get('lon')]).toEqual(['47.3000', '11.4700']);
+  await open();
+  restore(localStorage, { language: 'de-AT', zone: 'Europe/Vienna', now: 0 });
+  expect(centre()).toEqual(xy(47.3, 11.47));
+});
 it('ignores yesterday’s fix and does not take back the map after a pan', async () => {
   const requests = locate();
   await open();

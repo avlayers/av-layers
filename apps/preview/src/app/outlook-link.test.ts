@@ -50,7 +50,7 @@ interface Options { from?: ModelId; site?: boolean; outside?: boolean; zoom?: nu
 
 function setup({ from = AUTO_MODEL_ID, site = false, outside = false, zoom = 10, route = false }: Options = {}) {
   auto.build = iconEu; auto.calls = 0; windgram.frames.length = 0; windgram.onFrame = null;
-  const location = { search: `?model=${from}&lat=${ZURICH.lat}&lon=${ZURICH.lon}&z=10` };
+  const location = new URL(`https://preview.test/?model=${from}&lat=${ZURICH.lat}&lon=${ZURICH.lon}&z=10`);
   let historyState: unknown = { avView: { kind: 'map' } };
   const writes: string[] = [];
   vi.stubGlobal('window', { location, history: { get state() { return historyState; } } });
@@ -116,7 +116,7 @@ function setup({ from = AUTO_MODEL_ID, site = false, outside = false, zoom = 10,
     siteChanged: () => ops.writeUrl('replace'),
     viewChanged: mode => ops.writeUrl(mode),
     pointMoved: () => {},
-    onWindgramExit: () => state.outlook?.exit?.()
+    onPointIntent: action => state.outlook?.exit?.(action)
   });
   onTestFinished(() => { wiring.feature.dispose(); ctx.forecastSession.dispose(); });
   const flush = async () => {
@@ -179,6 +179,62 @@ describe('the regional link to the GFS outlook', () => {
   beforeEach(() => vi.useFakeTimers({ now: NOW }));
   afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); });
 
+  it.each(['close', 'another point', 'Back', 'model'])('respects %s while the GFS outlook is loading', async action => {
+    const t = setup({ from: 'icon-eu' });
+    await t.start();
+    await t.settleUntil(t.wiring.open(SITE, 'card', undefined, { push: false }));
+    const pending = openLinkDay(t.ctx, t.commands, MONDAY);
+    await t.flush();
+    expect(t.state.outlook?.from).toBe('icon-eu');
+    if (action === 'close') t.commands.closePoint();
+    const picked = action === 'another point' ? t.wiring.open(ZURICH) : undefined;
+    if (action === 'model') await t.commands.selectModel('icon-eu');
+    if (action === 'Back') {
+      t.setHistoryState({ avView: { kind: 'map' } });
+      await t.ops.applyHistory();
+    }
+    t.resolveGfs();
+    await t.settleUntil(Promise.all([pending, picked]));
+    expect(t.wiring.at()).toEqual(action === 'another point' ? ZURICH : action === 'model' ? SITE : null);
+    if (action === 'close' || action === 'Back') {
+      expect(t.url('site')).toBeNull();
+      const share = t.ops.shareUrl?.();
+      expect(share).toBeTruthy();
+      expect(new URL(share!).searchParams.has('site')).toBe(false);
+    }
+    expect(t.store.view.point.value.expanded).toBe(false);
+    expect([t.model(), t.shown(), t.urlModel(), t.state.outlook]).toEqual(['icon-eu', 'icon-eu', 'icon-eu', null]);
+  });
+
+  it('keeps the collapsed card in the URL when leaving a pending GFS switch', async () => {
+    const t = setup({ from: 'icon-eu' });
+    await t.start();
+    await t.settleUntil(t.wiring.open(SITE, 'expanded', undefined, { push: false }));
+    expect(t.url('view')).toBe('windgram');
+    const pending = openLinkDay(t.ctx, t.commands, MONDAY);
+    await t.flush();
+    t.commands.collapsePoint();
+    t.resolveGfs();
+    await t.settleUntil(pending);
+    expect(t.store.view.point.value).toMatchObject({ open: true, expanded: false });
+    expect(t.url('site')).toBe('47.30000,8.60000');
+    expect(t.url('view')).toBeNull();
+  });
+
+  it('keeps the first point picked while the map waits for GFS', async () => {
+    const t = setup({ from: 'icon-eu' });
+    await t.start();
+    const pending = openLinkDay(t.ctx, t.commands, MONDAY);
+    await t.flush();
+    const picked = t.wiring.open(SITE);
+    await t.flush();
+    t.resolveGfs();
+    await t.settleUntil(Promise.all([pending, picked]));
+    expect(t.wiring.at()).toEqual(SITE);
+    expect(t.store.view.point.value.expanded).toBe(false);
+    expect([t.shown(), t.urlModel(), t.state.outlook]).toEqual(['icon-eu', 'icon-eu', null]);
+  });
+
   it('opens a direct Windgram on the link day\'s 13:00 GFS frame, keeps Auto in the URL, and returns to Auto on Back', async () => {
     const t = setup();
     await t.start();
@@ -191,7 +247,7 @@ describe('the regional link to the GFS outlook', () => {
     expect(zoneClock(Date.parse(t.ctx.build()!.manifest.frames.find(frame => frame.id === TARGET)!.validTime), 'Europe/Zurich')).toEqual({ day: MONDAY, minute: 13 * 60 });
     expect(t.urlModel()).toBe(AUTO_MODEL_ID);
     // In-app Back closes the direct Windgram, and the model returns to Auto on the regional build.
-    t.wiring.back();
+    t.commands.backPoint();
     await t.settleAll();
     expect(t.store.view.point.value.open).toBe(false);
     expect([t.model(), t.shown(), t.state.outlook]).toEqual([AUTO_MODEL_ID, 'icon-eu', null]);
@@ -209,7 +265,7 @@ describe('the regional link to the GFS outlook', () => {
     expect(t.series.frameId).toBe(TARGET);
     expect(windgram.frames.at(-1)).toBe(TARGET);
     expect(t.urlModel()).toBe('icon-eu');
-    t.wiring.back();
+    t.commands.backPoint();
     await t.settleAll();
     expect([t.model(), t.shown()]).toEqual(['icon-eu', 'icon-eu']);
     expect(t.store.view.point.value).toMatchObject({ open: true, expanded: false });
@@ -225,7 +281,7 @@ describe('the regional link to the GFS outlook', () => {
     await t.tap();
     expect(t.series.frameId).toBe(TARGET);
     expect(t.store.view.point.value.expanded).toBe(true);
-    t.wiring.back();
+    t.commands.backPoint();
     await t.settleAll();
     expect([t.model(), t.shown()]).toEqual([AUTO_MODEL_ID, 'icon-eu']);
     expect(t.store.view.point.value).toMatchObject({ open: true, expanded: false });
@@ -272,7 +328,7 @@ describe('the regional link to the GFS outlook', () => {
     await t.tap();
     await t.settleUntil(t.commands.selectModel('icon-eu'));
     expect(t.state.outlook).toBeNull();
-    t.wiring.back();
+    t.commands.backPoint();
     await t.settleAll();
     expect([t.model(), t.shown()]).toEqual(['icon-eu', 'icon-eu']);
     expect(t.writes.filter(mode => mode === 'push')).toHaveLength(1);
@@ -315,7 +371,7 @@ describe('the regional link to the GFS outlook', () => {
     await t.settleAll();
     expect([t.ctx.selectedFrame(), t.ctx.intent().requestedTime]).toEqual([picked.id, picked.validTime]);
     expect([t.urlModel(), t.url('t'), t.url('run')]).toEqual(['icon-eu', urlTime, null]);
-    t.wiring.back();
+    t.commands.backPoint();
     await t.settleAll();
     expect([t.model(), t.shown()]).toEqual(['icon-eu', 'icon-eu']);
     expect([t.ctx.selectedFrame(), t.ctx.intent().requestedTime]).toEqual([mapHour, requested]);

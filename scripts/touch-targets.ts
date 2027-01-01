@@ -1,30 +1,23 @@
 /**
- * Controls whose 44 px target misses: `elementFromPoint` 21.5 px from the centre on each axis must hit the
- * control (its `::before` counts) or a neighbour in a `[role=group]`, `aside` or `section` holding both, and the
- * centre must not fall to another control's pad. Probes off screen or on an open popover, and controls under another layer, pass.
- * Exempt: MapLibre's controls, inline disclosures and text links, and the Windgram key at the foot of its scroll box.
+ * Hit-test visible actions at the centre and the four extremes of a 44 px target.
+ * Chromium tests a CSS pixel starting at the given coordinate. Sample the first
+ * and last pixel, so adjacent 44 px buttons can meet without sharing a pixel.
  */
 function missedTargets(): string[] {
-  const CONTROL = 'button, summary, [role="button"], a[href], .launches-shell :is(input, select, [role="slider"])';
-  const NEIGHBOUR = `${CONTROL}, [role="slider"]`;
-  const EXEMPT = '.maplibregl-ctrl, .sr-only, details:not(.pop) > summary, .av-windgram-key-btn';
-  const controls = [...document.querySelectorAll<HTMLElement>(CONTROL)].filter(control => {
+  const selector = 'button, summary, [role="button"], a[href], .launches-shell :is(input, select, [role="slider"])';
+  const exempt = '.maplibregl-ctrl, .sr-only, [inert], details:not(.pop) > summary';
+  const name = (el: Element) => el.id ? `#${el.id}` : `${el.tagName.toLowerCase()}.${[...el.classList].join('.')}[${el.getAttribute('aria-label') ?? el.textContent?.trim().slice(0, 20)}]`;
+  const modal = document.querySelector('[aria-modal="true"]:not([hidden])');
+  const probes = [['centre', 0, 0], ['left', -22, 0], ['right', 21, 0], ['up', 0, -22], ['down', 0, 21]] as const;
+  const misses: string[] = [];
+  for (const control of document.querySelectorAll<HTMLElement>(selector)) {
+    if (modal && !modal.contains(control) && !control.closest('.toasts')) continue;
     const box = control.getBoundingClientRect();
-    return box.width > 2 && box.height > 2 && control.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !control.closest(EXEMPT)
-      && !(control.tagName === 'A' && getComputedStyle(control).display === 'inline');
-  });
-  const name = (control: Element) => control.id ? `#${control.id}` : `${control.tagName.toLowerCase()}.${[...control.classList].join('.')}[${control.getAttribute('aria-label') ?? control.textContent?.trim().slice(0, 20)}]`;
-  // A neighbour counts when one set holds both.
-  const GROUP = '[role="group"], aside, section';
-  return controls.flatMap(control => {
-    const box = control.getBoundingClientRect(), x = box.left + box.width / 2, y = box.top + box.height / 2;
-    const top = document.elementFromPoint(x, y);
-    if (!control.contains(top)) {
-      // A control whose pad alone reaches the centre takes its taps; a control or layer over the box covers it.
-      const other = top?.closest(NEIGHBOUR), at = other?.getBoundingClientRect();
-      const apart = at && (at.right <= box.left || at.left >= box.right || at.bottom <= box.top || at.top >= box.bottom);
-      return other && apart ? [`${name(control)} centre taken by ${name(other)}`] : [];
-    }
+    if (box.width <= 2 || box.height <= 2 || control.closest(exempt)
+      || !control.checkVisibility({ visibilityProperty: true, opacityProperty: true })
+      || (control.tagName === 'A' && getComputedStyle(control).display === 'inline')) continue;
+    const x = box.left + box.width / 2, y = box.top + box.height / 2;
+    // Only allow clipping if the user can actually scroll that pixel into view.
     const offScroll = (px: number, py: number) => {
       for (let sc = control.parentElement; sc; sc = sc.parentElement) {
         const s = getComputedStyle(sc), r = sc.getBoundingClientRect();
@@ -33,20 +26,17 @@ function missedTargets(): string[] {
       }
       return false;
     };
-    const misses = [[-21.5, 0], [21.5, 0], [0, -21.5], [0, 21.5]].filter(([dx, dy]) => {
-      const px = x + dx!, py = y + dy!;
-      if (px < 0 || py < 0 || px >= innerWidth || py >= innerHeight || offScroll(px, py)) return false;
+    for (const [edge, dx, dy] of probes) {
+      const px = x + dx, py = y + dy;
+      if (px < 0 || py < 0 || px >= innerWidth || py >= innerHeight) continue;
       const hit = document.elementFromPoint(px, py);
-      if (!hit || control.contains(hit)) return false;
-      // An open popover over the probe covers it, and a summary's own popover sits beside it.
-      const pop = hit.closest('details[open]');
-      if (pop && (!pop.contains(control) || control.parentElement === pop)) return false;
-      const other = hit.closest(NEIGHBOUR);
-      for (let set = control.closest(GROUP); other && set; set = set.parentElement?.closest(GROUP) ?? null) if (set.contains(other)) return false;
-      return true;
-    });
-    return misses.length ? [`${name(control)} ${Math.round(box.width)}×${Math.round(box.height)} ${misses.map(([dx, dy]) => dx ? (dx < 0 ? 'left' : 'right') : dy! < 0 ? 'up' : 'down').join(' ')}`] : [];
-  });
+      if (control.contains(hit) || offScroll(px, py)) continue;
+      const pop = hit?.closest('details[open] > .pop-body');
+      if (pop && !pop.contains(control)) continue;
+      misses.push(`${name(control)} ${edge} → ${hit ? name(hit.closest(selector) ?? hit) : 'nothing'}`);
+    }
+  }
+  return misses;
 }
 /** `missedTargets` as page source; tsx wraps inner functions in `__name`, which the page lacks. */
 export const MISSED_TARGETS = `(() => { const __name = f => f; return (${missedTargets})(); })()`;

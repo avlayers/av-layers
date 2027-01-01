@@ -6,6 +6,7 @@ import {
   dataVersion,
   invalidate,
   isMapMoving,
+  receivingLink,
   render,
   reset,
   routeRun,
@@ -24,7 +25,7 @@ export function writeBack(root: HTMLElement, store: Store | null): () => void {
   const controller = new AbortController();
   const { signal } = controller;
   let waiting: ReturnType<typeof setTimeout> | undefined;
-  let checked: ReturnType<Links['routeExport']>['kind'] = 'ordinary';
+  let checked: ReturnType<Links['planExport']>['kind'] = 'ordinary';
   let version = 0;
   /* no first paint writes a link: the writer loads with the first change, and the address keeps the opened link until then */
   let links: Links | undefined;
@@ -43,7 +44,7 @@ export function writeBack(root: HTMLElement, store: Store | null): () => void {
     waiting = undefined;
     if (!save(store, refresh)) toast('save', 'Saving failed on this device');
     /* the address of an opened link stays as it is */
-    if (S.full === 'shared' || S.full === 'pickup') return;
+    if (receivingLink()) return;
     if (!links) return void loading!.then(soon);
     const { kind, query } = links.prepareLink(S, clockNow(), { run: routeRun() });
     checked = kind;
@@ -72,7 +73,8 @@ export function writeBack(root: HTMLElement, store: Store | null): () => void {
   const stopDraw = beforeDraw(() => {
     if (!links || waiting !== undefined || checked === 'ordinary' || version === dataVersion()) return;
     version = dataVersion();
-    if (links.routeExport(S, clockNow(), routeRun()).kind !== checked) soon();
+    // Glide can settle later in this same draw when its module loaded after the address writer.
+    if (S.pane === 'glide' || links.planExport(S, clockNow(), routeRun()).kind !== checked) soon();
   });
   const unwatch = watch(soon);
   function onStorage(event: StorageEvent): void {

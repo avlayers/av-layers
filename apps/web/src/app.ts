@@ -1,6 +1,6 @@
 /** Starts the app and draws the screen. */
 import { h, render as renderInto } from 'preact';
-import type { Feed } from '@av/feed';
+import { loadWithRetry, type Feed } from '@av/feed';
 import type { Ground } from '@av/map';
 import {
   beat,
@@ -25,7 +25,7 @@ import { prepareViews } from './parts/panes.ts';
 import { settle } from './parts/pane/index.ts';
 import './places/commands.ts';
 import { completeSaved, updatePlace } from './places/open.ts';
-import { listenKeysSoon, warmUp } from './register.ts';
+import { keys, warmUp } from './register.ts';
 import { App } from './shell/App.tsx';
 import { keepBack, listenBack } from './shell/backbutton.ts';
 import { followFocus } from './shell/focus.ts';
@@ -82,9 +82,9 @@ export function start({ root, feed, ground, begin, settled = Promise.resolve() }
   const draw = (finish: () => void) => drawApp(root, finish);
   setDraw(() => drawScreen(draw));
   onTrend(() => beat('page'));
-  listen(root);
+  listen(root, keys);
   listenBack();
-  void listenKeysSoon(root);
+  void loadWithRetry(keys.load);
   void settled.then(() => {
     if (!isSavingData()) whenIdle(() => void warmUp());
   });

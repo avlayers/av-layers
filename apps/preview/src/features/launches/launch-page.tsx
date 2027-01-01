@@ -34,20 +34,19 @@ import { compassPoint, displayedGustSpeed, displayedWindSpeed, windSpeedUnitLabe
 import { solarPosition } from '@av/solar';
 import { formatShortDayLabel, type PointViewMode, type WindgramTheme } from '@av/windgram';
 import { cardAirspace, frameLimitHour, type ChartAirspace } from '@av/windgram/airspace';
-import { mountLaunchDeck, type LaunchDeckController } from '@av/windgram/launch-deck';
+import { LaunchCharts, type ChartControls } from './launch-charts';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { AltitudeReference } from '../../layers/registry';
 import type { MapTheme } from '../../themes/registry';
 import { Glyph } from '../../ui/glyphs';
 import { TermTip } from '../../ui/term-tip';
+import { onResume, useLaunchSite } from './use-launch-site';
 import { createLaunchSeries, hasMapFrame } from './launch-series';
 import { expiryMs, modelDisplayName } from '../forecast/forecast-controller';
 import { useForecastController } from '../forecast/use-forecast-controller';
 import { ParentCheck } from '../point/parent-check';
 import { airspaceAt, UNKNOWN_AIRSPACE } from '../airspace/airspace-query';
 import { resetAirspacePresence } from '../airspace/airspace-tiles';
-import { constrainedNetwork } from '../../platform/connection';
-import { whenIdle } from '../../platform/idle';
 import { online } from '../../platform/network';
 import { readStored } from '../../platform/storage';
 import { FIELDS_STORAGE_KEY, storedAirspace } from '../controls/field-overlays';
@@ -60,16 +59,14 @@ import type { PointHour } from '../point/point-session';
 import { pointSky, WeatherIcon } from '../point/point-weather';
 import { AirspaceBox, assessedHourPresentation, cardHour, cardWeekday, DayStrip, EdgeBadge, gustWindowLabel, hazardCue, Ceiling, ShearBadge, TierPill, Verdict, WindRose } from '../point/point-widgets';
 import { climbSwatch } from '../point/tier-colours';
-import { deviceWithdrawals, hasPacks, packsSupported } from '../packs/pack-flag';
-import { defaultName, UNSAVED_PLACES, type SavedPlace } from '../sites/saved-places';
-import { hasSiteTile } from '@av/client/site-inventory';
-import { siteTileAt as tileKey } from '@av/client/sites';
-import { groundAlong } from '../route/route-ground';
+import { deviceWithdrawals, packsSupported } from '../packs/pack-flag';
+import type { SavedPlace } from '../sites/saved-places';
 import { type Site } from '../sites/site-catalog';
 import { formatAway, nearestSites } from '../sites/site-search';
 import { catalogSlugIndex } from '../sites/site-slug';
 import type { LaunchCatalog } from '../sites/launch-catalog';
 import { firstVisitTime } from '../timeline/arrival-hour';
+import { LaunchBar } from './launch-bar';
 import { DisplaySettingsPopover } from './display-settings';
 import { launchDirectoryUrl, launchPageUrl, mapUrlForLaunch, syncBrowserPath, type LaunchRoute } from './launch-route';
 
@@ -96,19 +93,6 @@ export interface LaunchPageProps {
 }
 
 const USABLE_PROBE_STATUSES = new Set(['valid', 'no-usable-lift', 'not-evaluated', 'hazard']);
-const SITE_TILE_WAIT_MS = 8_000;
-
-/** Merge a saved/earlier launch record under a newer online record without losing directions or leaking `own`. */
-function mergeSaved(saved: Site | null, online: Site): Site {
-  if (!saved) return online;
-  const { own: _, wind, windEstimated, ...rest } = saved;
-  return { ...rest, ...(online.wind === undefined && wind !== undefined ? { wind, ...(windEstimated ? { windEstimated } : {}) } : {}), ...online };
-}
-
-function patchReadySite(current: SiteLookup, next: Site): SiteLookup {
-  return current.kind === 'ready' ? { kind: 'ready', site: mergeSaved(current.site, next) } : current;
-}
-
 /** Fallback for Auto on LaunchPage when `resolveAutoBuild` finds no map-horizon model covering `validTimeMs`. */
 async function resolvePointHorizonBuild(
   api: Pick<ForecastClient, 'catalog' | 'latest' | 'sample'>,
@@ -188,15 +172,6 @@ function trackScroll(main: HTMLElement) {
   };
 }
 
-function onResume(check: () => void) {
-  const events = new AbortController(), options = { signal: events.signal };
-  const run = () => { if (document.visibilityState === 'visible' && navigator.onLine !== false) check(); };
-  window.addEventListener('pageshow', run, options);
-  document.addEventListener('visibilitychange', run, options);
-  window.addEventListener('online', run, options);
-  return () => events.abort();
-}
-
 interface PreviousHour {
   readonly point: GeoPoint;
   readonly buildId: string;
@@ -259,14 +234,6 @@ function WindHours({ build, series, frameId, site, sectorsUnknown, units, timeZo
   );
 }
 
-type SiteLookup =
-  | { readonly kind: 'loading'; readonly site?: never }
-  | { readonly kind: 'missing'; readonly site?: never }
-  | { readonly kind: 'error'; readonly site?: never }
-  | { readonly kind: 'ready'; readonly site: Site };
-
-const loadingSite: SiteLookup = { kind: 'loading' };
-
 export function LaunchPage({
   route,
   apiBaseUrl,
@@ -293,23 +260,16 @@ export function LaunchPage({
   }), [api]);
   useLayoutEffect(() => () => stream.reset(), [stream]);
   const loadHeld = useCallback(() => import('../packs/launch-offline').then(m => m.fromPack(apiBaseUrl)), [apiBaseUrl]);
-  const [{ kind: siteState, site }, setSiteLookup] = useState<SiteLookup>(loadingSite);
-  const [directionsUnknown, setDirectionsUnknown] = useState(false);
-  const [siteAttempt, setSiteAttempt] = useState({ lookup });
-  const retrySite = useCallback(() => setSiteAttempt({ lookup: null }), []);
   const [Download, setDownload] = useState<typeof import('../packs/launch-offline').LaunchDownload | null>(null);
   const [starred, setStarred] = useState(false);
   const [worldLoaded, setWorldLoaded] = useState(catalog.worldLoaded);
+  const { result, retrySite } = useLaunchSite(catalog, route, lookup, worldLoaded);
+  const { kind: siteState, site } = result;
   const [reference, setReference] = useState<AltitudeReference>(route.reference);
   const [span, setSpan] = useState<PointViewMode>(route.span ?? '3d');
   const [previous, setPrevious] = useState<PreviousHour | null>(null);
   const [visibleDays, setVisibleDays] = useState<readonly string[] | null>(null);
   const [airspace, setAirspace] = useState<readonly ChartAirspace[]>([]);
-  const [hasSounding, setHasSounding] = useState(true);
-  const [copyState, setCopyState] = useState<'copied' | { manual: string } | null>(null);
-  const copyButton = useRef<HTMLButtonElement>(null);
-  const manualLink = useRef<HTMLInputElement>(null);
-  const copyVersion = useRef<symbol | null>(null);
   const scrub = useRef<AbortSignal>();
   const [parentClearKey, setParentClearKey] = useState('');
   const [windOpen, setWindOpen] = useState(false);
@@ -319,19 +279,12 @@ export function LaunchPage({
     if (content.current) saveScroll(content.current);
     navigate(url);
   }
-  const windgramHost = useRef<HTMLDivElement>(null);
-  const windgramKeyHost = useRef<HTMLDivElement>(null);
-  const meteogramHost = useRef<HTMLDivElement>(null);
-  const meteogramKeyHost = useRef<HTMLDivElement>(null);
-  const soundingHost = useRef<HTMLDivElement>(null);
-  const soundingHourHost = useRef<HTMLSpanElement>(null);
-  const soundingKeyHost = useRef<HTMLDivElement>(null);
   const modelsHost = useRef<HTMLDivElement>(null);
 
-  const deckRef = useRef<LaunchDeckController | null>(null);
+  const deckRef = useRef<ChartControls>(null);
   const compareRef = useRef<ModelComparison | null>(null);
   const [modelsNear, setModelsNear] = useState(typeof IntersectionObserver !== 'function');
-  const copyTimerRef = useRef<number | null>(null);
+
 
   const siteLat = site?.lat ?? null;
   const siteLon = site?.lon ?? null;
@@ -421,7 +374,6 @@ export function LaunchPage({
   const resetForecast = useCallback(() => {
     stream.reset();
     setVisibleDays(null);
-    setHasSounding(true);
   }, [stream]);
 
   // One UTC per view, including Back/Forward on the same launch and run.
@@ -461,79 +413,13 @@ export function LaunchPage({
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [interactive]);
 
-  // 1. Resolve launch from slug or @lat,lon
   useEffect(() => {
-    let active = true;
-    let tileTimer: ReturnType<typeof setTimeout> | undefined;
     resetForecast();
-    controller.reset({ model: routeSyncedRef.current.model, run: routeSyncedRef.current.run, requestedTime: routeSyncedRef.current.validTime });
-    setSiteLookup(loadingSite);
-    setDirectionsUnknown(false);
+    const { model, run, validTime } = routeSyncedRef.current;
+    controller.reset({ model, run, requestedTime: validTime });
     setWindOpen(false);
     setAirspace([]);
-
-    const resolve = async () => {
-      let fallback: Site | null = null;
-      if (route.slug && hasPacks() && packsSupported()) {
-        fallback = await import('../packs/launch-offline').then(module => module.savedLaunch(route.slug!)).catch(() => null);
-        if (!active) return;
-        if (fallback) {
-          setSiteLookup({ kind: 'ready', site: fallback });
-          if (!navigator.onLine) return;
-        }
-      }
-      const spot = spotLat !== null && spotLon !== null ? { lat: spotLat, lon: spotLon } : null;
-      let found: Site;
-      let needsTile = false;
-      if (spot) {
-        const key = tileKey(spot.lat, spot.lon);
-        await Promise.race([
-          catalog.loadTile(key),
-          new Promise<void>(done => { tileTimer = setTimeout(done, SITE_TILE_WAIT_MS); })
-        ]);
-        clearTimeout(tileTimer);
-        if (!active) return;
-        const resolved = catalog.at(spot);
-        found = resolved ? mergeSaved(fallback, resolved) : fallback ?? { ...spot, name: defaultName(spot), own: true };
-        needsTile = !fallback && hasSiteTile(key) && !catalog.hasLoadedTile(key);
-      } else {
-        const launch = await (siteAttempt.lookup ?? catalog.resolveSlug(route.slug ?? ''));
-        if (!active) return;
-        if (!launch) {
-          if (!fallback) setSiteLookup({ kind: launch === null ? 'missing' : 'error' });
-          return;
-        }
-        const key = tileKey(launch.lat, launch.lon);
-        const loaded = catalog.hasLoadedTile(key);
-        const resolved = loaded ? catalog.launchAt(launch) ?? launch : launch;
-        found = mergeSaved(fallback, resolved);
-        needsTile = !fallback && hasSiteTile(key) && !catalog.hasDirections(launch) && !loaded;
-      }
-      setSiteLookup({ kind: 'ready', site: found });
-      setDirectionsUnknown(needsTile);
-      if (catalog.worldLoaded) setWorldLoaded(true);
-    };
-    resolve();
-    return () => { active = false; clearTimeout(tileTimer); };
-  }, [catalog, controller, resetForecast, route.slug, siteAttempt, spotLat, spotLon]);
-
-  // Load missing tile directions (legacy shards, directory navigation, or failed/stalled tiles) and retry on resume.
-  useEffect(() => {
-    if (!directionsUnknown || siteLat === null || siteLon === null) return;
-    let active = true;
-    const key = tileKey(siteLat, siteLon);
-    const at = { lat: siteLat, lon: siteLon };
-    const read = async (force: boolean) => {
-      await catalog.loadTile(key, force);
-      if (!active || !catalog.hasLoadedTile(key)) return;
-      const tiled = route.spot ? catalog.at(at) : catalog.launchAt(at);
-      if (tiled) setSiteLookup(current => patchReadySite(current, tiled));
-      setDirectionsUnknown(false);
-    };
-    void read(false);
-    const stop = onResume(() => { void read(true); });
-    return () => { active = false; stop(); };
-  }, [catalog, directionsUnknown, route.spot, siteLat, siteLon]);
+  }, [catalog, controller, resetForecast, route.slug, spotLat, spotLon]);
 
   const discovering = forecastState.kind === 'loading';
   const connected = online.value;
@@ -544,20 +430,12 @@ export function LaunchPage({
       void catalog.loadWorld().then(() => {
         if (!active || !catalog.worldLoaded) return;
         setWorldLoaded(true);
-        const enriched = route.spot && catalog.at(route.spot);
-        if (enriched) setSiteLookup(current => patchReadySite(current, enriched));
       });
     };
     const timer = discovering ? setTimeout(run, 10_000) : undefined;
     if (!discovering) run();
     return () => { active = false; clearTimeout(timer); };
-  }, [catalog, connected, discovering, route.spot, siteState, worldLoaded]);
-
-  useEffect(() => {
-    if (siteState !== 'error') return;
-    window.addEventListener('online', retrySite);
-    return () => window.removeEventListener('online', retrySite);
-  }, [retrySite, siteState]);
+  }, [catalog, connected, discovering, siteState, worldLoaded]);
 
   // Update document title
   useEffect(() => {
@@ -606,56 +484,14 @@ export function LaunchPage({
     else if (switchError) stream.resume(frameId);
   }, [expired, frameId, isSwitching, series, seriesError, seriesLoading, span, stream, switchError]);
 
-  // The hill's terrain tiles (130-480 kB) wait until the forecast has loaded and the page idles; Save-Data skips them.
-  const [hillReady, setHillReady] = useState(false);
-  useEffect(() => {
-    if (hillReady || !series || seriesLoading || constrainedNetwork()) return;
-    return whenIdle(() => setHillReady(true));
-  }, [hillReady, series, seriesLoading]);
-
-  // 5. Mount & refresh the synchronized Windgram + Meteogram + Skew-T deck
-  useEffect(() => {
-    if (!build || expired || siteLat === null || siteLon === null || !series || !windgramHost.current || !meteogramHost.current || !soundingHost.current) return;
-    const opts = {
-      point: { lat: siteLat, lon: siteLon },
-      frameId,
-      unitSystem: units,
-      theme: wgTheme,
-      timeZone,
-      launch: site,
-      groundAlong: hillReady ? groundAlong : undefined,
-      airspace,
-      totalFrames,
-      loading: seriesLoading,
-      viewMode: span,
-      onFrame: selectFrame,
-      onViewModeChange: setSpan,
-      onRequestFullHorizon: () => { if (interactive()) stream.extend(frameId); },
-      onVisibleDaysChange: setVisibleDays,
-      onSoundingAvailable: setHasSounding,
-      above: reference === 'agl',
-      onAboveChange: (above: boolean) => setReference(above ? 'agl' : 'msl')
-    } as const;
-    if (!deckRef.current) {
-      deckRef.current = mountLaunchDeck({
-        windgram: windgramHost.current,
-        windgramKey: windgramKeyHost.current,
-        meteogram: meteogramHost.current,
-        meteogramKey: meteogramKeyHost.current,
-        sounding: soundingHost.current,
-        soundingHour: soundingHourHost.current,
-        soundingKey: soundingKeyHost.current
-      }, series, build, opts);
-    } else {
-      deckRef.current.refresh(series, opts);
-    }
-  }, [airspace, build, expired, frameId, hillReady, interactive, stream, reference, selectFrame, series, seriesLoading, site, siteLat, siteLon, span, timeZone, totalFrames, units, wgTheme]);
-
-  // Dispose deck when build, expiry, or coordinates change
-  useEffect(() => () => {
-    deckRef.current?.dispose();
-    deckRef.current = null;
-  }, [build, expired, siteLat, siteLon]);
+  const deckOptions = useMemo(() => site && point ? {
+    point, frameId, unitSystem: units, theme: wgTheme, timeZone, launch: site, airspace, totalFrames,
+    loading: seriesLoading, viewMode: span, onFrame: selectFrame, onViewModeChange: setSpan,
+    onRequestFullHorizon: () => { if (interactive()) stream.extend(frameId); },
+    onVisibleDaysChange: setVisibleDays,
+    above: reference === 'agl',
+    onAboveChange: (above: boolean) => setReference(above ? 'agl' : 'msl')
+  } : null, [airspace, frameId, interactive, stream, reference, selectFrame, seriesLoading, site, point, span, timeZone, totalFrames, units, wgTheme]);
 
   // The comparison keeps its network session while display units change.
   const comparisonUnits = useRef(units);
@@ -799,20 +635,6 @@ export function LaunchPage({
   const sharePath = launchPath(pageUrlOptions);
   const canonicalPath = timeRequested ? sharePath : launchPath({ ...pageUrlOptions, validTime: null });
 
-  useLayoutEffect(() => {
-    setCopyState(null);
-    return () => {
-      copyVersion.current = null;
-      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
-    };
-  }, [sharePath, copyBlock]);
-  useLayoutEffect(() => {
-    if (copyState && copyState !== 'copied') {
-      manualLink.current?.focus();
-      manualLink.current?.select();
-    }
-  }, [copyState]);
-
   const chartsReady = !offer && !!visibleDays?.length;
   useEffect(() => {
     if (chartsReady && content.current) return trackScroll(content.current);
@@ -887,32 +709,11 @@ export function LaunchPage({
 
   const displayName = site.english || site.name;
   const subParts = [site.regionEnglish || site.region, site.country, site.altitude ? formatAltitude(site.altitude, units) : null].filter(Boolean);
-  const copyLink = async () => {
-    if (copyBlock) return;
-    const shareUrl = sharePath ? new URL(sharePath, window.location.origin).href : window.location.href;
-    const version = copyVersion.current = Symbol();
-    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
-    if (canonicalPath && !offer && !isSwitching) syncBrowserPath(canonicalPath);
-    try {
-      await navigator.clipboard.writeText(shareUrl);
-      if (version !== copyVersion.current) return;
-      setCopyState('copied');
-      copyTimerRef.current = window.setTimeout(() => setCopyState(null), 1800);
-    } catch {
-      if (version === copyVersion.current) setCopyState({ manual: shareUrl });
-    }
-  };
-  const dismissCopy = () => {
-    setCopyState(null);
-    copyButton.current?.focus();
-  };
-  const copied = copyState === 'copied';
-  const copyLabel = copyBlock || (copied ? 'Link copied' : 'Copy link');
   const climbLabel = formatClimbRate(cardValues?.climbMps ?? null, units).replace('—', '–');
   const { readout: windReadout, window: gustWindow } = summaryWind(cardValues, units);
   const priorWind = prior && summaryWind(prior.values, units);
   const canShowWind = !isSwitching && build && series && selectedFrame;
-  const sectorsUnknown = directionsUnknown && !site.wind;
+  const sectorsUnknown = result.directions === 'pending' && !site.wind;
   const hour = assessedHourPresentation({
     values: cardValues,
     units,
@@ -943,87 +744,40 @@ export function LaunchPage({
   const staleAttr = isSwitching ? '' : undefined;
   const rawError = seriesError ?? (forecastState.kind === 'error' ? forecastState.message : switchError?.message);
   const errorMessage = rawError ?? (isSwitchError ? `${modelDisplayName(switchError.model)} unavailable` : 'Forecast unavailable');
-  const keyPop = (label: string, hostRef: { current: HTMLDivElement | null }) => (
-    <details class="launch-pop launch-key-pop pop">
-      <summary class="launch-chip" aria-label={label}>Key</summary>
-      <div class="launch-key-body pop-body av-windgram-key" ref={hostRef} />
-    </details>
-  );
-
   const chip = (label: string, onClick: () => void, disabled?: boolean) => (
     <button type="button" class="launch-chip" disabled={disabled} onClick={onClick}>{label}</button>
   );
 
   return (
     <div class="launch-forecast">
-      <nav class="launch-sticky-bar glass" aria-label="Launch controls">
-        <div class="launch-sticky-inner">
-          <div class="launch-sticky-left">
-            <a class="launch-back" href={dirUrl} onClick={navTo(dirUrl)}>
-              <span>← Launches</span>
-            </a>
-            <span class="launch-sticky-sep" aria-hidden="true">/</span>
-            <span class="launch-sticky-name">{displayName}</span>
-          </div>
-
-          <div class="launch-sticky-right">
-            <button
-              type="button"
-              class="launch-icon-btn"
-              aria-pressed={isSaved ? 'true' : 'false'}
-              aria-label={isSaved ? 'Remove saved place' : 'Save place'}
-              title={isSaved ? 'Remove saved place' : 'Save place'}
-              onClick={() => {
-                if (isSaved && packsSupported()) void import('../packs/launch-offline').then(module => module.forgetLaunch(apiBaseUrl, site)).catch(() => {});
-                setStarred(!isSaved);
-                onToggleSaved({ name: displayName, lat: site.lat, lon: site.lon, ...(site.own ? { own: true as const } : {}) });
-              }}
-            >
-              <Glyph id={isSaved ? 'star' : 'star-outline'} width={15} height={15} />
-            </button>
-            <button
-              type="button"
-              class="launch-icon-btn"
-              ref={copyButton}
-              disabled={!!copyBlock}
-              aria-label={copyLabel}
-              title={copyLabel}
-              onClick={copyLink}
-            >
-              <Glyph id={copied && !copyBlock ? 'check' : 'copy'} width={15} height={15} />
-            </button>
-            <span class="sr-only" role="status">{copied && !copyBlock ? 'Link copied' : ''}</span>
-            <DisplaySettingsPopover
-              theme={theme}
-              wgTheme={wgTheme}
-              units={units}
-              onThemeChange={onThemeChange}
-              onWgThemeChange={onWgThemeChange}
-              onUnitsChange={onUnitsChange}
-            />
-            <a
-              class="launch-btn launch-map-btn"
-              href={mapBlock ? undefined : mapUrlForLaunch(site, pageUrlOptions)}
-              aria-disabled={mapBlock ? 'true' : undefined}
-              tabIndex={mapBlock ? -1 : undefined}
-              title={mapBlock ?? 'Open on map'}
-            >
-              <Glyph id="map" width={15} height={15} />
-              <span>Map</span>
-            </a>
-          </div>
-        </div>
-        {copyState && copyState !== 'copied' && !copyBlock && (
-          <div class="launch-copy" onKeyDown={event => { if (event.key === 'Escape') dismissCopy(); }}>
-            <span role="status">Couldn't copy</span>
-            <input ref={manualLink} readOnly value={copyState.manual} aria-label="Launch link" onClick={event => event.currentTarget.select()} />
-            <button type="button" class="launch-icon-btn" aria-label="Dismiss link" onClick={dismissCopy}>
-              <Glyph id="close" width={12} height={12} />
-            </button>
-          </div>
-        )}
-        {sessionOnly && <span role="status" class="launch-keep"><Glyph id="warn" class="toast-glyph" width={15} height={15} />{UNSAVED_PLACES}</span>}
-      </nav>
+      <LaunchBar
+        displayName={displayName} dirUrl={dirUrl} onBack={navTo(dirUrl)}
+        isSaved={isSaved} sessionOnly={sessionOnly} onToggleSaved={() => {
+          if (isSaved && packsSupported()) void import('../packs/launch-offline').then(module => module.forgetLaunch(apiBaseUrl, site)).catch(() => {});
+          setStarred(!isSaved);
+          onToggleSaved({ name: displayName, lat: site.lat, lon: site.lon, ...(site.own ? { own: true as const } : {}) });
+        }}
+        copyBlock={copyBlock} sharePath={sharePath} syncPath={!offer && !isSwitching ? canonicalPath : null}
+      >
+        <DisplaySettingsPopover
+          theme={theme}
+          wgTheme={wgTheme}
+          units={units}
+          onThemeChange={onThemeChange}
+          onWgThemeChange={onWgThemeChange}
+          onUnitsChange={onUnitsChange}
+        />
+        <a
+          class="launch-btn launch-map-btn"
+          href={mapBlock ? undefined : mapUrlForLaunch(site, pageUrlOptions)}
+          aria-disabled={mapBlock ? 'true' : undefined}
+          tabIndex={mapBlock ? -1 : undefined}
+          title={mapBlock ?? 'Open on map'}
+        >
+          <Glyph id="map" width={15} height={15} />
+          <span>Map</span>
+        </a>
+      </LaunchBar>
 
       <main class="launches-main launch-page" ref={content} tabIndex={0} aria-label="Forecast">
         <header class="launch-head">
@@ -1183,59 +937,22 @@ export function LaunchPage({
             </button>
             {savedFallback}
           </div>
-        ) : <>
-        <section class="launch-card-panel launch-wg-panel" inert={isSwitching} aria-labelledby="launch-wg-heading">
-          <div class="launch-panel-head">
-            <h2 id="launch-wg-heading" class="launch-panel-title">Windgram</h2>
-            <div class="launch-panel-tools">
-              <TermTip term="windgram" class="launch-chip" ariaLabel="What is a Windgram?">?</TermTip>
-              {keyPop('Windgram key', windgramKeyHost)}
-            </div>
-          </div>
-          {showLoadingSkeleton ? <div class="launch-chart-skeleton" role="status">Loading Windgram…</div> : null}
-          <div class="launch-chart-host av-chart" ref={windgramHost} hidden={!showSeries} data-stale={staleAttr} />
-        </section>
-
-        <section class="launch-card-panel launch-mg-panel" inert={isSwitching} aria-labelledby="launch-mg-heading">
-          <div class="launch-panel-head">
-            <h2 id="launch-mg-heading" class="launch-panel-title">Meteogram</h2>
-            <div class="launch-panel-tools">
-              <TermTip term="meteogram" class="launch-chip" ariaLabel="What is a Meteogram?">?</TermTip>
-              {keyPop('Meteogram key', meteogramKeyHost)}
-            </div>
-          </div>
-          {showLoadingSkeleton ? <div class="launch-chart-skeleton" role="status">Loading Meteogram…</div> : null}
-          <div class="launch-chart-host av-windgram-meteogram" role="region" aria-label="Meteogram" tabIndex={0} ref={meteogramHost} hidden={!showSeries} data-stale={staleAttr} />
-        </section>
-
-        <div class="launch-lower-grid" inert={isSwitching}>
-          <section class="launch-card-panel launch-snd-panel" aria-labelledby="launch-snd-heading" hidden={!hasSounding && series !== null}>
-            <div class="launch-panel-head">
-              <h2 id="launch-snd-heading" class="launch-panel-title">Sounding (Skew-T)</h2>
-              <div class="launch-panel-tools">
-                <TermTip term="sounding" class="launch-chip" ariaLabel="What is a Sounding?">?</TermTip>
-                <span class="launch-sounding-hour" ref={soundingHourHost} />
-                {keyPop('Sounding key', soundingKeyHost)}
+        ) : deckOptions && (
+          <LaunchCharts controls={deckRef} options={deckOptions} build={expired ? null : build} series={series}
+            isSwitching={isSwitching} showLoadingSkeleton={showLoadingSkeleton}>
+            <section class="launch-card-panel launch-models-panel" aria-labelledby="launch-models-heading">
+              <div class="launch-panel-head">
+                <h2 id="launch-models-heading" class="launch-panel-title">Models</h2>
               </div>
-            </div>
-            {showLoadingSkeleton ? <div class="launch-chart-skeleton" role="status">Loading Sounding…</div> : null}
-            <div class="launch-chart-host launch-sounding-host av-chart" ref={soundingHost} hidden={!showSeries} data-stale={staleAttr} />
-          </section>
-
-          <section class="launch-card-panel launch-models-panel" aria-labelledby="launch-models-heading">
-            <div class="launch-panel-head">
-              <h2 id="launch-models-heading" class="launch-panel-title">Models</h2>
-            </div>
-            {!visibleDays?.length || expired ? (
-              <div class="launch-chart-skeleton" role="status">
-                {expired ? (isForecastLoading ? 'Loading models…' : unavailable) : hasForecastError ? 'Models unavailable' : 'Loading models…'}
-              </div>
-            ) : null}
-            <div class="launch-models-host" ref={modelsHost} hidden={!visibleDays?.length || expired} />
-          </section>
-        </div>
-
-        </>}
+              {!visibleDays?.length || expired ? (
+                <div class="launch-chart-skeleton" role="status">
+                  {expired ? (isForecastLoading ? 'Loading models…' : unavailable) : hasForecastError ? 'Models unavailable' : 'Loading models…'}
+                </div>
+              ) : null}
+              <div class="launch-models-host" ref={modelsHost} hidden={!visibleDays?.length || expired} />
+            </section>
+          </LaunchCharts>
+        )}
 
         {nearbyLaunches.length > 0 ? (
           <section class="launch-card-panel" aria-labelledby="launch-nearby-heading">

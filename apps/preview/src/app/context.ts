@@ -48,14 +48,15 @@ export const OUTLOOK_MODEL: ModelId = 'gfs';
 
 /**
  * The temporary GFS view a regional model's Clock link opened: `from` and `requestedTime` are the model and hour the URL keeps
- * and the view returns to. `exit` (set once its Windgram shows) restores them when that Windgram closes; `cancel` ends
- * the view with no load.
+ * and the view returns to. `exit` restores them on dismissal, including while a point waits for GFS.
+ * `cancel` leaves restoration to browser history.
  */
-export interface OutlookView { readonly from: ModelId; readonly requestedTime: string | null; exit?: () => void; cancel(): void }
+export interface OutlookView { readonly from: ModelId; readonly requestedTime: string | null; exit?(action: 'pick' | 'exit'): void; cancel(): void }
 
 /** The parts created on `start`, once the map exists; null before start and after disposal. */
 interface LiveParts {
   map: maplibregl.Map | null;
+  reticleTarget?: () => GeoPoint | null;
   camera: MapCamera | null;
   overlay: LiftSurface | null;
   clock: PresentationClock | null;

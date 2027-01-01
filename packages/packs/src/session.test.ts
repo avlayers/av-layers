@@ -1,3 +1,4 @@
+import { deferred } from '~tests/client-fetch';
 import { waitFor } from '~tests/wait-for.js';
 import 'fake-indexeddb/auto';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -74,7 +75,7 @@ it.each([false, true])('stops just the removed pack on metered retitle (route %s
   } finally { sync.mockRestore(); db.close(); packs.dispose(); }
 });
 
-it('pauses only requested areas across reload when cancelled during registration', async () => {
+it.each(['open', 'new'])('pauses only requested areas for a peer (%s) when cancelled during registration', async when => {
   const stored = new Map<string, string | null>();
   const settings = { read: (key: string) => stored.get(key) ?? null, write: (key: string, value: string | null) => { stored.set(key, value); } };
   const db = await openPackStore();
@@ -86,6 +87,7 @@ it('pauses only requested areas across reload when cancelled during registration
   let release!: () => void;
   const worker = vi.fn(() => new Promise<void>(resolve => { release = resolve; }));
   const packs = createPacks({ ...env, worker });
+  const peer = when === 'open' ? createPacks(env) : undefined;
   const saved = { launches: [launch], recent: [], route: null };
   const run = packs.sync(saved, true, launchPack(launch));
   await waitFor(() => expect(worker).toHaveBeenCalledWith(true));
@@ -96,13 +98,129 @@ it('pauses only requested areas across reload when cancelled during registration
   packs.dispose();
   expect(await db.get('packs', 'queued')).toBeUndefined();
   expect(fetch).not.toHaveBeenCalled();
-  const reloaded = createPacks(env);
-  await reloaded.sync(saved);
-  expect(fetch).toHaveBeenCalledTimes(1);
-  await reloaded.sync(saved, true, launchPack(launch));
-  expect(fetch).toHaveBeenCalledTimes(2);
-  reloaded.dispose();
-  db.close();
+  const reloaded = peer ?? createPacks(env);
+  try {
+    await reloaded.sync(saved);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await reloaded.sync(saved, true, launchPack(launch));
+    expect(fetch).toHaveBeenCalledTimes(2);
+  } finally { reloaded.dispose(); db.close(); }
+});
+
+it.each(['standalone launch', 'map launch', 'one pack', 'all packs'])('applies a stop and retry in tap order across a lock (%s)', async mode => {
+  const stored = new Map<string, string | null>();
+  const settings = { read: (key: string) => stored.get(key) ?? null, write: (key: string, value: string | null) => { stored.set(key, value); } };
+  const { caches } = fakeCaches([]);
+  const fetch = vi.fn(async () => { throw new Error('offline'); });
+  const env = { api: 'https://api.test', origin: 'https://app.test', airspaceTag: '', caches, fetch, settings };
+  const saved = { launches: [launch], recent: [], route: null };
+  const detail = { site: launch, slug: 'verbier', version: 'test' };
+  const id = launchPack(launch);
+  for (const stopLast of [true, false]) {
+    const registering = deferred(), release = deferred(), waiting = deferred();
+    const map = createPacks({ ...env, worker: async () => { registering.resolve(); await release.promise; } });
+    const request = async (_name: string, _options: unknown, work: () => Promise<void>) => {
+      waiting.resolve();
+      await release.promise;
+      await work();
+    };
+    const options = { ...env, locks: { request } as Pick<LockManager, 'request'> };
+    const areas = mode === 'standalone launch' ? null : createPacks(options);
+    const peer = areas ?? createLaunchPacks(options);
+    try {
+      const first = map.sync(saved, true);
+      await registering.promise;
+      if (!stopLast) map.cancel();
+      const queued = areas && mode !== 'map launch'
+        ? areas.sync(saved, true, mode === 'one pack' ? id : undefined)
+        : peer.launch(detail, true);
+      await waiting.promise;
+      if (stopLast) map.cancel();
+      release.resolve();
+      await Promise.all([first, queued]);
+      expect(fetch).toHaveBeenCalledTimes(stopLast ? 0 : 1);
+      await peer.launch(detail, false);
+      expect(fetch).toHaveBeenCalledTimes(stopLast ? 0 : 2);
+    } finally { release.resolve(); map.dispose(); peer.dispose(); }
+  }
+});
+
+it('merges independent pauses without locks and resumes only the requested launch across tabs', async () => {
+  const stored = new Map<string, string | null>();
+  let beforeWrite: (() => void) | undefined;
+  const settings = {
+    read: (key: string) => stored.get(key) ?? null,
+    write(key: string, value: string | null) {
+      const run = beforeWrite;
+      beforeWrite = undefined;
+      run?.();
+      stored.set(key, value);
+    }
+  };
+  const { caches } = fakeCaches([]);
+  const fetch = vi.fn(async () => { throw new Error('offline'); });
+  const env = { api: 'https://api.test', origin: 'https://app.test', airspaceTag: '', caches, fetch, settings };
+  const map = createPacks(env), site = createLaunchPacks(env);
+  const saved = { launches: [launch, other], recent: [], route: null };
+  const detail = { site: other, slug: 'planpraz', version: 'v1' };
+  try {
+    await map.retitle(saved);
+    const both = [map.sync(saved, true, launchPack(launch)), site.launch(detail, true)];
+    // Two tabs can write at the same time, each having read the same previous value.
+    beforeWrite = () => site.cancel();
+    map.cancel();
+    await Promise.all(both);
+    await map.sync(saved);
+    await site.launch(detail, false);
+    expect(fetch).not.toHaveBeenCalled();
+    await map.sync(saved, true, launchPack(launch));
+    await site.launch(detail, false);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await site.launch(detail, true);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    await map.sync(saved);
+    expect(fetch).toHaveBeenCalledTimes(4);
+  } finally { site.dispose(); map.dispose(); }
+});
+
+it('stops another tab already downloading the paused area without Web Locks', async () => {
+  const bc = stubBroadcastChannel();
+  const stored = new Map<string, string | null>();
+  const settings = { read: (key: string) => stored.get(key) ?? null, write: (key: string, value: string | null) => { stored.set(key, value); } };
+  const { caches } = fakeCaches([]);
+  const fetch = vi.fn((_input: unknown, init?: RequestInit) => new Promise<Response>((_, reject) => {
+    init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+  }));
+  const env = { api: 'https://api.test', origin: 'https://app.test', airspaceTag: '', caches, fetch, settings };
+  const map = createPacks(env), site = createLaunchPacks(env);
+  try {
+    const active = map.sync({ launches: [launch], recent: [], route: null });
+    await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+    const queued = site.launch({ site: launch, slug: 'verbier', version: 'test' }, true);
+    site.cancel();
+    expect(fetch.mock.calls[0]![1]!.signal!.aborted).toBe(true);
+    await Promise.all([active, queued]);
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(map.state().failed).toBeNull();
+  } finally { map.dispose(); site.dispose(); bc.restore(); }
+});
+
+it('keeps pauses from the former shared list until the pilot resumes each area', async () => {
+  const stored = new Map<string, string | null>([['av.packs.paused', [launch, other].map(launchPack).join('|')]]);
+  const settings = { read: (key: string) => stored.get(key) ?? null, write: (key: string, value: string | null) => { stored.set(key, value); } };
+  const { caches } = fakeCaches([]);
+  const fetch = vi.fn(async () => { throw new Error('offline'); });
+  const packs = createPacks({ api: 'https://api.test', origin: 'https://app.test', airspaceTag: '', caches, fetch, settings });
+  const saved = { launches: [launch, other], recent: [], route: null };
+  try {
+    await packs.sync(saved);
+    expect(fetch).not.toHaveBeenCalled();
+    await packs.sync(saved, true, launchPack(launch));
+    await packs.sync(saved);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    await packs.sync(saved, true);
+    expect(fetch).toHaveBeenCalledTimes(4);
+  } finally { packs.dispose(); }
 });
 
 it('tells its listeners each state, and keeps a mark while the device holds a pack', async () => {

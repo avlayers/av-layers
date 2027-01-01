@@ -6,7 +6,11 @@ import { xy } from '@av/pilot';
 import { createSampleFeed, ROUTES } from '@av/sample';
 import { sampleAssets } from '@av/sample/assets';
 import { S, act, connect, defineLazy, lazyCommands, isCommand, isLoadingCommand, reset, syncClock } from '@av/state';
-import './register.ts';
+import { h, render } from 'preact';
+import { keys, pages } from './register.ts';
+import { listen } from './shell/input/index.ts';
+import './shell/backbutton.ts';
+import './shell/pages.ts';
 import './layers/commands.ts';
 import { requestPlace } from './places/open.ts';
 
@@ -69,4 +73,32 @@ it('drops a pending Glide when the departure, model or wing position changes', a
   expect([S.pane, S.route.along]).toEqual(['route', 8000]);
   act('route-glide');
   expect(S.pane).toBe('glide');
+});
+
+it('accepts search and Escape before and after shortcuts load, except during composition', async () => {
+  reset({ still: true });
+  connect(waitingFeed());
+  const root = document.body.appendChild(document.createElement('div'));
+  const Search = await pages.search.load();
+  listen(root, keys);
+  for (const loaded of [false, true]) {
+    if (loaded) await keys.load();
+    expect(isCommand('charts')).toBe(loaded);
+    act('show:search');
+    act('search:47.12345,11.34012');
+    render(h(Search, {}), root);
+    const field = root.querySelector('input')!;
+    const press = (key: string, isComposing = false) =>
+      field.dispatchEvent(new KeyboardEvent('keydown', { key, isComposing, bubbles: true, cancelable: true }));
+    press('Enter', true);
+    press('Escape', true);
+    expect(S.full).toBe('search');
+    press('Enter');
+    expect([S.full, S.requested]).toEqual([null, { lat: 47.12345, lon: 11.34012 }]);
+    act('show:search');
+    press('Escape');
+    expect([S.full, S.pane]).toEqual([null, 'launch']);
+  }
+  render(null, root);
+  root.remove();
 });

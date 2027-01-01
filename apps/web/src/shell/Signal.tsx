@@ -2,7 +2,8 @@
 import { useState } from 'preact/hooks';
 import { S } from '@av/state/view';
 import { Icon, Loading } from '@av/ui';
-import { statusNow, type Lost, type Status } from './status.ts';
+import type { Status } from '../parts/forecast-status.ts';
+import { statusNow, type Lost } from './status.ts';
 import { Details } from './Details.tsx';
 
 interface ChipProps {

@@ -78,7 +78,7 @@ describe('history controller', () => {
     history.write(state, 'push', windgram);
     history.write(state, 'push', full);
     expect(push).toHaveBeenCalledTimes(3);
-    expect(history.readView()).toEqual(full);
+    expect(history.readView()).toEqual({ ...full, pushed: { card: true, expanded: true, full: true } });
     expect(readPreviewView({ avView: { kind: 'glide', from: { lat: 46, lon: 7, name: 'Ridge' }, to: { lat: 46.1, lon: 7.1 } } }))
       .toEqual({ kind: 'glide', from: { lat: 46, lon: 7, name: 'Ridge' }, to: { lat: 46.1, lon: 7.1 } });
     expect(readPreviewView({ avView: { kind: 'packs' } })).toEqual({ kind: 'packs' });
@@ -185,7 +185,7 @@ describe('layer entry', () => {
     const windgram: PreviewViewState = { kind: 'point', at: { lat: 45.8, lon: 6.2 }, mode: 'expanded' };
     expect(test.history.write(state, 'push', windgram)).toBe(true);
     expect(test.entries).toHaveLength(2);
-    expect(test.at().state).toEqual({ avView: windgram });
+    expect(test.at().state).toEqual({ avView: { ...windgram, pushed: { card: false, expanded: true, full: false } } });
     test.history.releaseLayer();
     expect(test.host.go).not.toHaveBeenCalled();
   });

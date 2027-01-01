@@ -627,12 +627,16 @@ it('closes and collapses a pushed card by stepping through history, so a pop und
   const traverse = vi.spyOn(test.ctx.history, 'traverse').mockImplementation(() => {});
   const point = test.ctx.live.point as unknown as Record<string, unknown>;
   const collapse = vi.fn();
-  Object.assign(point, { collapse, cardPushed: () => true, expandedPushed: () => true, fullPushed: () => true });
+  const at = { lat: 46, lon: 7 };
+  Object.assign(point, { collapse, at: () => at });
+  const read = vi.spyOn(test.ctx.history, 'readView').mockReturnValue({
+    kind: 'point', at, mode: 'expanded', full: true, pushed: { card: true, expanded: true, full: true }
+  });
   test.commands.closePoint!();
   expect(traverse).toHaveBeenLastCalledWith(-3, test.pointClose);
   test.commands.collapsePoint!();
   expect(traverse).toHaveBeenLastCalledWith(-2, collapse);
-  Object.assign(point, { expandedPushed: () => false });
+  read.mockReturnValue({ kind: 'point', at, mode: 'card', pushed: { card: true, expanded: false, full: false } });
   test.commands.closePoint!();
   expect(traverse).toHaveBeenLastCalledWith(-1, test.pointClose);
   expect(collapse).not.toHaveBeenCalled();
@@ -692,7 +696,7 @@ it('openSite starts Auto resolution at frame 0, skips duplicate loadAuto on spot
     feature: { syncSelection: vi.fn() }
   };
   test.ctx.live.point = point as never;
-  installMapWiring(test.ctx, test.ops, map as never, point as never, () => {}, () => null, () => null, () => false);
+  installMapWiring(test.ctx, test.ops, map as never, point as never, () => {}, { snap: () => null, reticlePick: () => null, held: () => false, collapse() {} });
   try {
     // Under Auto, short-range openSite triggers loadAuto once at frame 0 (movestart) and skips duplicate on spotCamera moveend.
     test.store.writer.intent({ model: 'auto' });

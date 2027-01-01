@@ -22,12 +22,11 @@ import { Cache } from '@av/air/cache';
 import {
   airCallAt,
   assess,
+  alongPath,
   callWithout,
-  chosen,
   countryOf,
   dataVersion,
   feed,
-  fullHour,
   glideWing,
   hourAt,
   hourOver,
@@ -64,11 +63,11 @@ function startCall({ at, alt, ground, spot, isInAir }: Start, t: number): Settle
 }
 /** The airspace over all the ground that is loaded. No path leaves it. */
 const zonesAround = ({ at }: Start): KnownZones => knownZones(feed().airspace(boxAround(at, radiusOf(at))));
-let forecast: Reading<Along> | null = null;
-/** The forecast between the start and a goal, as for a route. One end that is dragged passes many places, so it stays the same meanwhile. */
+/** During a drag, keep the old path loading without requesting every pointer position. */
+let path: readonly Pos[] | undefined;
 function airTo({ at }: Start, goal: Pos): Reading<Along> {
-  if (!forecast || !isDragged()) forecast = feed().along([at, goal], chosen(), fullHour(S.t));
-  return forecast;
+  if (!path || (!isDragged() && (path[0] !== at || path[1] !== goal))) path = [at, goal];
+  return alongPath(path, S.t);
 }
 
 interface Judged extends GlideCall<Airspace> {
@@ -76,6 +75,7 @@ interface Judged extends GlideCall<Airspace> {
   /** The best path to the goal at that time. */
   readonly line: Glide | null;
 }
+const opened = new Cache<string, Judged>(4);
 /** Without airspace on the way, or a reason at one place. */
 const NOWHERE = { zone: null, metres: null };
 /** The glide at a time. Without a goal it has the verdict of the start. Null while the start or its ground is loading. */
@@ -94,23 +94,32 @@ export function glideAt(t: number): Judged | null {
     return { ...call, ...NOWHERE, goal, line: lineTo(goal) };
   }
   if (isBeyond(goal, { t, air: along })) return { ...settle([ownCall, BEYOND]), ...NOWHERE, goal, line: null };
-  const country = countryOf(relief, along);
-  const input = {
-    airAt: (at: Pos, minutes: number) => country.airAt(at, t + minutes / 60),
-    goalHeight: glideWing(S).goalHeight,
-    start: ownCall,
-    ...zonesAround(start)
+  const zones = zonesAround(start);
+  const goalHeight = glideWing(S).goalHeight;
+  const limits = limitsNow();
+  const judge = (): Judged => {
+    const line = lineAt(goal, t, along);
+    const country = countryOf(relief, along);
+    const input = {
+      airAt: (at: Pos, minutes: number) => country.airAt(at, t + minutes / 60),
+      goalHeight,
+      start: ownCall,
+      ...zones
+    };
+    const call = glideCall(line, input, limits);
+    return { ...call, ...(country.isLoading() && WAITING), goal, line };
   };
-  const line = lineAt(goal, t, along);
-  const call = glideCall(line, input, limitsNow());
-  return { ...call, ...(country.isLoading() && WAITING), goal, line };
+  // The time bar already keeps the other starts.
+  if (t !== S.t) return judge();
+  return opened.of([glideKey(start, goal), t, isDragged(), S.scrub].join('|'), judge, [dataVersion(), relief]);
 }
 /** What a glide depends on, apart from the time and the data. */
-export function glideKey(): string {
-  const start = glideStart();
+export function glideKey(start = glideStart(), goal = glideGoal()): string {
   const { still } = S.glide;
   const { ratio, speed, sink, goalHeight } = glideWing(S);
-  const ends = [start?.at, start?.alt, start?.isInAir, glideGoal(), goalHeight];
+  const spot = start?.spot;
+  const checks = spot && [spot.closed, spot.sectors, spot.faces, spot.flat, spot.guessed, spot.aloft];
+  const ends = [start?.at, start?.alt, start?.isInAir, checks, goal, goalHeight];
   return [...ends, still, ratio, speed, sink, limitsKey(), S.model].join('|');
 }
 
@@ -131,12 +140,11 @@ export interface GlideNow extends Judged, KnownZones {
   /** Wind at the start, m/s. Null if it is not known. */
   readonly wind: number | null;
 }
-const opened = new Cache<string, Judged>(4);
 /** The open glide at the open time. */
 export function glideNow(): GlideNow | null {
   const start = glideStart();
   const map = reachNow();
-  const glide = opened.of([glideKey(), S.t, isDragged()].join('|'), () => glideAt(S.t), [dataVersion(), map]);
+  const glide = glideAt(S.t);
   if (!start || !map || !glide) return null;
   const hour = hourAt(latLon(start.at), S.t);
   const wind = S.glide.still ? 0 : ((hour && windAt(hour, start.alt)?.speed) ?? null);

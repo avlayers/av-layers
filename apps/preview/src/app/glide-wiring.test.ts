@@ -181,12 +181,12 @@ it.each(['gfs', 'auto'])('keeps the PointCard entry under Glide so Back steps Gl
   Object.assign(ops, {
     syncChannels() {}, syncTimeZone() {}, updateTimeUi() {}, updateOverlay() {}, updateScale() {}, updateWind() {}, refreshSeam() {}, paintMapHorizon() {}
   }, createUrlWiring(ctx, ops));
-  installMapWiring(ctx, ops, map as never, pointWiring, () => {}, () => null, () => null, () => false);
+  installMapWiring(ctx, ops, map as never, pointWiring, () => {}, { snap: () => null, reticlePick: () => null, held: () => false, collapse() {} });
 
   const root = { querySelector: () => null } as unknown as HTMLElement;
   const glide = live.glide = createGlideWiring(ctx, root, map as never, launch, () => {}, mode => ops.writeUrl(mode));
   live.openGlide = async (from, to) => glide.open(from, to);
-  const pointEntry = { avView: { kind: 'point', at: { lat: launch.lat, lon: launch.lon }, mode: 'card' } };
+  const pointEntry = { avView: { kind: 'point', at: { lat: launch.lat, lon: launch.lon }, mode: 'card', pushed: { card: true, expanded: false, full: false } } };
 
   // 1. Open PointCard -> pushes { kind: 'point' } onto history stack.
   await point.open({ lat: launch.lat, lon: launch.lon }, 'card');

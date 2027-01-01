@@ -517,7 +517,7 @@ export function createPreviewApp(options: {
       setViewMode: mode => commands.setPointViewMode?.(mode),
       setHorizon: horizon => commands.setPointHorizon(horizon),
       api: offlineFixture ? undefined : services.api, selectModel: model => { void commands.selectModel(model); },
-      onWindgramExit: () => state.outlook?.exit?.(),
+      onPointIntent: action => state.outlook?.exit?.(action),
       hint: commands.hint,
       previous: () => clockStars.previous(),
       siteAt: (at, session) => {
@@ -603,7 +603,7 @@ export function createPreviewApp(options: {
     publishClearances(root, signal);
     installShortcuts({
       root, signal, store, commands, shell, popovers,
-      point: { isOpen: point.isOpen, back: () => state.pending?.site ? commands.closePoint() : point.back(), isFull: () => view.point.value.full ?? false },
+      point: { isOpen: point.isOpen, back: commands.backPoint, isFull: () => view.point.value.full ?? false },
       zoom: { in: commands.zoomIn, out: commands.zoomOut, owns: target => map.getCanvasContainer().contains(target) },
       stepFrame: step => stepWith(stepFrameIndex, step),
       stepDay: step => stepWith((frames, index, by) => stepDayIndex(frames, index, by, ctx.forecast().timeZone), step),
@@ -666,7 +666,9 @@ export function createPreviewApp(options: {
       if (Math.abs(anchor.lat - lat) + Math.abs(anchor.lng - lng) + Math.abs(anchor.zoom - map.getZoom()) > 1e-7) anchor = null;
       return !!anchor;
     };
-    installMapWiring(ctx, ops, map, point, page.showMapFailure, snap, at => reticle?.pick(at) ?? null, held);
+    installMapWiring(ctx, ops, map, point, page.showMapFailure, {
+      snap, held, collapse: commands.collapsePoint, reticlePick: at => reticle?.pick(at) ?? null
+    });
     if (options.routePlanner) {
       const route = live.route = createRouteWiring(ctx, ops, {
         requestPanel: () => requestPlanner('route'),
@@ -801,6 +803,10 @@ export function createPreviewApp(options: {
       if (open) reticle?.hide();
       else queueMicrotask(() => { if (!reading.peek()) reticle?.hold(); });
     }), { once: true });
+    live.reticleTarget = () => {
+      const at = reticle?.at;
+      return at ? snap(at, map.getZoom()) ?? at : null;
+    };
     commands.showReticle = () => { if (!store.view.point.value.open) reticle?.hold(); };
     signal.addEventListener('abort', () => reticle?.destroy(), { once: true });
     const clockStars = createClockStars({

@@ -1,11 +1,11 @@
 /** Names of saved places. */
 import type { Spot } from '@av/pilot';
 import { S, UNNAMED } from '@av/state';
-import { register } from './known.ts';
+import { selectPlace } from './known.ts';
 
 export function rename(spot: Spot, name: string): void {
-  const now = register({ ...spot, name });
-  S.site = now;
+  const now = { ...spot, name };
+  selectPlace(now);
   S.saved = S.saved.map(one => (one.id === spot.id ? now : one));
 }
 export function startNaming(): void {

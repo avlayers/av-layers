@@ -2,6 +2,7 @@
 import type { Spot } from '@av/pilot';
 import { dayOf, dayText, missedMoment, missedText, momentText, nowT, S, siteNow, stillLoading } from '@av/state/view';
 import { Button, Icon, Svg } from '@av/ui';
+import { forecastStatus } from '../parts/forecast-status.ts';
 import { PageHead } from '../parts/Head.tsx';
 import { Nothing } from '../parts/Nothing.tsx';
 import { InMaps } from '../places/InMaps.tsx';
@@ -34,25 +35,28 @@ function Picture({ spot }: { readonly spot: Spot }) {
     </div>
   );
 }
-const Checked = () => (
-  <p class="shared-words">
-    {S.senderLimits ? "Sender's limits" : 'Your limits'}: {limitsText()}
-  </p>
-);
-const Loading = () => (
-  <>
-    <PageHead />
-    <Nothing of={siteNow()} />
-  </>
-);
 export function Shared() {
   const { site: spot, sent } = S;
-  if (!spot || !sent) return <Loading />;
+  if (!spot || !sent)
+    return (
+      <>
+        <PageHead />
+        <Nothing of={siteNow()} />
+      </>
+    );
   return (
     <div class="shared" data-scroll>
       <Note sent={sent.ms} />
+      {forecastStatus(spot).problems.map(({ icon, label }) => (
+        <p key={label} class="pickup-note" role="status">
+          <Icon id={icon} />
+          {label}
+        </p>
+      ))}
       <Picture spot={spot} />
-      <Checked />
+      <p class="shared-words">
+        {S.senderLimits ? "Sender's limits" : 'Your limits'}: {limitsText()}
+      </p>
       <Button act="shared-open" label="Open the map" tone="strong" wide>
         Open the map
       </Button>

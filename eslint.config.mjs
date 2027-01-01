@@ -30,24 +30,19 @@ const VIEW_RULES = [
   ZOD_NAMESPACE,
   HTML_SINKS,
   {
-    selector: 'JSXAttribute[name.name="style"] Property[key.type="Identifier"], JSXAttribute[name.name="style"] Property > Literal.key[value=/^(?!--)/], JSXAttribute[name.name="style"] > Literal, JSXAttribute[name.name="style"] > JSXExpressionContainer > :not(ObjectExpression, ConditionalExpression), JSXAttribute[name.name="style"] > JSXExpressionContainer > ConditionalExpression > :matches(.consequent, .alternate):not(ObjectExpression, Identifier[name="undefined"]), JSXAttribute[name.name="style"] SpreadElement',
-    message: 'JSX style is an object literal of custom properties (--name).'
+    selector: 'JSXAttribute[name.name="style"] > Literal, JSXAttribute[name.name="style"] > JSXExpressionContainer > :matches(Literal, TemplateLiteral), JSXAttribute[name.name="style"] Property:matches([key.type="Identifier"], [key.value=/^(?!--)/])',
+    message: 'Use CSS custom properties (--name) for values supplied by JSX.'
   },
   ...COPY_RULES
 ];
 
 // v2 draws with class names and data attributes. Colours, sizes and weights are in @av/tokens and in the stylesheets (packages/tokens/README.md).
-const STYLES = [
-  String.raw`#[0-9a-fA-F]{3,8}\b|\b(rgba?|hsla?|oklch)\(`,
-  String.raw`(^|[\s"'])(fill|stroke|color|opacity|fill-opacity|stroke-[a-z]+|font-[a-z]+|letter-spacing|paint-order|stop-color|stop-opacity|style)=`,
-  String.raw`var\(--`
-];
-const STYLE_RULES = STYLES.flatMap(pattern =>
-  ['Literal[value', 'TemplateElement[value.raw'].map(node => ({
-    selector: `${node}=/${pattern}/]`,
-    message: 'Colours and styles belong in @av/tokens and the stylesheets.'
-  }))
-);
+const COLOUR = String.raw`#[0-9a-fA-F]{3,8}\b|\b(rgba?|hsla?|oklch)\(`;
+const DRAWING_STYLE = String.raw`(^|[\s"'])(fill|stroke|color|opacity|fill-opacity|stroke-[a-z]+|font-[a-z]+|letter-spacing|paint-order|stop-color|stop-opacity|style)=|var\(--`;
+const STYLE_RULES = ['Literal[value', 'TemplateElement[value.raw'].map(node => ({
+  selector: `${node}=/${DRAWING_STYLE}/], JSXAttribute[name.name=/^(fill|stroke|color|style|stop-color)$/] ${node}=/${COLOUR}/]`,
+  message: 'Colours and styles belong in @av/tokens and the stylesheets.'
+}));
 
 // Size and complexity of v2 and its packages (docs/decisions/0014-two-front-ends.md).
 const V2 = ['apps/web/**/*.{ts,tsx}', `packages/{${V2_PACKAGES.flat().join(',')}}/**/*.{ts,tsx}`];

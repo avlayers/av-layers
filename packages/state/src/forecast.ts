@@ -4,6 +4,7 @@ import {
   known,
   standIn,
   valueOf,
+  type Along,
   type Choice,
   type Feed,
   type Reading,
@@ -12,12 +13,25 @@ import {
 } from '@av/feed';
 import { latLon, type LatLon, type Pos, type Spot } from '@av/pilot';
 import type { Hour } from '@av/air';
+import { Cache } from '@av/air/cache';
 import { fullHour, momentText, msOf } from './clock.ts';
-import { chosen, feed } from './feed.ts';
+import { chosen, dataVersion, feed } from './feed.ts';
 import { render } from './frames.ts';
 import { hourOnMap } from './launchhours.ts';
 import { beforeDraw } from './run.ts';
 import { S } from './state.ts';
+
+/** Profile, verdict and time bar share a forecast. A new draw must read it again to keep its pending requests visible. */
+const paths = new Cache<readonly Pos[], Reading<Along>>(16);
+export function alongPath(points: readonly Pos[], start: number, onlyDay = false): Reading<Along> {
+  const first = fullHour(start);
+  return paths.of(points, () => feed().along(points, chosen(), first, onlyDay), [
+    S.model,
+    first,
+    onlyDay,
+    dataVersion()
+  ]);
+}
 
 /** The places whose forecast this draw and the one before it read. */
 let read = new Set<string>();
@@ -41,6 +55,7 @@ function syncLoaded(): void {
 }
 
 beforeDraw(() => {
+  paths.clear();
   readBefore = read;
   read = new Set();
   syncLoaded();

@@ -1,5 +1,5 @@
 /** The buttons that start a glide or a route: from the map, or at the open place. */
-import { openPlace, positionNow, S } from '@av/state/view';
+import { selectedPlace, positionNow, S } from '@av/state/view';
 import type { IconName } from '@av/tokens/icons';
 import { Fab } from '@av/ui';
 import { offerBelow } from './tools.ts';
@@ -13,7 +13,7 @@ interface ToolProps {
 /** Opens a tool, and leaves it while it is open. */
 const ToolButton = ({ pane, ...look }: ToolProps) => {
   const isOpen = S.pane === pane;
-  return <Fab act={isOpen ? 'leave' : pane} on={isOpen} from={!!openPlace(S) && !offerBelow()} {...look} />;
+  return <Fab act={isOpen ? 'leave' : pane} on={isOpen} from={!!selectedPlace(S) && !offerBelow()} {...look} />;
 };
 /** What starts at the open place, or on the map. */
 export const Tools = () => (

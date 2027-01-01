@@ -15,7 +15,6 @@ import { createAreaPacks, followsSaved, type AreaPacks, type PacksState, type Sa
 import { hasRoom } from '@av/packs/sizing';
 import { covering, fallbackCycle, listOrder, MAX_TIMER_MS, nextExpiry, packStatus, type Kept } from '@av/packs/status';
 import { keptUntil, packAsOf, packCoverage, packMap, packRetained, servedBuilds, type Pack } from '@av/packs/store';
-import { POLICY_KEY } from '@av/versions';
 import { MINUTE_MS } from '@av/air/math';
 import { xy, type Box, type Pos } from '@av/pilot';
 import type { Areas, Extent, SavedArea, Weight } from '../../areas.ts';
@@ -314,7 +313,7 @@ function commandsOf(
   packs: AreaPacks,
   keeping: ReturnType<typeof createKeeping>,
   host: OfflineHost,
-  { asked, changed }: { readonly asked: () => void; readonly changed: () => void }
+  { asked, choose }: ReturnType<typeof follow>
 ): Commands {
   return {
     keep(name, extent) {
@@ -327,10 +326,7 @@ function commandsOf(
     drop(id) {
       if (!followsSaved({ id })) keeping.drop(id);
     },
-    choose(policy) {
-      host.settings.write(POLICY_KEY, policy);
-      changed();
-    }
+    choose
   };
 }
 
@@ -374,8 +370,8 @@ export function createLiveAreas({
     expiry.seen(state.packs);
     changed();
   });
-  const follower = follow({ packs, host, airspaceTag, shown, now });
-  const commands = commandsOf(packs, keeping, host, { asked: follower.asked, changed });
+  const follower = follow({ packs, host, airspaceTag, shown, now, changed });
+  const commands = commandsOf(packs, keeping, host, follower);
   function read(): Areas {
     const at = now();
     if (made && Math.floor(at / MINUTE_MS) === madeIn) return made;

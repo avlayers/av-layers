@@ -95,8 +95,9 @@ export function scheduled(
   };
 }
 
-/** A line as part of a cache key, rounded to 0.1 units (7 m). */
-export const lineKey = (points: readonly Pos[]): string => points.map(at => at.map(v => v.toFixed(1)).join()).join(';');
+/** Geometry cache keys round to 0.1 units (7 m). They do not identify a launch. */
+export const positionKey = ([x, y]: Pos): string => `${x.toFixed(1)},${y.toFixed(1)}`;
+export const lineKey = (points: readonly Pos[]): string => points.map(positionKey).join(';');
 export const isSameLine = (a: readonly Pos[], b: readonly Pos[]): boolean => lineKey(a) === lineKey(b);
 export const CLEARANCE = 'Check clearance';
 /** The saved route with this line and warning. */

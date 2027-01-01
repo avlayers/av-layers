@@ -115,7 +115,8 @@ describe('the verdict', () => {
   it('has the weather and the light of the minute that each place is flown', async () => {
     /* rain from 13:00 to 14:00, the value of 14:00 */
     const rainAt = (t: number): number => (t % 24 > 13 && t % 24 <= 14 ? 3 : 0);
-    const { stretches } = await fly(eachHour((hour, t) => calm(hour, { rain: rainAt(t) })));
+    // Two moments in the same sample quarter-hour can have different precipitation frames.
+    const { stretches } = await fly(withHours((hour, { t }) => hour && calm(hour, { rain: rainAt(t) })));
     expect(stretches.map(({ reason }) => reason === 'rain')).toEqual(stretches.map(({ t }) => rainAt(t) > 0));
     const starts = [12.25, 13, 13.5, 14.25].map(start => flight(line(), start)!.reason);
     expect(starts).toEqual([null, 'rain', 'rain', null]);
@@ -171,7 +172,7 @@ describe('the verdict', () => {
     };
     expect([
       await markWith(() => false),
-      await markWith((at, t) => isFarther(at) && t === NOON),
+      await markWith((at, t) => isFarther(at) && Math.round(t) === NOON),
       await markWith((_, t) => t > NOON)
     ]).toEqual(['ok', 'no', 'no']);
   });

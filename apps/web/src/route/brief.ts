@@ -21,10 +21,10 @@ import {
   chosen,
   dataVersion,
   feed,
-  fullHour,
   isOnline,
   launchOfTurnpoint,
   limitsNow,
+  msOf,
   ownSpeed,
   S
 } from '@av/state';
@@ -40,7 +40,9 @@ function hourOn(place: Standing, ms: number): Hour | null | undefined {
   const hours = known(feed().hoursAt([place], ms, chosen()));
   return hours && hours[0];
 }
-function judge(points: readonly Pos[]): Settled {
+const calls = new Cache<string, Settled>(60);
+/** Read each visible stop every draw, even when its partial forecast already gave a verdict. */
+export function briefCall(points: readonly Pos[]): Settled {
   const { speed, overGround } = ownSpeed(S);
   const length = lengthOf(points);
   const every = Math.max(EVERY_M, length / (MAX_STOPS - 1));
@@ -52,7 +54,7 @@ function judge(points: readonly Pos[]): Settled {
     const last = i === places.length - 1;
     const metres = last ? length : i * every;
     const place = (i === 0 && launch) || latLon(last ? points.at(-1)! : at);
-    return { metres, hour: hourOn(place, fullHour(S.t + metres / speed / 3600)) };
+    return { metres, hour: hourOn(place, msOf(S.t + metres / speed / 3600)) };
   });
   const relief = known(reliefOf(points, GRID));
   if (relief === undefined || stops.some(({ hour }) => hour === undefined)) return WAITING;
@@ -67,8 +69,6 @@ function judge(points: readonly Pos[]): Settled {
   };
   const start = launch ? assessHour(launch, stops[0]!.hour).call : openCall('start-unchecked');
   const options = { speed, overGround, wing: S.wing, limits: limitsNow(), launch: start, ...zonesOf(points) };
-  return flyRoute(points, S.t, options, country);
+  const t = S.t;
+  return calls.of([flightKey(points), t].join('|'), () => flyRoute(points, t, options, country), [dataVersion()]);
 }
-const calls = new Cache<string, Settled>(60);
-export const briefCall = (points: readonly Pos[]): Settled =>
-  calls.of([flightKey(points), dataVersion(), S.t.toFixed(2)].join('|'), () => judge(points));

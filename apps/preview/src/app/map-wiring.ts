@@ -36,8 +36,12 @@ function sessionValue(key: string, value?: string): string | null {
 }
 
 export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: maplibregl.Map, point: PointWiring,
-  showMapFailure: (error: unknown) => void, snap: (at: GeoPoint, zoom: number) => GeoPoint | null,
-  reticlePick: (point: { x: number; y: number }) => GeoPoint | null, held: () => boolean): void {
+  showMapFailure: (error: unknown) => void, { snap, reticlePick, held, collapse }: {
+    snap(at: GeoPoint, zoom: number): GeoPoint | null;
+    reticlePick(point: { x: number; y: number }): GeoPoint | null;
+    held(): boolean;
+    collapse(): void;
+  }): void {
   const { writer } = ctx.store, { live, state, history } = ctx;
 
   const followsView = () => requestedModel(ctx.intent().model, ctx.forecast()) === AUTO_MODEL_ID;
@@ -78,7 +82,7 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
     const input = event.originalEvent;
     if (input?.ctrlKey || input?.shiftKey || input?.metaKey) return;
     history.cancelRestore();
-    if (ctx.store.view.point.value.expanded) { point.collapse(); return; }
+    if (ctx.store.view.point.value.expanded) { collapse(); return; }
     state.pending = null;
     if (live.glide?.pick(normalizePoint(event.lngLat.lat, event.lngLat.lng))) return;
     // A tap on the touch reticle's chip opens the point the chip reads, not the spot under the finger.

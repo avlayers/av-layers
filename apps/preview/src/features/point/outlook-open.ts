@@ -17,6 +17,10 @@ let latest = 0;
 /** An Auto link press in flight: a second press waits it out, so the hour to return to stays the first press's. */
 let pressing = false;
 
+function promptPlace(commands: PreviewCommands, day: string): void {
+  commands.hint(`Pick a place first, then ${new Date(`${day}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short' })} ${Number(day.slice(8))}`);
+}
+
 /**
  * Opens the Windgram on local `day` (an outlook chip) at its frame nearest 13:00, past the
  * map's hours where the day has any, without moving the map's hour. The Windgram shows before the hour moves, so the
@@ -28,8 +32,7 @@ export async function openDay(ctx: PreviewContext, commands: PreviewCommands, da
   const { point, map } = ctx.live, build = ctx.build();
   if (!build || !point || !map) return;
   const open = point.at(), at = open ?? sampled ?? placeNear(ctx, map.getCenter(), map.getZoom());
-  // Zoomed out with no place near the centre, the centre means nothing: ask for a place instead.
-  if (!at) { commands.hint(`Pick a place first, then ${new Date(`${day}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short' })} ${Number(day.slice(8))}`); return; }
+  if (!at) { promptPlace(commands, day); return; }
   // Picked in the place's own zone, the one its Windgram draws days in.
   const timeZone = resolveSiteTimeZone(at.lat, at.lon).timeZone, frames = build.manifest.frames, mapCount = drawableFrames(build).length;
   const indices = frames.flatMap((frame, index) => zoneClock(Date.parse(frame.validTime), timeZone)?.day === day ? [index] : []);
@@ -58,30 +61,39 @@ export async function openDay(ctx: PreviewContext, commands: PreviewCommands, da
 export async function openLinkDay(ctx: PreviewContext, commands: PreviewCommands, day: string): Promise<void> {
   const { state, live: { point } } = ctx;
   if (!point || state.outlook) return;
+  const map = ctx.live.map;
+  if (!map) return;
+  const at = point.at() ?? placeNear(ctx, map.getCenter(), map.getZoom());
+  if (!at) { promptPlace(commands, day); return; }
+  let selecting = true;
   const leave = () => point.shownAs() === 'windgram' ? point.close() : point.collapse();
   const view: OutlookView = {
     from: ctx.intent().model,
     requestedTime: ctx.intent().requestedTime,
+    exit(action) {
+      if (action === 'exit' || selecting) restore();
+    },
     cancel() {
       if (state.outlook !== view) return;
       state.outlook = null;
-      if (view.exit) leave();
+      if (!selecting) leave();
     }
   };
   const restore = () => {
     if (state.outlook !== view) return;
     state.outlook = null;
     ctx.store.writer.intent({ requestedTime: view.requestedTime });
-    void commands.selectModel(view.from, true);
+    if (ctx.intent().model === view.from && ctx.build()) ctx.forecastSession.cancelSwitch();
+    else void commands.selectModel(view.from, true);
   };
   state.outlook = view;
   await commands.selectModel(OUTLOOK_MODEL, true);
   if (state.outlook !== view) return;
   if (ctx.build()?.manifest.model !== OUTLOOK_MODEL) { restore(); return; }
-  await openDay(ctx, commands, day);
+  selecting = false;
+  await openDay(ctx, commands, day, at);
   if (state.outlook !== view) return;
   if (!point.at() || !ctx.store.view.point.value.expanded) { restore(); return; }
-  view.exit = restore;
   if (point.feature.outside) { commands.hint('No GFS outlook here'); leave(); }
 }
 

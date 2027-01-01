@@ -405,6 +405,7 @@
     cursor: pointer;
   }
 
+  .launch-chip,
   .launch-forecast .point-close,
   .launch-icon-btn {
     min-width: var(--av-hit);
@@ -715,12 +716,14 @@
     font-variant-numeric: tabular-nums;
   }
 
-  .launch-kpi:has(.launch-kpi-val :is(button, summary)) .launch-kpi-label .term-tip-trigger {
-    z-index: 1;
+  /* Label help and the height toggle carry independent actions. */
+  .launch-kpi:has(.ceiling-button, .ceiling-terrain) {
+    padding-block: 0;
   }
 
-  .launch-kpi:has(.ceiling-button, .ceiling-terrain) .launch-kpi-label .term-tip-trigger::before {
-    bottom: -1px;
+  .launch-kpi:has(.ceiling-button, .ceiling-terrain) > * {
+    align-items: center;
+    min-height: var(--av-hit);
   }
 
   .launch-time-dock {

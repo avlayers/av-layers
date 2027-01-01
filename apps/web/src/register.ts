@@ -1,8 +1,7 @@
 /** Commands reachable before a feature opens load only their owner. */
-import { loadWithRetry } from '@av/feed';
 import { defineLazy } from '@av/state';
 import type { ComponentType } from 'preact';
-import type { MorePage } from './pages/more/index.ts';
+import type { MorePage } from './shell/more.ts';
 import { registerViews, type Views } from './parts/panes.ts';
 import { part } from './parts/lazy.ts';
 import { onDemand } from './map/overlay.ts';
@@ -18,7 +17,7 @@ export const panes: Views['panes'] = {
   frame: part(() => import('./offline/Offline.tsx').then(m => m.framePane))
 };
 export const relief: Views['relief'] = part(() => import('./relief/Relief.tsx').then(m => m.reliefParts));
-const more = (id: MorePage) => () => import('./pages/more/index.ts').then(m => m.PAGES[id]);
+const more = (id: MorePage) => () => import('./shell/more.ts').then(m => m.PAGES[id]);
 function page(name: string, load: () => Promise<ComponentType>) {
   return Object.assign(part(load), { name });
 }
@@ -36,7 +35,12 @@ export const pages: Views['pages'] = {
   install: page('Install app', more('install'))
 };
 registerViews({ panes, pages, relief });
-const keys = part(() => import('./shell/keys.ts').then(m => m.listenKeys));
+export const keys = part(() =>
+  import('./shell/keys.ts').then(m => {
+    m.listenForRelease();
+    return m.shortcutFor;
+  })
+);
 
 /* Only commands available before their view opens need a loader. View-local commands arrive with the feature itself. */
 defineLazy(['page', 'span'], panes.launch.load);
@@ -50,11 +54,7 @@ defineLazy(['relief', 'stand', 'north', 'relief-aim', 'relief-zoom', 'relief-ste
 defineLazy(['zoom', 'drag', 'charts', 'whole'], keys.load);
 defineLazy(['units', 'words'], pages.settings.load);
 defineLazy(['guide'], pages.guide.load);
-defineLazy(['wipe'], () => import('./shell/wipe.ts'));
 
-/** The shortcuts, requested beside the forecast. A failed load is tried again, and stays missing for the reload at the next online event. */
-export const listenKeysSoon = (root: HTMLElement): Promise<void> =>
-  loadWithRetry(keys.load).then(listenKeys => listenKeys(root));
 /** Loads one after the other while the app is idle, so they open at once and work offline. */
 export async function warmUp(): Promise<void> {
   for (const view of [...Object.values(panes), ...Object.values(pages), relief, onDemand])

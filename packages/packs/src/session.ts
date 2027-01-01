@@ -168,9 +168,8 @@ const PAUSED_KEY = 'av.packs.paused';
 /** The device's packs: the list, and the one download that runs at a time. */
 function areaSession(env: Environment) {
   const base = baseSession(env, room);
-  const { state, subscribe, open, paused, persist, unpause, patch, list, requestPersistence, worker, serial, syncOne, switchedOff, channel, activeAbort, enqueue } = base;
+  const { state, subscribe, open, paused, unpause, patch, list, requestPersistence, worker, serial, syncOne, switchedOff, broadcast, activeAbort, enqueue } = base;
   let measured = 0, wanted: SavedPlan | undefined;
-  const broadcast = () => { try { channel?.postMessage('changed'); } catch {} };
   /** Bytes stored, the browser's limit, and persistence status; Safari before 17 has no estimate. */
   async function room(): Promise<StorageUsage> {
     const [{ usage = null, quota = null }, persisted] = await Promise.all([
@@ -183,28 +182,23 @@ function areaSession(env: Environment) {
 
   async function follow(db: PackStore, saved: SavedPlan, download = false) {
     const { next, changed, removed } = await saved.reconcile(db, (env.now ?? Date.now)(), unpause);
-    if (next.length && download && next.some(pack => !paused.has(pack.id))) { void requestPersistence(); await worker(true); }
+    if (download && next.some(pack => !paused(pack.id))) { void requestPersistence(); await worker(true); }
     return { changed, removed };
   }
 
-  async function refresh(db: PackStore, signal: AbortSignal, targets: Set<string>, saved?: SavedPlan, explicit = false, only?: string): Promise<void> {
+  async function refresh(db: PackStore, signal: AbortSignal, targets: Set<string>, saved?: SavedPlan, only?: string): Promise<void> {
     if (signal.aborted) return;
-    if (explicit) {
-      if (only) paused.delete(only);
-      else paused.clear();
-      persist();
-    }
     if (saved) await follow(db, saved, true);
     if (signal.aborted) return;
     await sweepPackStore(db, env.caches, (env.now ?? Date.now)());
     await list();
     if (signal.aborted) return;
-    const ids = state().packs.map(pack => pack.id).filter(id => (only ? only === id : !saved?.reserve.has(id)) && (explicit || !paused.has(id)));
+    const ids = state().packs.map(pack => pack.id).filter(id => (only ? only === id : !saved?.reserve.has(id)) && !paused(id));
     targets.clear();
     for (const id of ids) targets.add(id);
     for (const [index, id] of ids.entries()) {
       if (signal.aborted || state().failed === 'full') break;
-      if (wanted !== saved && wanted?.dropped(id)) continue;
+      if ((wanted !== saved && wanted?.dropped(id)) || paused(id)) continue;
       patch({ pass: { index, count: ids.length } });
       await syncOne(db, id, signal, syncPack, at => {
         if (at - measured > USAGE_MS) { measured = at; void room().then(patch, () => {}); }
@@ -226,15 +220,19 @@ function areaSession(env: Environment) {
   function transfer(explicit: boolean, only?: string, saved?: SavedPlan, area?: Parameters<typeof createPack>[1]) {
     // A queued download follows the latest saved places.
     if (saved) wanted = saved;
-    return serial(async (signal, targets) => {
+    const targets = new Set(only ? [only] : state().packs.map(pack => pack.id));
+    if (!only && wanted) for (const id of wanted.areas.keys()) targets.add(id);
+    // Resume at the tap. An explicit job can wait behind a newer stop in another tab.
+    if (explicit) for (const id of targets) unpause(id);
+    return serial(async signal => {
       const db = await open();
-      if (await switchedOff(db) || signal.aborted) return;
+      if (await switchedOff(db) || signal.aborted || (only && paused(only))) return;
       if (area) await createPack(db, area, (env.now ?? Date.now)());
       if (signal.aborted) return;
       patch({ failed: null });
       if (area && !saved) { void requestPersistence(); await worker(true); }
-      await refresh(db, signal, targets, saved && wanted, explicit, only);
-    }, explicit, only, () => wanted ? wanted.areas.keys() : []);
+      await refresh(db, signal, targets, saved && wanted, only);
+    }, explicit, targets);
   }
 
   const estimate = createEstimator({ ...env, store: open });
@@ -265,7 +263,7 @@ function areaSession(env: Environment) {
     dispose: base.dispose,
     launch(detail, explicit) {
       const { site } = detail, id = launchPack(site);
-      if (!inRange(site) || (!explicit && paused.has(id))) return Promise.resolve();
+      if (!inRange(site) || (!explicit && paused(id))) return Promise.resolve();
       return transfer(explicit, id, undefined, { ...launchArea(site), launch: detail, points: [{ lat: site.lat, lon: site.lon }] });
     },
     add(area, saved) {
@@ -383,7 +381,7 @@ export function createPacks(env: Environment): Packs {
         } catch (error) {
           if (!signal.aborted) patch({ failed: error instanceof PackQuotaError || storageFull(error) ? 'full' : 'network' });
         } finally { await sweepPackStore(db, env.caches, (env.now ?? Date.now)()); }
-      }, true, id);
+      }, true, new Set([id]));
     }
   };
 }
@@ -396,26 +394,26 @@ export function createLaunchPacks(env: Environment): Pick<Packs, 'state' | 'subs
     subscribe,
     launch(detail, explicit) {
       const { site } = detail, id = launchPack(site);
-      if (!inRange(site) || (!explicit && paused.has(id))) return Promise.resolve();
+      if (!inRange(site)) return Promise.resolve();
+      if (explicit) unpause(id);
       return serial(async (signal, targets) => {
         const db = await open();
-        if (await switchedOff(db) || signal.aborted) return;
+        if (await switchedOff(db) || signal.aborted || paused(id)) return;
         await createPack(db, { ...launchArea(site), launch: detail, points: [{ lat: site.lat, lon: site.lon }] }, (env.now ?? Date.now)());
         if (signal.aborted) return;
         patch({ failed: null });
         void requestPersistence();
         await worker(true);
         if (signal.aborted) return;
-        if (explicit) unpause(id);
         await sweepPackStore(db, env.caches, (env.now ?? Date.now)());
         await list();
         if (signal.aborted) return;
-        if (state().packs.some(pack => pack.id === id) && (explicit || !paused.has(id))) {
+        if (state().packs.some(pack => pack.id === id) && !paused(id)) {
           await syncOne(db, id, signal, syncLaunchPack);
           targets.delete(id);
         }
         await sweepPackStore(db, env.caches, (env.now ?? Date.now)());
-      }, explicit, id);
+      }, explicit, new Set([id]));
     },
     cancel,
     remove,
@@ -501,14 +499,24 @@ function baseSession(env: Environment, room?: () => Promise<StorageUsage>) {
   const listeners: ((state: PacksState) => void)[] = [], state = () => current;
   const subscribe = (listener: (state: PacksState) => void) => { listeners.push(listener); };
   const jobs = new Map<AbortController, { explicit: boolean; targets: Set<string> }>();
-  const paused = new Set(env.settings.read(PAUSED_KEY)?.split('|').filter(Boolean));
-  const persist = () => env.settings.write(PAUSED_KEY, [...paused].join('|') || null);
+  // Each pack has its own flag so concurrent stops in two tabs cannot overwrite one another.
+  // A zero overrides the old shared list. Retain a local stop if storage is unavailable.
+  const { read, write } = env.settings;
+  const local = new Set<string>();
+  const key = (id: string) => PAUSED_KEY + ':' + id;
+  const listed = (id: string) => read(PAUSED_KEY)?.split('|').includes(id);
+  const paused = (id: string) => local.has(id) || (read(key(id)) ?? (listed(id) ? '1' : null)) === '1';
+  const unpause = (id: string) => {
+    local.delete(id);
+    write(key(id), listed(id) ? '0' : null);
+  };
   const patch = (next: Partial<PacksState>) => { current = { ...current, ...next }; for (const listener of listeners) listener(current); };
   let store: Promise<PackStore> | undefined, running: AbortController | null = null, queue: Promise<void> = Promise.resolve();
   const open = () => store ??= env.store ? env.store() : openPackStore(() => { store = undefined; });
   /** Registers or removes the worker; a failure leaves the packs stored and no area checked. */
   const worker = (wanted: boolean): Promise<void> => env.worker?.(wanted).catch((error: unknown) => { console.error('Service worker registration failed', error); }) ?? Promise.resolve();
   const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(PACK_CHANNEL) : null;
+  const broadcast = () => { try { channel?.postMessage('changed'); } catch {} };
 
   async function list(): Promise<void> {
     const db = await open();
@@ -525,13 +533,14 @@ function baseSession(env: Environment, room?: () => Promise<StorageUsage>) {
     if (granted !== null) patch({ persisted: granted });
   }
   // The session can close its database during a background read from another tab's broadcast.
-  if (channel) channel.onmessage = () => { void list().catch(() => {}); };
+  if (channel) channel.onmessage = () => {
+    if (current.active && paused(current.active.id)) running?.abort();
+    void list().catch(() => {});
+  };
 
   /** Runs `work` after the work before it, in this tab and in others; `explicit` keeps the screen on meanwhile. */
-  const serial = (work: (signal: AbortSignal, targets: Set<string>) => Promise<void>, explicit: boolean, only?: string, extraTargets?: () => Iterable<string>): Promise<void> => {
+  const serial = (work: (signal: AbortSignal, targets: Set<string>) => Promise<void>, explicit: boolean, targets: Set<string>): Promise<void> => {
     const controller = new AbortController(), { signal } = controller;
-    const targets = new Set(only ? [only] : state().packs.map(pack => pack.id));
-    if (!only && extraTargets) for (const id of extraTargets()) targets.add(id);
     jobs.set(controller, { explicit, targets });
     patch({ busy: true });
     return queue = queue.catch(() => {}).then(async () => {
@@ -555,10 +564,13 @@ function baseSession(env: Environment, room?: () => Promise<StorageUsage>) {
   function cancel(automaticOnly = false): void {
     for (const [controller, { explicit, targets }] of jobs) {
       if (controller.signal.aborted || (automaticOnly && explicit)) continue;
-      if (!automaticOnly) for (const id of targets) paused.add(id);
+      if (!automaticOnly) for (const id of targets) {
+        write(key(id), '1');
+        if (!paused(id)) local.add(id);
+      }
       controller.abort();
     }
-    if (!automaticOnly) persist();
+    if (!automaticOnly && jobs.size) broadcast();
   }
 
   /** A pack deleted here or in another tab ends its own transfer quietly. */
@@ -592,7 +604,6 @@ function baseSession(env: Environment, room?: () => Promise<StorageUsage>) {
     return true;
   }
 
-  const unpause = (id: string) => { if (paused.delete(id)) persist(); };
   const activeAbort = () => { running?.abort(); };
   const enqueue = (work: () => Promise<void>) => queue = queue.catch(() => {}).then(work);
 
@@ -618,5 +629,5 @@ function baseSession(env: Environment, room?: () => Promise<StorageUsage>) {
   }
 
   void list().catch(() => {});
-  return { state, subscribe, open, paused, persist, unpause, patch, list, requestPersistence, worker, serial, syncOne, switchedOff, channel, activeAbort, enqueue, cancel, remove, dispose };
+  return { state, subscribe, open, paused, unpause, patch, list, requestPersistence, worker, serial, syncOne, switchedOff, broadcast, activeAbort, enqueue, cancel, remove, dispose };
 }

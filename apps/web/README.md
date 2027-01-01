@@ -41,7 +41,10 @@ the bottom measures and touches the page.
 Drawings are SVG text with class names, data attributes and custom properties.
 Stylesheets give them the colours, lines and fonts of
 [`@av/tokens`](../../packages/tokens/README.md), and canvases read the same tokens in
-TypeScript. Text from users, links or servers goes through `escapeText`.
+TypeScript. Keep CSS declarations in the stylesheet. Pass changing values
+as CSS custom properties. Lint checks inline declarations. Check named objects with
+`` satisfies Record<`--${string}`, string | number> ``. Text from users, links
+or servers goes through `escapeText`.
 
 [src/styles](src/styles/index.css) has a sheet for each folder of views. What several panes share,
 such as their head, is in `shell.css`, and the wide layout in `wide.css`.

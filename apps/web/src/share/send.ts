@@ -1,9 +1,10 @@
 /** Sends a link with the share sheet of the device or copies it to the clipboard. */
 import { act, clockNow, routeRun, S } from '@av/state';
-import { prepareLink, routeExport, stampLink, type Sending } from '@av/state/link/write';
+import { prepareLink, planExport, stampLink, type Sending } from '@av/state/link/write';
 import { beginCopy } from '../dom/clipboard.ts';
 
-export const exportStatus = () => routeExport(S, clockNow(), routeRun()).kind;
+export const pendingLabel = () => (S.pane === 'glide' ? 'Checking launch' : 'Checking XC schedule');
+export const exportStatus = () => planExport(S, clockNow(), routeRun()).kind;
 export function viewLink(how: Omit<Sending, 'run'>) {
   const { kind, query } = prepareLink(S, clockNow(), { run: routeRun(), ...how });
   const url = query === null ? null : `${location.origin}${location.pathname}${query}`;

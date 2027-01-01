@@ -116,7 +116,7 @@ vi.mock('../features/sites/site-facing', () => ({ estimateFacing: () => mocks.es
 const refreshHover = vi.fn(), refreshReticle = vi.fn();
 vi.mock('../features/lift-map/map-readout', () => ({ installMapReadout: () => ({ update() {}, refresh: refreshHover, clear() {}, destroy() {} }), lazyHazardLookup: () => () => null }));
 const sampleCentre = vi.fn(() => ({ lat: map.center.lat + 0.1, lon: map.center.lng }));
-vi.mock('../features/lift-map/map-reticle', () => ({ installMapReticle: () => ({ refresh: refreshReticle, hold() {}, hide() {}, destroy() {}, pick: () => mocks.reticleAim }), visibleCentre: () => sampleCentre() }));
+vi.mock('../features/lift-map/map-reticle', () => ({ installMapReticle: () => ({ refresh: refreshReticle, hold() {}, hide() {}, destroy() {}, get at() { return mocks.reticleAim; }, pick: () => mocks.reticleAim }), visibleCentre: () => sampleCentre() }));
 vi.mock('../features/wind/wind-overlay', () => ({ WindOverlay: class { displayMemory = { canvasBytes: 0, glBytes: 0, limited: false }; update(view: unknown) { mocks.windOverlayUpdate(view); } setOptions() {} clear() {} destroy() { mocks.overlayDestroy(); } } }));
 vi.mock('../features/wind/wind-session', () => ({ createWindSession: (options: { publish: { status(status: 'loading' | 'ready' | 'unavailable' | 'below-terrain'): void; displayed(displayed: boolean): void; pointWind(): void } }) => { mocks.windPublish = options.publish; return { ready: new Map(), preparation: { limited: false }, resident: false, get retryable() { return mocks.windRetryable; }, get installed() { return mocks.windInstalled; }, get staged() { return mocks.windStaged; }, get memory() { return mocks.windMemory(); }, get horizonNumericRemaining() { return mocks.windHorizonRemaining(); }, clear() { mocks.windClear(); }, destroy() { mocks.windDestroy(); }, update: mocks.updateWind, reconcile: mocks.reconcileWind, retry: mocks.windRetry, preferFrames: mocks.windPrefer, playbackChanged() {}, heightChanged() {}, showHour: mocks.windShow, canShow: () => mocks.windReady }; } }));
 vi.mock('../features/install/install-offer', () => ({ startInstallOffer: mocks.startInstallOffer }));
@@ -184,26 +184,27 @@ async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-10
   };
   const location = { pathname: '/', search }, stored = new Map<string, string>(Object.entries(startup?.stored ?? {}));
   const writes: { mode: string; url: string }[] = [];
-  const stack = [search];
+  const stack = [{ search, state: null as unknown }];
   let stackIndex = 0;
-  const setUrl = (mode: 'push' | 'replace', url: string) => {
+  const setUrl = (mode: 'push' | 'replace', url: string, state: unknown) => {
     writes.push({ mode, url });
     const next = new URL(url, 'https://preview.test').search;
-    if (mode === 'push') { stack.splice(stackIndex + 1); stack.push(next); stackIndex = stack.length - 1; }
-    else stack[stackIndex] = next;
+    if (mode === 'push') { stack.splice(stackIndex + 1); stack.push({ search: next, state }); stackIndex = stack.length - 1; }
+    else stack[stackIndex] = { search: next, state };
     location.search = next;
   };
   const localStorage = { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => { stored.set(key, value); }, removeItem: (key: string) => { stored.delete(key); } };
   const win = Object.assign(new EventTarget(), {
     location, localStorage,
     history: {
-      pushState: (_: unknown, __: string, url: string) => setUrl('push', url),
-      replaceState: (_: unknown, __: string, url: string) => setUrl('replace', url),
+      get state() { const entry = stack[stackIndex]!; return entry.search === location.search ? entry.state : null; },
+      pushState: (state: unknown, _: string, url: string) => setUrl('push', url, state),
+      replaceState: (state: unknown, _: string, url: string) => setUrl('replace', url, state),
       go(delta = 0) {
         const next = stackIndex + delta;
         if (next < 0 || next >= stack.length) return;
         stackIndex = next;
-        location.search = stack[stackIndex]!;
+        location.search = stack[stackIndex]!.search;
         win.dispatchEvent(new Event('popstate'));
       },
       back() { this.go(-1); }
@@ -1267,6 +1268,41 @@ it('marks the default world zoom as a globe and a tight view as local', async ()
   expect(mocks.resolveAutoBuild.mock.calls[1]?.[1]).toMatchObject({ globe: true, lat: 40, lon: -100 });
 });
 
+it('opens the painted reticle point with F and the accessible map command, even during a turn', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  vi.stubGlobal('HTMLElement', class {});
+  vi.stubGlobal('Node', class {});
+  const { app } = await harness();
+  Object.assign(document, { querySelectorAll: () => [] });
+  app.commands.closePoint();
+  const aim = mocks.reticleAim = sampleCentre();
+  map.fire('click', { lngLat: { lat: 40, lng: -100 } });
+  await until(() => expect(mocks.point?.current).toMatchObject({ point: aim }));
+  app.commands.closePoint();
+  map.center.lat += 0.04;
+  document.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key: 'F', code: 'KeyF' }));
+  await until(() => expect(mocks.point?.current).toBeTruthy());
+  expect(mocks.point?.current).toMatchObject({ point: aim });
+  app.commands.closePoint();
+  app.commands.forecastAtCenter();
+  await until(() => expect(mocks.point?.current).toMatchObject({ point: aim }));
+});
+
+it.each(['Escape', 'tap', 'grip'])('closes the card after leaving Windgram by %s without another Auto request', async action => {
+  const { app, requests } = await harness();
+  mocks.pointOptions!.publish.open({ lat: 40, lon: -100 });
+  app.commands.pointAction('windgram');
+  const count = requests.length;
+  if (action === 'Escape') document.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key: 'Escape' }));
+  else if (action === 'tap') map.fire('click', { lngLat: { lat: 41, lng: -99 } });
+  else app.commands.collapsePoint();
+  await until(() => expect(app.store.view.point.value).toMatchObject({ open: true, expanded: false }));
+  expect(requests).toHaveLength(count);
+  app.commands.closePoint();
+  await until(() => expect(mocks.point!.current).toBeNull());
+  expect(window.history.state).toMatchObject({ avView: { kind: 'map' } });
+});
+
 it('moves the card on a map tap, takes an expanded Windgram back to the card, reads the reticle chip\'s point, and ignores a tap that stops the map', async () => {
   const test = await harness();
   expect(mocks.point?.current).toEqual({ build: test.build, point: { lat: 40, lon: -100 } });
@@ -1307,9 +1343,11 @@ it('moves the card on a map tap, takes an expanded Windgram back to the card, re
 
 it('opens a click near a launch at the launch and names it, and keeps the clicked point on Alt-click or below z8', async () => {
   const test = await harness();
-  const reopen = async (event: object) => {
+  const reopen = async (event: object, zoom = 10) => {
     test.app.commands.closePoint();
     await until(() => expect(mocks.point?.current).toBeNull());
+    // Back restores the previous map camera. Set the zoom of the next click after that traversal.
+    map.zoom = zoom;
     map.fire('click', event);
     await until(() => expect(mocks.point?.current).toBeTruthy());
     const { point } = mocks.point!.current as { point: { lat: number; lon: number } };
@@ -1317,14 +1355,12 @@ it('opens a click near a launch at the launch and names it, and keeps the clicke
     mocks.pointOptions!.publish.open(point);
     return point;
   };
-  map.zoom = 10;
   expect(await reopen({ lngLat: { lat: 42.5, lng: -98.25 } })).toEqual({ lat: 42.5001, lon: -98.2502 });
   expect(test.app.store.view.point.value.location).toBe('Test launch');
   await until(() => expect(test.app.store.view.point.value.detailLocation).toBe('Test launch · 42.500°, -98.250° · 1,950 m MSL'));
   expect(await reopen({ lngLat: { lat: 42.500003, lng: -98.249997 }, originalEvent: { altKey: true } })).toEqual({ lat: 42.5, lon: -98.25 });
   expect(test.app.store.view.point.value.location).toBe('42.500°, -98.250°');
-  map.zoom = 7;
-  expect(await reopen({ lngLat: { lat: 42.500016, lng: -98.249994 } })).toEqual({ lat: 42.50002, lon: -98.24999 });
+  expect(await reopen({ lngLat: { lat: 42.500016, lng: -98.249994 } }, 7)).toEqual({ lat: 42.50002, lon: -98.24999 });
   expect(test.location.search).toContain('site=42.50002,-98.24999');
 });
 

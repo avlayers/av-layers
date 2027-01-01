@@ -194,6 +194,20 @@ describe('a key', () => {
     for (const repeat of [false, true, true]) await press('l', { repeat });
     expect(S.isPicking).toBe(true);
   });
+  it('respects the single-key switch on the map and full pages, keeping Escape', async () => {
+    await open('show:keys');
+    await tap('[data-act=single-keys]');
+    for (const page of ['keys', 'settings', 'offline', 'search']) {
+      await go(`show:${page}`);
+      for (const key of ['?', 'g']) expect((await press(key)).defaultPrevented).toBe(false);
+      expect(S.full).toBe(page);
+      await press('Escape');
+      expect(S.full).toBeNull();
+    }
+    await press('?');
+    await press('g');
+    expect([S.full, S.pane]).toEqual([null, null]);
+  });
   it('is left to a page for scrolling, and to a text field', async () => {
     await open('show:guide');
     const { t } = S;

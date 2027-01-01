@@ -46,6 +46,8 @@ export {
   LAUNCH_PAGES,
   launchPage,
   middle,
+  selectedPlace,
+  flightOrigin,
   OPACITY,
   openPlace,
   OVERLAYS,

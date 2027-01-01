@@ -10,6 +10,13 @@ describe('the clock of a place', () => {
     expect(new Date(vienna.ms(24 + 14)).toISOString()).toBe('2026-08-14T12:00:00.000Z');
     expect(vienna.t(vienna.ms(61.25))).toBeCloseTo(61.25, 9);
   });
+  it('retains sub-minute arrivals for weather while showing whole minutes', () => {
+    for (const ms of [20_000, 1_780_000]) {
+      const instant = vienna.ms(10 + ms / 3_600_000);
+      expect(instant).toBe(Date.UTC(2026, 7, 13, 8) + ms);
+      expect(vienna.t(instant)).toBe(10 + Math.floor(ms / 60_000) / 60);
+    }
+  });
   it('handles daylight saving time', () => {
     const autumn = clockAt('Europe/Vienna', Date.UTC(2026, 9, 24, 8));
     expect([new Date(autumn.ms(14)).toISOString(), new Date(autumn.ms(38)).toISOString()]).toEqual([

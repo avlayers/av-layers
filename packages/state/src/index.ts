@@ -35,7 +35,7 @@ export { THEMES, type Theme } from './design.ts';
 export { connect, drawScreen, feed, hold, invalidate, viewFeed } from './feed.ts';
 export { firstPlace, startHour } from './first.ts';
 export { flightBars, isCalculating } from './flightbars.ts';
-export { detailVersion, extentAt, hourAt, loadedHourAt, routeRun, weekOf } from './forecast.ts';
+export { alongPath, detailVersion, extentAt, hourAt, loadedHourAt, routeRun, weekOf } from './forecast.ts';
 export { beat, drawNow, nextFrame, onBeat, render, setDraw } from './frames.ts';
 export { callWithout, isOffline, NOTHING_THERE } from './lack.ts';
 export { inSteps, launchHour, launchHoursIn, launchHoursReading } from './launchhours.ts';
@@ -52,6 +52,7 @@ export {
   openPage,
   openPane,
   putOverPanes,
+  receivingLink,
   sameView,
   showMap,
   stillHere,
@@ -63,12 +64,13 @@ export {
 } from './navigation.ts';
 export { isMeteredLink } from './metered.ts';
 export { isOnWifi } from './net.ts';
-export { completeAt, launchOfTurnpoint, requestedPlace, TURNPOINT_M } from './placeat.ts';
+export { launchOfTurnpoint, requestedPlace, TURNPOINT_M } from './placeat.ts';
 export { UNNAMED } from './placename.ts';
 export {
   activeSchedule,
   keepRoute,
   lineKey,
+  positionKey,
   openRoute,
   scheduled,
   selectTurn,
@@ -123,8 +125,7 @@ export {
   hourIndex,
   isOnBar,
   nearestHour,
-  setDayHours,
-  weatherTime
+  setDayHours
 } from './time.ts';
 export { MIN_CHANGE, onTrend } from './trend.ts';
 export {
