@@ -106,6 +106,12 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); });
 
+
+/** The reading at the native grid's first cell, which every test mosaic covers. */
+function readOrigin(f: { overlay: { readAt(lat: number, lon: number): unknown } }) {
+  const point = prepareGridGeometry(build.manifest.surfaces.find(surface => surface.kind === 'native')!.grid).gridToGeographic(0, 0)!;
+  return f.overlay.readAt(point.lat, point.lon);
+}
 it('displays only the last of overlapping selections and releases the superseded mosaics', async () => {
   const f = fixture();
   f.overlay.select(build, 'usable-lift-msl', frames[0]!);
@@ -576,7 +582,7 @@ it('drapes the same picture, follows the selected Field and returns its latest f
   f.of(frames[1]).resolve(next); await f.settle();
   const shown = drape.shown.at(-1)!;
   shown.onDrawn!(shown.mosaicSerial); await f.settle();
-  expect(f.overlay.readAt(32.5, -117.5)).toMatchObject({ layer: 'thermal-velocity', frame: frames[1] });
+  expect(readOrigin(f)).toMatchObject({ layer: 'thermal-velocity', frame: frames[1] });
   f.setTerrain(false);
   expect(drape.host.destroy).toHaveBeenCalledOnce();
   expect(f.last()!.mosaic).toBe(next);
@@ -674,7 +680,7 @@ it.each([false, true])('keeps the clock and readings on the CPU host after a sha
   expect(f.state()).toMatchObject({ replacementFailed: false, displayed: { frame: frames[1] } });
   expect(f.overlay.deviceUnavailable).toBe(false);
   expect(f.overlay.unavailable(build, 'usable-lift-msl')).toBe(false);
-  expect(f.overlay.readAt(32.5, -117.5)).toMatchObject({ frame: frames[1] });
+  expect(readOrigin(f)).toMatchObject({ frame: frames[1] });
 });
 
 it('switches to the CPU host when the map cannot host the deck layer, and gives up only when that fails too', async () => {
@@ -1167,7 +1173,9 @@ it('reads the value under a point from the mosaic on screen, without loading', a
   const loads = f.source.load.mock.calls.length;
   expect(at(0, 0)).toMatchObject({ layer: 'thermal-velocity', frame: frames[0], value: 2.5, status: 'valid', coarse: false });
   expect(at(1, 1)).toMatchObject({ value: null, status: 'no-lift' });
-  expect(at(10, 10)).toMatchObject({ value: null, status: 'outside' });
+  // Inside the grid past the mosaic: not drawn, so no reading rather than "outside coverage".
+  expect(at(10, 10)).toBeNull();
+  expect(f.overlay.readAt(-91, 0)).toMatchObject({ value: null, status: 'outside' });
   // Between texel centres it reads the blend the map draws, not the nearest texel.
   climb.values[2] = 1000; climb.values[3] = 1500;
   expect(at(2.5, 0)!.value).toBeCloseTo(2.5);

@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { Window } from 'happy-dom';
 import { installMapReticle, nearestTurn, reticleParts, windArrow } from './map-reticle';
 import type { NumericReadout } from './lift-map-overlay';
@@ -93,6 +93,7 @@ it('skips redundant innerHTML and textContent writes when repeated paints produc
     height: () => 'lift',
     units: () => 'metric',
     enabled: () => true,
+    stays: () => false,
     anchor: () => null,
     bounds: () => ({ top: 0, bottom: 200, width: 200, left: 0, right: 200 })
   });
@@ -148,4 +149,71 @@ it('skips redundant innerHTML and textContent writes when repeated paints produc
     globalThis.requestAnimationFrame = origRaf;
     globalThis.cancelAnimationFrame = origCancelRaf;
   }
+});
+
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+/** A touch map whose pans, stops and taps the test drives, with the reticle installed on it. */
+function touchWorld(stays: () => boolean) {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  vi.stubGlobal('requestAnimationFrame', (paint: () => void) => { paint(); return 0; });
+  const win = new Window({ url: 'http://localhost/' });
+  Object.assign(win, { matchMedia: () => ({ matches: true }) });
+  const container = win.document.createElement('div') as unknown as HTMLElement;
+  win.document.body.append(container as never);
+  const handlers = new Map<string, (event?: { originalEvent?: unknown }) => void>();
+  const map = {
+    getContainer: () => container, getPitch: () => 0, getBearing: () => 0, getZoom: () => 10,
+    project: () => ({ x: 100, y: 100 }), unproject: () => ({ lat: 46, lng: 7 }),
+    on: (type: string, handler: (event?: { originalEvent?: unknown }) => void) => handlers.set(type, handler), off: () => {}
+  };
+  let enabled = true;
+  const reticle = installMapReticle(map as never, {
+    read: () => reading('usable-lift-agl', 2150), wind: () => southWest, height: () => 'lift', units: () => 'metric',
+    enabled: () => enabled, stays, anchor: () => null,
+    bounds: () => ({ top: 0, bottom: 200, width: 200, left: 0, right: 200 })
+  });
+  const root = container.querySelector<HTMLElement>('.map-reticle')!;
+  const pan = () => { handlers.get('move')!({ originalEvent: {} }); handlers.get('moveend')!(); };
+  return { reticle, root, pan, enable: (next: boolean) => { enabled = next; } };
+}
+
+it('rests at the centre after a pan while nothing else reads a point, and gives way when something does', () => {
+  const { reticle, root, pan } = touchWorld(() => true);
+  pan();
+  vi.advanceTimersByTime(60_000);
+  expect(root.hidden).toBe(false);
+  reticle.hide();
+  reticle.refresh();
+  expect(root.hidden).toBe(true);
+});
+
+it('lingers two seconds after a pan while a point is open', () => {
+  const { root, pan } = touchWorld(() => false);
+  pan();
+  vi.advanceTimersByTime(1900);
+  expect(root.hidden).toBe(false);
+  vi.advanceTimersByTime(200);
+  expect(root.hidden).toBe(true);
+});
+
+it('waits out a pending model and comes back with the next one without a pan', () => {
+  const { reticle, root, pan, enable } = touchWorld(() => true);
+  pan();
+  enable(false);
+  reticle.refresh();
+  expect(root.hidden).toBe(true);
+  enable(true);
+  reticle.refresh();
+  expect(root.hidden).toBe(false);
+});
+
+it('reads its point for a tap on its chip only soon after the map moved', () => {
+  const { reticle, pan } = touchWorld(() => true);
+  pan();
+  // happy-dom lays nothing out: the chip and map both sit at 0,0 with no size, so a tap at 0,0 is on the chip.
+  expect(reticle.pick({ x: 0, y: 0 })).toEqual({ lat: 46, lon: 7 });
+  pan();
+  vi.advanceTimersByTime(2100);
+  expect(reticle.pick({ x: 0, y: 0 })).toBeNull();
 });

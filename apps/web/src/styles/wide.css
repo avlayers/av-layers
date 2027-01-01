@@ -17,10 +17,11 @@
     pointer-events: auto;
   }
   /* the values below the mouse */
+  /* placed by transform alone, so following the mouse through a pan lays nothing out */
   .wide > .pointed {
     position: absolute;
-    top: var(--y);
-    left: var(--x);
+    top: 0;
+    left: 0;
     z-index: var(--wm-z-buttons);
     display: flex;
     align-items: center;
@@ -35,10 +36,10 @@
     box-shadow: var(--wm-shadow-mark);
     pointer-events: none;
     white-space: nowrap;
-    transform: translate(-50%, calc(-100% - 14px));
+    transform: translate(var(--x), var(--y)) translate(-50%, calc(-100% - 14px));
   }
   .pointed[data-side='below'] {
-    transform: translate(-50%, 24px);
+    transform: translate(var(--x), var(--y)) translate(-50%, 24px);
   }
   .pointed > span {
     display: flex;
