@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { formatGlidePolar, GLIDE_DEFAULT_POLAR, isDefaultGlidePolar, loadVersions, parseGlidePolar, SHELL_CACHE, SHELL_PREFIX } from './index.ts';
+import {
+  formatGlidePolar,
+  GLIDE_DEFAULT_POLAR,
+  isDefaultGlidePolar,
+  loadVersions,
+  parseGlidePolar,
+  SHELL_CACHE,
+  SHELL_PREFIX
+} from './index.ts';
 
 const answer = (reply: () => Promise<Response>) => vi.stubGlobal('fetch', vi.fn(reply));
 afterEach(() => vi.unstubAllGlobals());
