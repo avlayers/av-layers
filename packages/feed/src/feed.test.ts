@@ -1,5 +1,5 @@
 import { deflateRawSync } from 'node:zlib';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 import { DEFAULT_XC_POLAR, XC_POLARS, XC_ROUTE_MODES } from '@av/contracts/layers';
 import {
   decodeXcTile,
@@ -11,11 +11,15 @@ import {
   XC_OVERVIEW_ZOOM,
   XC_POLAR_SPEEDS_KMH
 } from '@av/contracts/xc-file';
+import type { SyncPolicy as PackPolicy } from '@av/packs/policy';
+import type { PackStatus } from '@av/packs/status';
+import { xy, type Box } from '@av/pilot';
 import { wingFromSpeedKmh, XC_POLAR_PRESETS } from '@av/xc';
 import {
   BESIDE,
   blank,
-  covers,
+  boundsOf,
+  tooLongKm,
   LOADING,
   mapReading,
   reaches,
@@ -26,7 +30,9 @@ import {
   XC_MODES_LIST,
   XC_POLAR_WINGS,
   XC_POLARS_LIST,
-  type SavedArea
+  type AreaStatus,
+  type SavedArea,
+  type SyncPolicy
 } from './index.ts';
 
 describe('a reading', () => {
@@ -38,37 +44,82 @@ describe('a reading', () => {
   });
 });
 describe('a saved area', () => {
-  it('covers its box, or the surroundings of its line', () => {
-    expect([covers({ box: [0, 0, 10, 10] }, [5, 5]), covers({ box: [0, 0, 10, 10] }, [11, 5])]).toEqual([true, false]);
-    const line = {
+  it('has the statuses and update settings of `@av/packs`', () => {
+    expectTypeOf<AreaStatus>().toEqualTypeOf<PackStatus>();
+    expectTypeOf<SyncPolicy>().toEqualTypeOf<PackPolicy>();
+  });
+  const DAY = 86_400_000;
+  const area = (extent: SavedArea['extent'], box: Box | null = [0, 0, 1000, 1000], models = ['gfs']): SavedArea => ({
+    id: 'a',
+    name: '',
+    extent,
+    status: 'whole',
+    progress: null,
+    heldFor: model => (box && (model === null || models.includes(model)) ? { box } : null),
+    made: 1e12,
+    until: 1e12 + 2 * DAY,
+    cycle: null,
+    retained: false,
+    map: true,
+    windgrams: 0,
+    routeDays: null,
+    follows: null
+  });
+  it('reaches the held box, or beside the line inside it, for its days', () => {
+    const box = area({ box: [0, 0, 10, 10] });
+    const line = area({
       line: [
         [0, 0],
         [1000, 0],
         [1000, 1000]
-      ] as const
-    };
+      ]
+    });
     expect([
-      covers(line, [500, BESIDE - 1]),
-      covers(line, [500, BESIDE + 1]),
-      covers(line, [1000 + BESIDE - 1, 900])
-    ]).toEqual([true, false, true]);
+      reaches(box, 'gfs', [5, 5], 1e12),
+      reaches(box, 'gfs', [1001, 5], 1e12),
+      reaches(line, 'gfs', [500, BESIDE - 1], 1e12),
+      reaches(line, 'gfs', [500, BESIDE + 1], 1e12),
+      reaches(line, 'gfs', [1000 - BESIDE + 1, 900], 1e12)
+    ]).toEqual([true, false, true, false, true]);
+    expect(
+      [1e12 - DAY, 1e12 - DAY - 1, 1e12 + 2 * DAY - 1, 1e12 + 2 * DAY].map(ms => reaches(box, null, [5, 5], ms))
+    ).toEqual([true, false, true, false]);
   });
-  it('is used only for its days, and only when it is complete', () => {
-    const area: SavedArea = {
-      id: 'a',
-      name: '',
-      extent: { box: [0, 0, 1, 1] },
-      bytes: 1,
-      made: 1e12,
-      days: 2,
-      share: 1,
-      stopped: false
+  it('reaches nothing for a model it does not hold, or without a held box', () => {
+    expect([
+      reaches(area({ box: [0, 0, 10, 10] }), 'icon-eu', [5, 5], 1e12),
+      reaches(area({ box: [0, 0, 10, 10] }, null), null, [5, 5], 1e12),
+      reaches({ ...area({ box: [0, 0, 10, 10] }), made: null }, null, [5, 5], 1e12)
+    ]).toEqual([false, false, false]);
+  });
+  it('draws the old box while a moved area refills', () => {
+    const moved = area({ box: [500, 500, 600, 600] }, [0, 0, 10, 10]);
+    expect([reaches(moved, 'gfs', [5, 5], 1e12), reaches(moved, 'gfs', [550, 550], 1e12)]).toEqual([true, false]);
+  });
+  it('has its bounds in degrees, east below west over the antimeridian', () => {
+    const [x, y] = xy(0, 180);
+    const [west, south, east, north] = boundsOf([x - 10, y - 10, x + 10, y + 10]);
+    expect([west, east]).toEqual([expect.closeTo(179.99, 2), expect.closeTo(-179.99, 2)]);
+    expect(south).toBeLessThan(0);
+    expect(north).toBeGreaterThan(0);
+    expect(tooLongKm({ box: [x - 10, y - 10, x + 10, y + 10] })).toBeNull();
+  });
+  it('downloads a frame up to 250 km on its longer side, rounding a longer one up, and any route', () => {
+    const frame = (degrees: number): SavedArea['extent'] => {
+      const [x0, y0] = xy(46 + degrees / 2, 11);
+      const [x1, y1] = xy(46 - degrees / 2, 11.1);
+      return { box: [x0, y0, x1, y1] };
     };
     expect([
-      reaches(area, 1e12 + 86_400_000),
-      reaches(area, 1e12 + 3 * 86_400_000),
-      reaches({ ...area, share: 0.9 }, 1e12)
-    ]).toEqual([true, false, false]);
+      tooLongKm(frame(2.2)),
+      tooLongKm(frame(2.3)),
+      tooLongKm({
+        line: [
+          [0, 0],
+          [1e6, 0]
+        ]
+      })
+    ]).toEqual([null, 256, null]);
   });
 });
 describe('the feed before the live one has loaded', () => {

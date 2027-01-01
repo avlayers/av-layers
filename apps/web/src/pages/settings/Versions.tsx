@@ -3,7 +3,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { canSaveAreas } from '@av/state';
 import { loadVersions, type AppVersion } from '@av/versions';
 import './commands.ts';
-import { Row } from './Row.tsx';
+import { Row } from '../../parts/Line.tsx';
 
 const OWN = 'v2';
 export function Versions() {

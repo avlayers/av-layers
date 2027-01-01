@@ -1,28 +1,11 @@
-/** What the device stores: places, settings and areas for offline use, and that all of it can be deleted. */
+/** What the device stores: places and settings, and that all of it can be deleted. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LOADING, ready, valueOf, type Extent } from '@av/feed';
-import type { Box } from '@av/pilot';
+import { LOADING } from '@av/feed';
 import { S } from '@av/state';
 import type { Store } from '@av/state/store';
 import { WIPE_KEY } from '@av/versions';
 import { writeBack } from '../src/shell/writeback.ts';
-import {
-  changed,
-  feed,
-  find,
-  findAll,
-  fullFeed,
-  go,
-  open,
-  pass,
-  press,
-  root,
-  said,
-  settle,
-  tap,
-  textsOf,
-  use
-} from './app.ts';
+import { changed, feed, find, findAll, go, open, pass, press, root, said, settle, tap, textsOf, use } from './app.ts';
 import { pointer } from './hand.ts';
 
 let isFull = false;
@@ -161,34 +144,6 @@ it('writes the address once the map has come to rest', async () => {
   S.returnsTo = null;
   await pass(REST_MS);
   expect(location.search).toContain('layer=thermal-velocity');
-});
-
-describe('an area for offline use', () => {
-  it('is the one inside the frame', async () => {
-    const boxes: Box[] = [];
-    const keep = (_name: string, extent: Extent): void => {
-      if ('box' in extent) boxes.push(extent.box);
-    };
-    use(changed({ savesAreas: true, areas: () => ready({ ...valueOf(fullFeed.areas())!, keep }) }));
-    await open('frame');
-    const { x, y, k } = S.map;
-    await go('area-keep');
-    const [[x0, y0, x1, y1]] = boxes as [Box];
-    expect([(x1 - x0) * k, (y1 - y0) * k, (x0 + x1) / 2, (y0 + y1) / 2]).toEqual(
-      [S.areaSize, S.areaSize, x, y].map(value => expect.closeTo(value, 6) as number)
-    );
-  });
-  it('is marked as old if its forecast is from before today', async () => {
-    const all = valueOf(fullFeed.areas())!;
-    const area = (id: string, hours: number) => ({
-      ...all.list[0]!,
-      ...{ id, share: 1, stopped: false, made: feed.clock({ lat: 47, lon: 11 }).ms(13 - hours) }
-    });
-    use(changed({ savesAreas: true, areas: () => ready({ ...all, list: [area('new', 2), area('old', 24)] }) }));
-    await open('show:offline');
-    const marks = findAll('.line[data-size=tall] small > span').map(one => one.hasAttribute('data-old'));
-    expect(marks).toEqual([false, true]);
-  });
 });
 
 /* nothing is stored after this, so it comes last */

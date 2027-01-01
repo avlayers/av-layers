@@ -7,7 +7,7 @@ import { Icon } from '@av/ui';
 import { mapStage } from '../../map/MapView.tsx';
 import { photoCredits } from '../../map/photo.ts';
 import { PageHead } from '../../parts/Head.tsx';
-import { LinkLine } from '../Line.tsx';
+import { LinkLine } from '../../parts/Line.tsx';
 import { paneIcons } from '@av/tokens/pane-icons';
 
 /** The sources of the forecasts, launches and airspace. The map lists its own. */
