@@ -23,6 +23,7 @@ import {
   define,
   exactHour,
   feed,
+  inPane,
   isOnBar,
   isSameLine,
   isWide,
@@ -77,7 +78,7 @@ function search() {
 }
 let shown: ReturnType<typeof search> | null = null;
 beforeDraw(() => {
-  if (S.pane === 'route' && S.page === 'xc') shown = search();
+  if (S.pane === 'route' && S.page === 'xc') shown = inPane() === 'route' ? search() : null;
   else {
     shown = null;
     held = null;

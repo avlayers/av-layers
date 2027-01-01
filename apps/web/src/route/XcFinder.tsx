@@ -161,9 +161,10 @@ function finderBody(
     const pressed =
       active && (!S.route.suggestedMode || S.route.suggestedMode === m) && isSameLine(S.route.points, line);
     const call = pressed ? verdictAlong(S.route.points) : callOf(r.value, task, isLoaded(row));
+    // A different task can take this rank between pointer down and click. Replace the button with it.
     return (
       <button
-        key={id}
+        key={[id, task.startMs, controlled, ...line].join(':')}
         class="xc-task"
         data-act={`route-xc:${id}`}
         aria-pressed={pressed}
