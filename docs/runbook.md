@@ -25,7 +25,8 @@ The summary of the deploy run names the Worker and Pages versions `before` and `
 
    This can leave the app and the API out of step. A forecast build that was planned before it
    may be [refused](#a-forecast-refuses-the-deployed-api).
-3. Revert the bad commit on `main`. That redeploys the app and the API together. When the live
+3. Revert the bad commit on `main`. That redeploys the app, and the API unless it already runs
+   that code. When the live
    API is down or the live page has no build marker, run the deploy manually with `repair=true`:
 
    ```sh

@@ -46,6 +46,37 @@ describe('the place in a maps app', () => {
     expect(nameOf('.shot svg')).toMatch(/^Elfer, /);
     expect(find('.shot svg').innerHTML).toMatch(/>[\d,]+ m</);
   });
+  it('gives the driver directions in the app of their phone', async () => {
+    const doors = () =>
+      [...document.querySelectorAll<HTMLAnchorElement>('.pickup-doors a')].map(a => [
+        a.textContent,
+        a.getAttribute('aria-label'),
+        a.href,
+        a.target
+      ]);
+    on(IPHONE);
+    await open('open:elfer', 'glide', 'tap:195912,129480', 'show:pickup');
+    const ll = at(latLon(S.glide.goal!));
+    expect(doors()).toEqual([
+      [
+        'Apple Maps',
+        'Directions in Apple Maps',
+        expect.stringMatching(new RegExp(`^https://maps.apple.com/\\?ll=${ll}&q=`)),
+        '_blank'
+      ],
+      [
+        'Google Maps',
+        'Directions in Google Maps',
+        `https://www.google.com/maps/dir/?api=1&destination=${ll.replace(',', '%2C')}`,
+        '_blank'
+      ]
+    ]);
+    on(ANDROID);
+    await open('open:elfer', 'glide', 'tap:195912,129480', 'show:pickup');
+    expect(doors()).toEqual([
+      ['Directions', 'Directions in the maps app', expect.stringMatching(new RegExp(`^geo:${ll}\\?q=${ll}`)), '']
+    ]);
+  });
   it('keeps a name with brackets and signs a label', () => {
     const [android] = mapsApps({ lat: 47, lon: 11 }, 'Elfer (Stubai) #1 & Co, Nord', 'android');
     const [apple] = mapsApps({ lat: 47, lon: 11 }, 'Elfer (Stubai) #1 & Co, Nord', 'apple');
