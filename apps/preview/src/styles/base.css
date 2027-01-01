@@ -1,5 +1,5 @@
 :focus-visible { outline: 2px solid var(--av-focus); outline-offset: 2px; }
-svg .touch:focus-visible { outline-offset: var(--av-focus-inset); }
+svg [tabindex]:focus-visible { outline-offset: var(--av-focus-inset); }
 /* deck.gl writes an inline `outline: none` on the map canvas; its ring draws inward. */
 .maplibregl-canvas:focus-visible { outline: 2px solid var(--av-focus) !important; outline-offset: var(--av-focus-inset); }
 
