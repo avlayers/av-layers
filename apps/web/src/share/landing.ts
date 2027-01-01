@@ -1,6 +1,6 @@
 /** Where and when the open route or glide lands, and the commands of the page for the driver. */
 import { roughArrival } from '@av/contracts/route-limits';
-import { aheadOf } from '@av/feed';
+import { zoneNameBeside } from '@av/feed';
 import { distance, latLon, lengthOf, type Pos } from '@av/pilot';
 import {
   act,
@@ -10,6 +10,7 @@ import {
   feed,
   isLoadingCommand,
   missedMoment,
+  msOf,
   openPage,
   pickupPlan,
   S,
@@ -80,17 +81,12 @@ export function endNow(): End | null {
 
 /** A time in steps of ten minutes. */
 export const inTens = (t: number, round = Math.round): number => round(t * 6) / 6;
-/** The arrival on the clock of the departure, with its short zone name if the clock at the landing then shows another hour. */
-export function arrivalText({ at, t }: Arrival): string {
-  const text = timeText(inTens(t));
-  const [start, landing] = [clockNow(), feed().clock(latLon(at))];
-  const ms = start.ms(inTens(t));
-  if (start.lack || landing.lack || aheadOf(ms, start.zone) === aheadOf(ms, landing.zone)) return text;
-  const name = new Intl.DateTimeFormat('en-US', { timeZone: start.zone, timeZoneName: 'short' })
-    .formatToParts(ms)
-    .find(({ type }) => type === 'timeZoneName')?.value;
-  return name ? `${text} ${name}` : text;
-}
+/**
+ * The short name of the departure's zone if the landing is at another UTC offset at the arrival, else ''. It names the times of the page and
+ * of the message, which keep the departure clock. A message sent while the landing's zone loads goes without it.
+ */
+export const zoneOf = ({ at, t }: Arrival): string =>
+  zoneNameBeside(clockNow(), feed().clock(latLon(at)), msOf(inTens(t)));
 /** The landing for this page is chosen in the glide: its code is loading, or it is open. */
 let choosing: 'soon' | 'now' | null = null;
 /* the page opens again with the landing; a glide that failed to load or was left on the way is forgotten */
@@ -110,7 +106,8 @@ define({
   'send-driver'() {
     const end = endNow();
     if (!end || end.t === null || end.isWaiting) return;
-    const time = roughText(arrivalText(end), !!end.rough);
+    const zone = zoneOf(end);
+    const time = roughText(timeText(inTens(end.t)), !!end.rough) + (zone && ` ${zone}`);
     const mark = end.source === NO_WIND ? ', without wind' : '';
     return sendLink(linkTo({ toDriver: true }), async () => `Pickup at ${nameOfTurn(end.at)}, ${time}${mark}`);
   }

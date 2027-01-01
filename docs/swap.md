@@ -82,7 +82,7 @@ has the same links on a phone and a desktop, and the steps for each question of 
 | Wind on a route or glide | Mean of the boundary layer | At the wing's mean height |
 | No progress | 1.0 m/s or less on a route, below 0.1 m/s in a glide | Below 1.4 m/s in both |
 | Arrival time on a route | A window for a pace 20 % faster or slower | One time. The pickup page gives every arrival 21 min before to 30 min after |
-| Time zone of a route's times | Always named beside start and arrival | Named on the pickup page when the landing's clock differs from the start's |
+| Time zone of a route's times | Always named beside start and arrival | Named on the pickup page and in the driver's message when the landing's UTC offset differs from the start's |
 | Glide paths | 16 directions | Any angle, 6 to 24 m higher at arrival in the median |
 | Least glide arrival | 0 m. 10 m above the ground from a place that is not a launch | 50 m. 300 m above the ground from a place that is not a launch |
 

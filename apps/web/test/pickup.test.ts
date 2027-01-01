@@ -113,21 +113,28 @@ describe('a pickup link', () => {
     }
   );
   it.each([
-    { landing: 42.46, shown: 'Thu 13, 14:30 GMT+1' },
-    { landing: 41.74, shown: 'Thu 13, 13:30' }
-  ])('names the departure zone only for a landing across the Spanish border: $shown', async ({ landing, shown }) => {
-    const share = vi.fn(async (_data: ShareData) => {});
-    vi.stubGlobal('navigator', { share });
-    const now = Date.UTC(2026, 7, 13, 8);
-    use(changed({ clock: ({ lat }) => clockAt(lat > 42.1 ? 'Europe/Madrid' : 'Europe/Lisbon', now) }));
-    await open('route');
-    S.route.points = [xy(42.02, -8.69), xy(landing, -8.72)];
-    S.route.overGround = true;
-    S.t = 12;
-    await go('show:pickup', 'send-driver');
-    expect(textOf('.pickup-when b')).toBe(shown);
-    expect(share.mock.calls[0]![0].text).toBe(`Pickup at ${textOf('.pickup h2')}, ${shown}`);
-  });
+    { landing: 42.46, shown: 'Thu 13, 14:30 14:00–15:00 GMT+1', zone: ' GMT+1' },
+    { landing: 41.74, shown: 'Thu 13, 13:30 13:10–14:10', zone: '' }
+  ])(
+    'names the departure zone only for a landing across the Spanish border: $shown',
+    async ({ landing, shown, zone }) => {
+      const share = vi.fn(async (_data: ShareData) => {});
+      vi.stubGlobal('navigator', { share });
+      const now = Date.UTC(2026, 7, 13, 8);
+      use(changed({ clock: ({ lat }) => clockAt(lat > 42.1 ? 'Europe/Madrid' : 'Europe/Lisbon', now) }));
+      await open('route');
+      S.route.points = [xy(42.02, -8.69), xy(landing, -8.72)];
+      S.route.overGround = true;
+      S.t = 12;
+      await go('show:pickup', 'send-driver');
+      expect(textOf('.pickup-when')).toBe(shown);
+      expect(share.mock.calls[0]![0].text).toBe(
+        `Pickup at ${textOf('.pickup h2')}, ${textOf('.pickup-when b')}${zone}`
+      );
+      await open(pickupLink());
+      expect(textOf('.pickup-when')).toBe(shown);
+    }
+  );
   it('allows a different plan at the same clock time', async () => {
     await open('route', 'route-load:stubai');
     await open(pickupLink().replaceAll('08-13T', '08-12T'));

@@ -1,6 +1,6 @@
 /** The page for the driver: where and when to pick up the pilot. */
 import { drawing } from '@av/sky/svg';
-import { format, S } from '@av/state';
+import { format, S, timeText } from '@av/state';
 import { Button, Icon, Sign, Svg } from '@av/ui';
 import { glideNow } from '../glide/model.ts';
 import { glideGround } from '../glide/start.ts';
@@ -9,7 +9,7 @@ import { nameOfTurn } from '../map/near.ts';
 import { PageHead, RoughTime } from '../parts/Head.tsx';
 import { Nothing } from '../parts/Nothing.tsx';
 import { directions } from '../places/elsewhere.ts';
-import { arrivalText, endNow, inTens, type Arrival, type End } from './landing.ts';
+import { endNow, inTens, type Arrival, type End, zoneOf } from './landing.ts';
 import { weatherNote, type Note } from './landingweather.ts';
 import { paneIcons } from '@av/tokens/pane-icons';
 
@@ -19,13 +19,15 @@ const LATE = 0.5;
 const When = (end: Arrival) => {
   const { t, source, rough = false } = end;
   const { clock } = format();
+  const zone = zoneOf(end);
   const [from, to] = [inTens(t - EARLY, Math.floor), inTens(t + LATE, Math.ceil)];
   return (
     <p class="pickup-when" data-hold={source}>
       <b>
-        <RoughTime text={arrivalText(end)} rough={rough} />
+        <RoughTime text={timeText(inTens(t))} rough={rough} />
       </b>{' '}
       {clock(from)}–{clock(to)}
+      {zone && ` ${zone}`}
     </p>
   );
 };
