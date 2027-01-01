@@ -2,7 +2,7 @@
 import { windAt, type Air, type Hour } from '@av/air';
 import { perObject } from '@av/air/cache';
 import { vector } from '@av/air/math';
-import { bordersOf, HEIGHT_TILES, valueOf, type Airspace } from '@av/feed';
+import { bordersOf, HEIGHT_TILES, valueOf, type Airspace, type Reading } from '@av/feed';
 import { isSummit } from '@av/map';
 import {
   distance,
@@ -39,7 +39,7 @@ import { airspaceInks } from '../map/lines.ts';
 import { mapStage } from '../map/MapView.tsx';
 import { nameOfTurn } from '../map/near.ts';
 import { photoTiles } from '../map/photo.ts';
-import { reasonAt, reliefOf, routeNow, timeAt, turnTime, warningsOn, zonesOf } from '../route/flight.ts';
+import { airspaceOf, reasonAt, reliefOf, routeNow, timeAt, turnTime, warningsOn } from '../route/flight.ts';
 
 type Stretch = Flight['stretches'][number];
 
@@ -59,8 +59,16 @@ const zoneOf = perObject((zone: Airspace): Route3DAirspaceZone => ({
   )
 }));
 
-export function toAirspaceZones(zones: readonly Airspace[]): readonly Route3DAirspaceZone[] {
-  return zones.map(zoneOf);
+/** Partial coverage draws its known borders and keeps the gap visible alongside weather gaps. */
+export function sceneAirspace(reading: Reading<readonly Airspace[]>, weather: string | null, visible = S.map.airspace) {
+  const airspace = (valueOf(reading) ?? []).map(zoneOf);
+  let gap: string | null = null;
+  if (visible) {
+    if (reading.state === 'loading') gap = 'Loading airspace';
+    else if (reading.state === 'blank') gap = REASONS['air-unchecked'].name;
+    else if (reading.rest) gap = 'Partial airspace';
+  }
+  return { airspace, lacks: gap && weather ? `${weather} · ${gap}` : (gap ?? weather) };
 }
 
 function windComponents(st: Stretch): readonly [number, number] | null {
@@ -343,7 +351,7 @@ export function buildV2Theme(basemapOverride: Route3DBasemap | null, relief: Rel
 function groundOf(
   points: readonly Pos[],
   relief: Relief | null,
-  airspace: readonly Route3DAirspaceZone[],
+  airspace: Reading<readonly Airspace[]>,
   basemapOverride: Route3DBasemap | null
 ): Route3DData {
   const fmt = format();
@@ -368,9 +376,8 @@ function groundOf(
         distLabel: idx === 0 ? 'Launch' : fmt.distance(metres)
       };
     }),
-    airspace,
+    ...sceneAirspace(airspace, (feed().online ? REASONS.missing : REASONS.offline).name, true),
     landmarks: [],
-    lacks: (feed().online ? REASONS.missing : REASONS.offline).name,
     theme: buildV2Theme(basemapOverride, relief)
   });
 }
@@ -381,8 +388,8 @@ export function buildV2Route3DData(basemapOverride: Route3DBasemap | null, showL
   if (points.length < 2) return null;
 
   const relief = valueOf(reliefOf(points)) ?? null;
-  const { zones } = zonesOf(points);
-  if (!flown || flown.stretches.length === 0) return groundOf(points, relief, toAirspaceZones(zones), basemapOverride);
+  const airspace = airspaceOf(points);
+  if (!flown || flown.stretches.length === 0) return groundOf(points, relief, airspace, basemapOverride);
   const turnpoints = buildTurnpoints(points, flown, relief);
   const samples = buildSamples(flown, turnpoints);
   const anchors = buildAnchors(turnpoints, flown);
@@ -409,10 +416,9 @@ export function buildV2Route3DData(basemapOverride: Route3DBasemap | null, showL
     format: v2Format(),
     turnpoints,
     samples,
-    airspace: toAirspaceZones(zones),
+    ...sceneAirspace(airspace, resolveLackMessage(flown)),
     landmarks,
     anchors,
-    lacks: resolveLackMessage(flown),
     theme: buildV2Theme(basemapOverride, relief),
     layers: {
       clouds: true,

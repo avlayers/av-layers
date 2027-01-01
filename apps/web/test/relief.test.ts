@@ -1,6 +1,6 @@
 /** The unified V2 3D view (`@av/route3d`): lifecycle, camera/compass/stand controls, route playback, and glide handoff. */
 import { describe, expect, it } from 'vitest';
-import { LOADING, ready } from '@av/feed';
+import { blank, LOADING, ready } from '@av/feed';
 import { xy } from '@av/pilot';
 import { assessAt, S } from '@av/state';
 import { mapStage } from '../src/map/MapView.tsx';
@@ -13,6 +13,27 @@ const compass = (): number =>
   Number(/rotate\((-?\d+)/.exec(find('[data-act=north] g').getAttribute('transform') ?? '')?.[1] ?? 0);
 
 describe('opens and closes', () => {
+  it('distinguishes loading and partial airspace from a clear sky on points and routes', async () => {
+    use(changed({ airspace: () => LOADING }));
+    await open();
+    S.map.airspace = true;
+    await go('relief');
+    expect(find('.relief-lack').textContent).toContain('Loading airspace');
+    use(changed({ airspace: () => ready([], LOADING) }));
+    await settle();
+    expect(find('.relief-lack').textContent).toContain('Partial airspace');
+    S.map.airspace = false;
+    await settle();
+    expect(route3dStub.data?.lacks ?? '').not.toContain('airspace');
+    S.map.airspace = true;
+    use(changed({ airspace: () => blank('failed') }));
+    await go('relief', 'route', 'route-load:stubai', 'relief');
+    expect(find('.relief-lack').textContent).toContain('No airspace data');
+    use(changed({ airspace: () => ready([]) }));
+    await settle();
+    expect(route3dStub.data?.lacks ?? '').not.toContain('airspace');
+  });
+
   it('omits an unknown map elevation and AGL lift until the ground loads, including at sea level', async () => {
     use(changed({ relief: () => LOADING }));
     await open();

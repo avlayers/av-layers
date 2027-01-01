@@ -8,6 +8,7 @@ import { closeSnowglobe, resetSnowglobeState, snowglobe3D, snowglobeGlide, snowg
 import { createPreviewStore } from '../../stores/app-store';
 import { createStartup } from '../../app/startup';
 import { dismissMenuOn } from '@av/route3d/console';
+import { tilesAround } from '../airspace/airspace-query';
 import { buildV1Point3DData } from './route-3d-point';
 import { Route3DV1View } from './route-3d-view';
 
@@ -55,7 +56,7 @@ vi.mock('@av/route3d', () => ({
 
 vi.mock('../airspace/airspace-query', () => ({
   metresPerTileUnit: () => 1,
-  tilesAround: async () => []
+  tilesAround: vi.fn(async () => [])
 }));
 
 function makePointFrame(id: string, validTime: string, u10: number, v10: number, uAloft: number, vAloft: number): PointFrame {
@@ -242,6 +243,25 @@ describe('V1 shared @av/route3d view & adapter', () => {
     expect(data.glidePath).toEqual([{ lat: 46.71, lon: 7.77, altM: 1400, groundM: 1350 }]);
     expect(data.groundOverlay!.bounds).toEqual([7.6, 46.6, 7.9, 46.8]);
     expect(pen.putImageData).toHaveBeenCalledWith(image, 0, 0);
+  });
+
+  it('shows loading and missing airspace alongside the forecast gap and ignores late results', async () => {
+    const { initial } = createStartup('', null, false);
+    const store = createPreviewStore({ ...initial, intent: { ...initial.intent, airspaceVisible: true } });
+    let finish!: () => void;
+    const previous = new Promise<[]>(resolve => { finish = () => resolve([]); });
+    vi.mocked(tilesAround).mockClear().mockReturnValueOnce(previous).mockRejectedValueOnce(new Error('offline'));
+    render(<Route3DV1View store={store} onClose={() => {}} />, host);
+    const gap = () => host.querySelector('.v1-r3d-lack')?.textContent;
+    await vi.waitFor(() => expect(gap()).toContain('Loading airspace'));
+    await vi.waitFor(() => expect(tilesAround).toHaveBeenCalled());
+    act(() => store.writer.point({ at: { lat: 48, lon: 9 } }));
+    await vi.waitFor(() => expect(gap()).toContain('No airspace data'));
+    expect(gap()).toContain('No forecast');
+    await act(async () => { finish(); await previous; });
+    expect(gap()).toContain('No airspace data');
+    act(() => store.writer.point({ at: { lat: 49, lon: 9 } }));
+    await vi.waitFor(() => expect(gap()).not.toContain('airspace'));
   });
 
   it('focuses Close, keeps the visible point clock interactive and restores covered controls on exit', async () => {

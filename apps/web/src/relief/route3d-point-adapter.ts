@@ -24,7 +24,7 @@ import type {
   Route3DSample
 } from '@av/route3d/contract';
 import { HOUR_METRES } from '@av/route3d/contract';
-import { assess, dayHours, dayOf, feed, format, hourAt, knownZones, msOf, S, wholeHour } from '@av/state';
+import { assess, dayHours, dayOf, feed, format, hourAt, msOf, S, wholeHour } from '@av/state';
 import { glideNow, lowPlace } from '../glide/model.ts';
 import { reachPaint } from '../glide/reach/index.ts';
 import { linesOf, pictureOf } from '../glide/reach/picture.ts';
@@ -37,7 +37,7 @@ import {
   lacksCloud,
   liftOf,
   skyOf,
-  toAirspaceZones,
+  sceneAirspace,
   v2Format,
   windAtOf
 } from './route3d-adapter.ts';
@@ -277,7 +277,7 @@ export function buildV2Point3DData(
   const relief = needsRelief ? valueOf(feed().relief(box, GROUND_CELL)) : null;
   const elevationM = relief?.at(...center.at) ?? center.elevM;
   const groundM = elevationM ?? 0; // Mesh placement only.
-  const { zones } = knownZones(feed().airspace(box));
+  const airspace = feed().airspace(box);
   const place = center.spot ? { lat: ll.lat, lon: ll.lon, id: center.spot.id } : ll;
   const { samples, hours, totalMetres, selectedMetres } = buildDaySeries(place, center.spot, elevationM);
   const fmt = format();
@@ -318,10 +318,9 @@ export function buildV2Point3DData(
       glidePath,
       glideColor,
       groundOverlay,
-      airspace: toAirspaceZones(zones),
+      ...sceneAirspace(airspace, lackAt(place)),
       landmarks,
       anchors: buildDayAnchors(samples, hours, open.kind === 'glide' ? 'Glide' : 'Orbit'),
-      lacks: lackAt(place),
       theme: buildV2Theme(basemapOverride, relief),
       layers: {
         clouds: true,
