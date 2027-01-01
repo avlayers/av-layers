@@ -15,9 +15,10 @@ import { positionOf } from './heightslider.ts';
 const WIDE = 44;
 const HIGH = 236;
 const SHORT = 146;
-/** Least difference between two numbers, m, on the tall and short columns. */
+/** Least difference between two numbers, m, on columns at least `ROOMY` px high and on lower ones. */
 const APART = 900;
 const SHORT_APART = 1500;
+const ROOMY = 200;
 /** A number is under the line of the slider up to this distance, px. */
 const UNDER = 9;
 /** The space above it and the button below it, and the scale of the map, which is above the list button beside a legend, px. */
@@ -46,7 +47,7 @@ function column(h: number, line: number): string {
   const kind = reference();
   const { from, to } = RANGE[kind];
   const { ticks, axis } = format();
-  const numbers = ticks(from, to, h > SHORT ? APART : SHORT_APART).map(metres => {
+  const numbers = ticks(from, to, h >= ROOMY ? APART : SHORT_APART).map(metres => {
     const y = positionOf({ kind, metres }, h);
     const isFree = Math.abs(y - line) > UNDER;
     return isFree ? words('height-number', WIDE / 2, y + 4, axis(metres), { size: 'xs', anchor: 'middle' }) : '';
@@ -91,6 +92,8 @@ export function WindHeight() {
         <button
           class="fab wind-ref"
           data-act="above"
+          aria-keyshortcuts="A"
+          title="AGL or MSL (A)"
           aria-label={`Altitudes ${REFERENCE[reference()]}. Tap: ${REFERENCE[other()]}`}
         >
           {(['ground', 'sea'] as const).map(kind => (

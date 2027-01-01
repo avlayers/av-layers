@@ -49,3 +49,9 @@ it('swaps AGL and MSL from the switch below the column, which marks the one in u
     'Altitudes MSL. Tap: AGL'
   ]);
 });
+it('swaps from the switch at the surface too, where the altitude has no number', async () => {
+  await shownAt({ kind: 'surface' }, 2450);
+  S.above = false;
+  await tap('.wind-ref');
+  expect([S.above, S.map.height, textOf('.wind-ref > [data-on]')]).toEqual([true, { kind: 'surface' }, 'AGL']);
+});
