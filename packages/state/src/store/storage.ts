@@ -64,6 +64,27 @@ export class Rows<T> {
     this.unknown = unknown;
     return rows;
   }
+  /** Apply this window's edits to the latest list. Unchanged and unrecognized rows come from storage. */
+  merge(id: (value: T) => string): NonNullable<Entry['merge']> {
+    const key = (row: unknown) => {
+      const value = this.rowIn(row);
+      return value === null ? undefined : id(value);
+    };
+    function list(text: string | null): readonly unknown[] {
+      const rows = parsed(text);
+      return Array.isArray(rows) ? rows : [];
+    }
+    return (before, own, latest) => {
+      const base = new Map(list(before).map(row => [key(row), JSON.stringify(row)]));
+      const local = new Map(list(own).map(row => [key(row), row]));
+      const changed = new Map([...local].filter(([k, row]) => k !== undefined && base.get(k) !== JSON.stringify(row)));
+      const rest = list(latest).filter(row => {
+        const k = key(row);
+        return k === undefined || (!changed.has(k) && (!base.has(k) || local.has(k)));
+      });
+      return JSON.stringify([...changed.values(), ...rest]);
+    };
+  }
   /** Null while there was never a row. */
   write(rows: readonly object[]): string | null {
     return rows.length || this.isStored ? JSON.stringify([...rows, ...this.unknown]) : null;
@@ -79,6 +100,7 @@ export interface Entry {
   write(): string | null;
   /** Reads a stored text into the state. Values that are missing or not valid are skipped. */
   read(text: string | null): void;
+  merge?(before: string | null, own: string | null, latest: string | null): string;
   /** All windows share the entry, so another one can change it. */
   readonly isShared?: true;
   /** Saved by the pilot. A failure to store it is reported. */

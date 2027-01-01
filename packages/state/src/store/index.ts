@@ -77,15 +77,29 @@ export const borrowSettings = (change: () => void): void =>
 
 let isStopped = false;
 /** Writes the changes of this window, also those that could not be stored before. Returns false once for each user data that is not stored. */
-export function save(store: Store | null): boolean {
+export function save(store: Store | null, onMerge?: () => void): boolean {
   if (isStopped || read(store, WIPE_KEY) !== wipe) return true;
   let isSafe = true;
   for (const entry of ENTRIES) {
     const { key, isUserData } = entry;
     const own = entry.write();
-    if (own === synced.get(key)?.own) continue;
-    if (write(store, key, own)) {
-      synced.set(key, { stored: own, own });
+    const last = synced.get(key);
+    if (own === last?.own) continue;
+    let text: string | null | undefined = own;
+    if (entry.merge && last && store) {
+      try {
+        const latest = store.getItem(key);
+        if (latest !== last.stored) text = entry.merge(last.own, own, latest);
+      } catch {
+        text = undefined;
+      }
+    }
+    if (text !== undefined && write(store, key, text)) {
+      if (text !== own) {
+        entry.read(text);
+        onMerge?.();
+      }
+      synced.set(key, { stored: text, own: text === own ? own : entry.write() });
       lost.delete(key);
     } else if (isUserData && lost.get(key) !== own) {
       lost.set(key, own);

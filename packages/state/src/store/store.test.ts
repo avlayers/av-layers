@@ -139,6 +139,41 @@ describe('two windows', () => {
     expect((json(PLACES) as { name: string }[]).map(({ name }) => name)).toEqual(['Mine', 'Theirs']);
     expect(syncWindows(store)).toBe(false);
   });
+  it('combine dirty additions with remote renames and deletions, preserving future fields', () => {
+    const a = { name: 'A', lat: 45, lon: 11 };
+    const b = { ...a, name: 'B', lat: 46 };
+    const c = { ...a, name: 'C', lat: 47 };
+    const { store, json } = phoneWith({ [PLACES]: JSON.stringify([a, b, c]) });
+    open(store);
+    S.saved = [pin('Mine', 48), ...S.saved.slice(1)];
+    const other = [{ ...b, name: 'Renamed', future: 2 }, { ...b, lat: 49, name: 'New' }, { unknown: true }];
+    elsewhere(store, PLACES, [a, ...other]);
+    expect(syncWindows(store)).toBe(false);
+    expect(save(store)).toBe(true);
+    expect(json(PLACES)).toEqual([{ name: 'Mine', lat: 48, lon: 11, own: true }, ...other]);
+    expect(S.saved.map(spot => spot.name)).toEqual(['Mine', 'Renamed', 'New']);
+    expect(syncWindows(store)).toBe(false);
+  });
+  it('retain both saved routes on retry after a failed concurrent write', () => {
+    const { store, json } = phoneWith();
+    open(store);
+    const points = [xy(47, 11), xy(47.1, 11.1)];
+    S.routes = [{ name: 'Mine', id: 'a', points, controlled: undefined }];
+    const other = { name: 'New', id: 'b', route: encodePoints(points) };
+    elsewhere(store, ROUTES, [other]);
+    expect(
+      save({
+        ...store,
+        setItem() {
+          throw new Error('full');
+        }
+      })
+    ).toBe(false);
+    expect(S.routes).toHaveLength(1);
+    expect(save(store)).toBe(true);
+    expect(json(ROUTES)).toEqual([{ ...other, name: 'Mine', id: 'a' }, other]);
+    expect(S.routes.map(route => route.id)).toEqual(['a', 'b']);
+  });
   it('share limits but not the map', () => {
     const { store, json } = phoneWith();
     open(store);

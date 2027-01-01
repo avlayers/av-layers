@@ -12,9 +12,13 @@ export function writeBack(root: HTMLElement, store: Store | null): void {
   /* no first paint writes a link: the writer loads with the first change, and the address keeps the opened link until then */
   let writeLink: WriteLink | undefined;
   let loading: Promise<void> | undefined;
+  const refresh = (): void => {
+    invalidate();
+    render();
+  };
   const write = (): void => {
     waiting = undefined;
-    if (!save(store)) toast('save', 'Saving failed on this device');
+    if (!save(store, refresh)) toast('save', 'Saving failed on this device');
     /* the address of an opened link stays as it is */
     if (S.full === 'shared' || S.full === 'pickup') return;
     const run = routeRun();
@@ -32,10 +36,7 @@ export function writeBack(root: HTMLElement, store: Store | null): void {
     waiting = setTimeout(() => (isMapMoving() ? soon : write)(), REST_MS);
   }
   const follow = (): void => {
-    if (!document.hidden && syncWindows(store)) {
-      invalidate();
-      render();
-    }
+    if (!document.hidden && syncWindows(store)) refresh();
   };
   // Keep the original URL until the departure forecast resolves, even on a slow cold load.
   beforeDraw(() => {

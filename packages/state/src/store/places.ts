@@ -43,6 +43,7 @@ export const PLACES: Entry = {
   formerKey: LEGACY_PLACES_KEY,
   isShared: true,
   isUserData: true,
+  merge: rows.merge(placeId),
   write: () => rows.write(S.saved.map(spot => ({ ...stored.get(placeId(spot)), ...rowOf(spot) }))),
   read(text) {
     const places = rows.read(text);
