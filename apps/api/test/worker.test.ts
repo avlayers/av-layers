@@ -439,29 +439,6 @@ describe('read-only worker', () => {
     expect((await advance(call(provenancePath()))).status).toBe(404);
     expect(cache.matches).toBe(cacheReads);
   });
-  it('tells where the pointer of a pinned answer came from, until #2529 is answered', async () => {
-    const source = async (answer: Promise<Response>) => {
-      const done = await answer;
-      await done.arrayBuffer();
-      return done.headers.get('x-av-pointer-source');
-    };
-    const written = /; last-store=stored; store-ms=\d+; store-age-ms=\d+$/;
-    expect(await source(call(runPath()))).toMatch(/^r2; colo=none; last-store=/);
-    expect(await source(call(runPath()))).toMatch(new RegExp(`^isolate${written.source}`));
-    // a new isolate in the same colo: an empty isolate cache over the same Cache API
-    const copy = new MemoryBucket();
-    copy.install(publication(primary));
-    bucket = copy;
-    expect(await source(call(runPath()))).toMatch(new RegExp(`^colo${written.source}`));
-    bucket = new MemoryBucket();
-    bucket.install(publication(primary));
-    cache.internal.clear();
-    const [one, two] = await Promise.all([source(request(runPath())), source(request(runPath()))]);
-    await Promise.all(pending.splice(0));
-    expect([one, two].map(value => value!.split(';')[0]).toSorted()).toEqual(['joined', 'r2']);
-    vi.setSystemTime(now + 16_000);
-    expect(await source(call(runPath()))).toMatch(new RegExp(`^r2; colo=none${written.source}`));
-  });
   it('keeps missing or corrupt provenance failures uncached', async () => {
     const receipt = installedSidecar();
     bucket.objects.delete(receipt.key);

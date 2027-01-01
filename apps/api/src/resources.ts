@@ -68,8 +68,6 @@ export interface RequestMetrics {
   queueTimeouts?: number;
   admitMs?: number;
   admitR2Reads?: number;
-  /** Temporary (#2529): where the first model pointer of the request came from. */
-  pointerSource?: string;
   admitR2Bytes?: number;
   r2WaitMs?: number;
   estimateLookupMs?: number;
