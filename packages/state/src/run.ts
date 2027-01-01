@@ -65,11 +65,12 @@ export const isLoadingCommand = (text?: string): boolean =>
   !!pending && (!text || pending.text === text) && pending.current();
 /** Runs a command that the page has as text. */
 export const actText = (text: string): void => act(text as Command);
-export function act(text: Command): void {
+/** A caller can bind a delayed command to a selection within the current view. */
+export function act(text: Command, stillSelected?: () => boolean): void {
   const [name, arg] = splitCommand(text);
   const command = commands.get(name);
   if (!command) {
-    loadThenAct(name, text);
+    loadThenAct(name, text, stillSelected);
     return;
   }
   if (name === 'back' || pending?.text === text) pending = null;
@@ -79,10 +80,11 @@ export function act(text: Command): void {
   render();
 }
 /** Runs a command once its part has loaded, unless what it was meant for is not open any more. */
-function loadThenAct(name: string, text: Command): void {
+function loadThenAct(name: string, text: Command, stillSelected?: () => boolean): void {
   const load = parts.get(name);
   if (!load) throw new Error(`Unknown command ${name}`);
-  const request = { text, current: stillHere() };
+  const here = stillHere();
+  const request = { text, current: stillSelected ? () => here() && stillSelected() : here };
   pending = request;
   render();
   const finish = (run: () => void) => (): void => {

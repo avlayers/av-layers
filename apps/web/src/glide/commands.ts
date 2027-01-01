@@ -14,6 +14,7 @@ import {
   positionIn,
   S
 } from '@av/state';
+import { flyTo } from '../map/camera.ts';
 import { requestPlace } from '../places/open.ts';
 import { glideGoal, reachNow } from './search.ts';
 import { glideStart } from './start.ts';
@@ -73,6 +74,8 @@ function edgeOf(map: GlideMap | null): readonly Pos[] | null {
 
 /** Length of a new route without a goal, world units to the north. */
 const NORTH = 40;
+/** Scale of the map at the start of a glide from a route, px per unit. */
+const AT_GLIDE = 1.5;
 define({
   /** `x,y`: from a launch or a place. `x,y;height;arrivalMs`: from a place on the open route, m above the ground, at the time there. */
   'glide-from'(text) {
@@ -81,7 +84,10 @@ define({
     if (!raw) return;
     const at = routeLine([raw])[0]!;
     if (height === undefined) openAt(at);
-    else openGlide({ at, spot: null, height: Number(height), arrivalMs: Number(arrivalMs) });
+    else {
+      openGlide({ at, spot: null, height: Number(height), arrivalMs: Number(arrivalMs) });
+      flyTo(at, AT_GLIDE);
+    }
   },
   /** The forecast at the goal itself, also with a launch close to it. */
   'glide-goal'() {

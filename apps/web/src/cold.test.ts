@@ -2,9 +2,10 @@
 import { it, expect, vi } from 'vitest';
 vi.hoisted(() => vi.resetModules());
 import { valueOf, waitingFeed } from '@av/feed';
-import { createSampleFeed } from '@av/sample';
+import { xy } from '@av/pilot';
+import { createSampleFeed, ROUTES } from '@av/sample';
 import { sampleAssets } from '@av/sample/assets';
-import { S, act, connect, defineLazy, lazyCommands, isCommand, isLoadingCommand } from '@av/state';
+import { S, act, connect, defineLazy, lazyCommands, isCommand, isLoadingCommand, reset, syncClock } from '@av/state';
 import './register.ts';
 import { requestPlace } from './places/open.ts';
 
@@ -35,4 +36,26 @@ it('does not start a route at a replacement pin while both places are loading', 
   expect(isCommand('route')).toBe(true);
   expect(isLoadingCommand()).toBe(false);
   expect([S.pane, S.requested, S.route.points]).toEqual(['launch', second, []]);
+});
+
+it('drops a pending Glide when the wing moves along the route', async () => {
+  reset({ still: true });
+  connect(createSampleFeed({ assets: sampleAssets() }));
+  await lazyCommands().get('route')!();
+  S.routes = ROUTES.map(({ id, name, pts }) => ({ id, name, points: pts.map(([lat, lon]) => xy(lat, lon)) }));
+  act('route-load:stubai');
+  syncClock();
+  act('route-at:2000');
+  const { x, y, k } = S.map;
+  act('play');
+  expect(S.play).toBe(true);
+  act('route-glide');
+  expect(S.play).toBe(false);
+  expect(isLoadingCommand()).toBe(true);
+  expect(S.map).toMatchObject({ x, y, k });
+  act('route-at:8000');
+  await vi.dynamicImportSettled();
+  expect([S.pane, S.route.along]).toEqual(['route', 8000]);
+  act('route-glide');
+  expect(S.pane).toBe('glide');
 });

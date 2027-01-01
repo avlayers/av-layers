@@ -9,7 +9,6 @@ import {
   metresTo,
   placeOn,
   ROUTE_SPEEDS,
-  routeLine,
   withoutRepeats,
   xNear,
   xy,
@@ -45,12 +44,13 @@ import {
   S,
   selectTurn,
   showLine,
+  stopPlay,
   toast,
   type Extent,
   type SavedRoute
 } from '@av/state';
 import { DIAL_PX, inSteps, rollback, slider } from '../dom/touch.ts';
-import { flyTo, inSight, isFlying } from '../map/camera.ts';
+import { inSight, isFlying } from '../map/camera.ts';
 import { launchesInView } from '../map/launches.ts';
 import { nameOfLine } from '../map/near.ts';
 import { hidesMap } from '../parts/pane/index.ts';
@@ -61,8 +61,6 @@ import { lineNow, rememberLine, rememberTiming, removeSaved, restore, UNDO } fro
 import { routeSpeedNow, selectedTools, wingNow } from './flight.ts';
 import { moveWing } from './wing.ts';
 
-/** Scale of the map at the start of a glide, px per unit. */
-const AT_GLIDE = 1.5;
 type View = { readonly x: number; readonly y: number; readonly k: number };
 let settledExtent: Extent | null = null;
 let routeUnder: {
@@ -317,9 +315,12 @@ define({
   'route-glide'() {
     const { glide } = selectedTools();
     if (!glide) return;
-    const base = routeLine([glide.at])[0]!;
-    act(`glide-from:${placeText(base)};${glide.height ?? UNKNOWN_HEIGHT};${glide.ms}`);
-    flyTo(base, AT_GLIDE);
+    stopPlay();
+    const { along } = S.route;
+    act(
+      `glide-from:${placeText(glide.at)};${glide.height ?? UNKNOWN_HEIGHT};${glide.ms}`,
+      () => S.route.along === along
+    );
   },
   /** Moves the wing to a distance from the start, m. */
   'route-at': metres => moveWing(Number(metres)),
