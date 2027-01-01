@@ -1,3 +1,4 @@
+import { messageTasks, type PostTask } from '../../platform/message-tasks';
 import { previewRasterLayer, seamInsertBefore } from '@av/client';
 import { prepareGridGeometry, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import type { ImageSource, Map } from 'maplibre-gl';
@@ -101,19 +102,6 @@ export function viewImage(bounds: Box, zoom: number, texelCss = 0, terrain = fal
 
 const pictureKey = (picture: NumericPicture): string => [picture.width, picture.height, picture.offset, picture.scale, picture.rampLow, picture.rampSpan, picture.zeroNoLift,
   picture.hideNonPositive, picture.clearNoLift, picture.hazardShare, picture.nearestStatus, ...picture.noLift].join();
-
-/** Runs `task` as a new task, after input and rendering get their turn. */
-type PostTask = (task: () => void) => void;
-
-/** Posts tasks through a MessageChannel, which, unlike nested `setTimeout(0)`, is not clamped to 4 ms. */
-function messageTasks(): { post: PostTask; close(): void } {
-  if (typeof MessageChannel !== 'function') return { post: task => { setTimeout(task, 0); }, close() {} };
-  const channel = new MessageChannel(), queue: (() => void)[] = [];
-  channel.port1.onmessage = () => queue.shift()?.();
-  // Node only: a waiting port must not keep a test process alive.
-  (channel.port1 as { unref?: () => void }).unref?.();
-  return { post: task => { queue.push(task); channel.port2.postMessage(null); }, close: () => { queue.length = 0; channel.port1.close(); } };
-}
 
 /** Attempts in a row that may fail before the host gives up; a success resets the count. */
 const ATTEMPTS = 3;

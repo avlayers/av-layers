@@ -13,7 +13,7 @@ import { CloudLayerController, CLOUD_CANVAS_W } from './cloud-layer';
 import { IsobarLayerController } from './isobar-layer';
 import { RainLayerController, type LiveRainRenderState } from './rain-layer';
 import { hasRain } from './rain-field-source';
-import { pilotHorizonFrameOrder, rawMapViewBounds, SynopticSampler, type SynopticField } from './synoptic-sampler';
+import { pilotHorizonFrameOrder, rawMapViewBounds, SynopticSampler, type SynopticField, type ViewportBounds } from './synoptic-sampler';
 import { SelectionTrace } from '../../platform/trace';
 import { constrainedNetwork, offWifi } from '../../platform/connection';
 import { canRemapTiles } from './remap-support';
@@ -25,6 +25,10 @@ const MOVE_SETTLE_MS = 32;
 const WARM_IDLE_MS = 120;
 const CLOUD_WARM_WIFI = 6;
 const CLOUD_WARM_CELLULAR = 3;
+
+function sameView(a: ViewportBounds, b: ViewportBounds): boolean {
+  return a.west === b.west && a.east === b.east && a.north === b.north && a.south === b.south;
+}
 
 type SkyChannel = 'clouds' | 'isobars' | 'rain';
 const SKY_CHANNELS: readonly SkyChannel[] = ['clouds', 'isobars', 'rain'];
@@ -44,7 +48,7 @@ export class SkyComposite implements MapChannel {
   private readonly clouds: CloudLayerController;
   private readonly fields: FieldMapSource;
   private cover: CloudCover | null = null;
-  private coverRequest?: AbortController;
+  private coverRequest?: { controller: AbortController; build: PinnedBuild; frame: string; raw: ViewportBounds; styles: ChannelStyles };
   private coverWarm?: AbortController;
   private preferredFrames: readonly string[] = [];
   private coarse = false;
@@ -80,6 +84,7 @@ export class SkyComposite implements MapChannel {
   private readonly onStatus: (status: SkyStatus) => void;
 
   private readonly onMoveStart = (): void => {
+    this.coverRequest?.controller.abort();
     if (this.moveTimer !== null) { clearTimeout(this.moveTimer); this.moveTimer = null; }
     this.cancelWarmTimer();
     this.pauseCoverWarm();
@@ -223,6 +228,7 @@ export class SkyComposite implements MapChannel {
     if (this.theme === theme || this.disposed) return;
     this.theme = theme;
     this.recomputeStyles();
+    if (this.coverRequest) this.syncActiveFrame();
   }
 
   setVisibility(state: { cloudsVisible?: boolean; rainVisible?: boolean; isobarsVisible?: boolean; peeking?: boolean }): void {
@@ -504,7 +510,7 @@ export class SkyComposite implements MapChannel {
 
   private releaseCover(): void {
     this.pauseCoverWarm();
-    this.coverRequest?.abort();
+    this.coverRequest?.controller.abort();
     this.coverRequest = undefined;
     this.cover?.release();
     this.cover = null;
@@ -515,24 +521,27 @@ export class SkyComposite implements MapChannel {
     const grid = coverGrid(build);
     if (!grid) return;
     const selected = this.selection()!;
-    const controller = this.coverRequest = new AbortController();
+    const controller = new AbortController();
+    this.coverRequest = { controller, build, frame, raw, styles: this.styles };
     this.awaitChannel('clouds');
+    let cover: CloudCover | null = null;
     try {
-      const cover = await loadCloudCover(this.fields, grid, build, frame, raw, CLOUD_CANVAS_W, controller.signal);
-      if (controller.signal.aborted) { cover?.release(); return; }
+      cover = await loadCloudCover(this.fields, grid, build, frame, raw, CLOUD_CANVAS_W, controller.signal);
+      if (controller.signal.aborted) return;
       const field = cover ?? await this.sampler.load(build, frame, raw, { needClouds: true, needMslp: false });
       if (controller.signal.aborted) return;
       if (field?.hasClouds) {
-        this.cover = cover;
+        await this.clouds.paint(field, this.styles, SKY_OPACITY, true, { signal: controller.signal, expiresAtMs: build.expiresAtMs });
+        if (controller.signal.aborted) return;
         this.coarse = !cover;
-        this.clouds.paint(field, this.styles, SKY_OPACITY, true);
+        this.cover = cover;
+        cover = null;
         this.painted.clouds = selected;
         this.covered.clouds = true;
         this.pending.clouds = null;
         if (this.coarse) this.scheduleHorizonWarm({ synoptic: true, rain: false, clouds: false });
         else if (this.warmTimer === null) this.scheduleHorizonWarm({ synoptic: false, rain: false, clouds: true });
       } else if (field) {
-        cover?.release();
         this.painted.clouds = null;
         this.pending.clouds = 'unavailable';
       } else this.failChannel('clouds', selected);
@@ -541,7 +550,8 @@ export class SkyComposite implements MapChannel {
       this.releaseCover();
       this.failChannel('clouds', selected);
     } finally {
-      if (this.coverRequest === controller) this.coverRequest = undefined;
+      cover?.release();
+      if (this.coverRequest?.controller === controller) this.coverRequest = undefined;
     }
     this.syncShown();
     this.emitStatus();
@@ -556,9 +566,12 @@ export class SkyComposite implements MapChannel {
     const showIso = this.loadable('isobars');
     const raw = rawMapViewBounds(this.map);
 
-    const cover = this.cover;
-    if (!(cover && this.painted.clouds === this.selection() && this.covered.clouds &&
-      cover.west === raw.west && cover.east === raw.east && cover.north === raw.north && cover.south === raw.south)) {
+    const cover = this.cover, loading = this.coverRequest;
+    const ready = cover && this.painted.clouds === this.selection() && this.covered.clouds && sameView(cover, raw);
+    // The Clock and the move-end timer can request the same view during one paint.
+    const pending = loading && !loading.controller.signal.aborted && loading.build === build && loading.frame === frame
+      && loading.styles === this.styles && sameView(loading.raw, raw);
+    if (!ready && !pending) {
       this.releaseCover();
       if (this.loadable('clouds') && numeric) void this.refreshCover(build, frame, raw);
     }

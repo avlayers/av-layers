@@ -1,11 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, onTestFinished, describe, expect, it, vi } from 'vitest';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { createPreparationBudget } from '@av/client';
 import { preparationBudgetBytes } from '../../app/memory-budget';
 import { themeOption } from '../../themes/registry';
-import { CloudLayerController } from './cloud-layer';
+import { buildCloudContourGeoJson, CloudLayerController, renderSmoothCloudRgba } from './cloud-layer';
 import { precipFieldFromRates, type PrecipField } from './precip-field';
 import { RainCuffLayer } from './rain-cuff-layer';
+import type { CloudCover } from './cloud-cover';
 import type { SynopticField } from './synoptic-sampler';
 
 const MIB = 1024 * 1024;
@@ -93,6 +94,48 @@ describe('sky bitmap PreparationBudget leasing and LRU eviction', () => {
         this.data = new Uint8ClampedArray(width * height * 4);
       }
     });
+  });
+
+  it('publishes a complete sliced cover and contours together, releasing an interrupted paint', async () => {
+    const { map, uploads } = fakeMap(), styles = themeOption('classic');
+    const budget = createPreparationBudget(4 * MIB), clouds = new CloudLayerController(map, true, budget);
+    const cover: CloudCover = {
+      west: 179, east: 181, south: 10, north: 14, hasClouds: true, id: 'test',
+      layout: () => 'view|test', texel: (_lat, lon) => Math.round((lon - 179) * 50),
+      at: value => value | (63 << 16), sample(lat, lon) { return this.at(this.texel(lat, lon)); }, release() {}
+    };
+    const direct = new Uint8ClampedArray(CLOUD_BITMAP_BYTES);
+    renderSmoothCloudRgba(cover, styles.cloudStyle, styles.darkChrome, direct, 352, 256);
+    const clock = vi.spyOn(performance, 'now');
+    let tick = 0;
+    clock.mockImplementation(() => tick += 2);
+    onTestFinished(() => clock.mockRestore());
+    const request = () => ({ signal: new AbortController().signal, expiresAtMs: Date.now() + 60_000 });
+    const initial = clouds.paint(cover, styles, 1, true, request());
+    expect(uploads.size).toBe(0);
+    expect(map.getSource('av-cloud-contours')).toBeUndefined();
+    await initial;
+    const pictures = uploads.get('av-sky-clouds')!;
+    expect(Buffer.from(pictures[0]!.image.data).equals(Buffer.from(direct))).toBe(true);
+    const next = { ...cover, id: 'next' };
+    const cancel = new AbortController();
+    const pending = clouds.paint(next, styles, 1, true, { ...request(), signal: cancel.signal });
+    expect(clouds.relievePressure(1)).toBe(0);
+    cancel.abort();
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    expect(pictures).toHaveLength(1);
+    const lines = map.getSource('av-cloud-contours') as unknown as { setData: ReturnType<typeof vi.fn> };
+    expect(lines.setData).not.toHaveBeenCalled();
+    await expect(clouds.paint(next, styles, 1, true, { ...request(), expiresAtMs: Date.now() })).rejects.toThrow('Expired');
+    expect(pictures).toHaveLength(1);
+    await clouds.paint(next, styles, 1, true, request());
+    expect(lines.setData).toHaveBeenCalledWith(buildCloudContourGeoJson(next));
+    expect(pictures).toHaveLength(2);
+    const hit = clouds.paint(cover, styles, 1, true, request());
+    expect(pictures[2]!.image).toBe(pictures[0]!.image);
+    await hit;
+    clouds.clear();
+    expect(budget.used).toBe(0);
   });
 
   it('bounds cloud and rain cuff bitmap bytes through a 16-frame wet scrub, day jump, and return pans under 128 MiB budget', () => {

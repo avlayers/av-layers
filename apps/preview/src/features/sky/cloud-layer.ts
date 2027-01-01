@@ -20,7 +20,8 @@ export const CLOUD_CONTOUR_LEVELS = [
   { tier: 'overcast', percent: SKY_COVER_TIERS.overcast }
 ] as const;
 import { invMercY, mercY } from '../map/mercator';
-import { lruGet } from '../../platform/lru';
+import { lruSet } from '../../platform/lru';
+import { messageTasks } from '../../platform/message-tasks';
 
 type Coordinates = [[number, number], [number, number], [number, number], [number, number]];
 interface GeoJsonSourceLike {
@@ -121,8 +122,41 @@ function higherTier(cell: number): boolean {
     mean < SKY_COVER_TIERS.overcast && peak >= SKY_COVER_TIERS.overcast;
 }
 
+interface CoverRequest { signal: AbortSignal; expiresAtMs: number }
+
+function finish<T>(work: Generator<void, T>): T {
+  for (;;) {
+    const next = work.next();
+    if (next.done) return next.value;
+  }
+}
+
+/** Give input and rendering a turn between batches of rows. A cache hit finishes on the first step. */
+async function paintInSlices(work: Generator<void>, { signal, expiresAtMs }: CoverRequest): Promise<void> {
+  let tasks: ReturnType<typeof messageTasks> | undefined;
+  try {
+    for (;;) {
+      signal.throwIfAborted();
+      if (Date.now() >= expiresAtMs) throw new Error('Expired cloud cover');
+      // Start a miss in its own task, after the work that settled the map.
+      const until = tasks ? performance.now() + 6 : 0;
+      do {
+        if (work.next().done) return;
+      } while (performance.now() < until);
+      tasks ??= messageTasks();
+      await new Promise<void>(tasks.post);
+    }
+  } finally {
+    tasks?.close();
+  }
+}
+
 /** Encodes low boundary-layer cloud cover and upper cirrus into an RGBA viewport buffer. */
-export function renderSmoothCloudRgba(
+export function renderSmoothCloudRgba(...args: Parameters<typeof cloudRows>): void {
+  finish(cloudRows(...args));
+}
+
+function* cloudRows(
   field: SynopticField | CloudCover,
   style: CloudStyleId,
   darkChrome: boolean,
@@ -130,7 +164,7 @@ export function renderSmoothCloudRgba(
   w: number,
   h: number,
   texels?: CoverTexels
-): void {
+): Generator<void, void> {
   const lut = getBillowLut();
   const cover = 'sample' in field ? field : null;
   const [readTotal, readLow] = cover && texels ? texels.readers(cover, 'paint', w, h) : [];
@@ -151,6 +185,7 @@ export function renderSmoothCloudRgba(
   const nephScale = darkChrome ? 62 : 52;
 
   for (let py = 0; py < h; py++) {
+    if (py % 4 === 0) yield;
     const my = yNorth - py * invH * ySpan;
     const lat = invMercY(my);
     const v = (north - lat) * invSpanLat;
@@ -253,6 +288,10 @@ type CloudContourGeoJson = {
 };
 
 export function buildCloudContourGeoJson(field: SynopticField | CloudCover, texels?: CoverTexels): CloudContourGeoJson {
+  return finish(contourRows(field, texels));
+}
+
+function* contourRows(field: SynopticField | CloudCover, texels?: CoverTexels): Generator<void, CloudContourGeoJson> {
   const features: CloudContourGeoJson['features'] = [];
 
   if (!field.hasClouds) return { type: 'FeatureCollection' as const, features };
@@ -273,6 +312,7 @@ export function buildCloudContourGeoJson(field: SynopticField | CloudCover, texe
 
   let maxCover = 0;
   for (let y = 0; y < height; y++) {
+    if (y % 8 === 0) yield;
     const my = yNorth - y * invH * ySpan;
     const lat = invMercY(my);
     const v = (north - lat) * invSpanLat;
@@ -300,6 +340,7 @@ export function buildCloudContourGeoJson(field: SynopticField | CloudCover, texe
   for (const { tier, percent } of CLOUD_CONTOUR_LEVELS) {
     const threshold = cloudFraction(percent);
     if (maxCover < threshold) continue;
+    yield;
     for (const coordinates of contourLines(grid, width, height, threshold, toGeo, { minVertices: 4 })) {
       features.push({
         type: 'Feature',
@@ -325,13 +366,21 @@ export class CloudLayerController {
   private fade = 1;
 
   private readonly texels: CoverTexels;
+  private sampling = 0;
 
   constructor(private readonly map: MapLibreMap, private readonly supported: boolean, budget?: PreparationBudget) {
     this.images = new BudgetedBitmapCache(MAX_IMAGE_CACHE, 'sky-cloud-bitmap', budget);
     this.texels = new CoverTexels(budget);
   }
 
-  paint(field: SynopticField | CloudCover, styles: ChannelStyles, opacity: number, visible: boolean): void {
+  paint(field: SynopticField | CloudCover, styles: ChannelStyles, opacity: number, visible: boolean, request?: CoverRequest): void | Promise<void> {
+    const work = this.draw(field, styles, opacity, visible);
+    if (!request) return finish(work);
+    this.sampling++;
+    return paintInSlices(work, request).finally(() => { this.sampling--; });
+  }
+
+  private *draw(field: SynopticField | CloudCover, styles: ChannelStyles, opacity: number, visible: boolean): Generator<void, void> {
     // Texel tables serve the numeric cover only.
     if (!('sample' in field)) this.texels.release();
     if (!this.supported || !field.hasClouds) {
@@ -339,15 +388,17 @@ export class CloudLayerController {
       return;
     }
     const bmpKey = `${field.id}:${styles.cloudStyle}:${styles.darkChrome ? 'd' : 'l'}`;
-    // MapLibre uploads the pixels and keeps its own reference, so an evicted entry only releases its budget lease.
+    const geo = this.contours.get(field.id) ?? (yield* contourRows(field, this.texels));
+    // Hold a cached image only for the final upload. Its lease may be reclaimed between contour batches.
     let entry = this.images.get(bmpKey);
     if (!entry) {
       const image = new ImageData(CLOUD_CANVAS_W, CLOUD_CANVAS_H);
-      renderSmoothCloudRgba(field, styles.cloudStyle, styles.darkChrome, image.data, CLOUD_CANVAS_W, CLOUD_CANVAS_H, this.texels);
+      yield* cloudRows(field, styles.cloudStyle, styles.darkChrome, image.data, CLOUD_CANVAS_W, CLOUD_CANVAS_H, this.texels);
       const coordinates: Coordinates = [[field.west, field.north], [field.east, field.north], [field.east, field.south], [field.west, field.south]];
       entry = { image, coordinates };
       this.images.set(bmpKey, entry, this.shownBitmapKey);
     }
+    lruSet(this.contours, field.id, geo, MAX_CONTOUR_CACHE);
 
     if (!this.map.getSource(CLOUD_SOURCE_ID)) {
       this.shownBitmapKey = '';
@@ -364,7 +415,7 @@ export class CloudLayerController {
       this.shownBitmapKey = bmpKey;
     }
 
-    this.paintContours(field, styles, visible);
+    this.paintContours(field.id, geo, styles, visible);
     this.syncVisibilityAndStyle(styles, opacity, visible);
   }
 
@@ -403,7 +454,8 @@ export class CloudLayerController {
    */
   relievePressure(requiredBytes = 1): number {
     const freed = this.images.relievePressure(requiredBytes, this.shownBitmapKey);
-    return freed >= requiredBytes || freed + this.texels.bytes < requiredBytes ? freed : freed + this.texels.release();
+    // A suspended row reader still holds its table.
+    return this.sampling || freed >= requiredBytes || freed + this.texels.bytes < requiredBytes ? freed : freed + this.texels.release();
   }
 
   clear(): void {
@@ -423,10 +475,7 @@ export class CloudLayerController {
     return clampOpacity((0.56 + opacity * 0.44) * this.fade);
   }
 
-  private paintContours(field: SynopticField | CloudCover, styles: ChannelStyles, visible: boolean): void {
-    const contourKey = field.id;
-    const geo = lruGet(this.contours, contourKey, MAX_CONTOUR_CACHE, () => buildCloudContourGeoJson(field, this.texels));
-
+  private paintContours(contourKey: string, geo: CloudContourGeoJson, styles: ChannelStyles, visible: boolean): void {
     const src = this.map.getSource(CLOUD_CONTOUR_SOURCE_ID) as GeoJsonSourceLike | undefined;
     if (src?.setData) {
       if (this.shownContourKey !== contourKey) {
