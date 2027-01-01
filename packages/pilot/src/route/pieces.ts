@@ -1,4 +1,5 @@
 /** A route cut into short equal pieces, and the ground below them. */
+import { perObject } from '@av/air/cache';
 import type { Heights } from '../airspace.ts';
 import { WEATHER_STEP_M, type Country } from '../country.ts';
 import { between, distance, type Pos } from '../geo.ts';
@@ -33,8 +34,10 @@ function piecesOf(from: Pos, to: Pos, leg: number): readonly Piece[] {
     north: -dy / units
   }));
 }
-export const piecesAlong = (points: readonly Pos[]): readonly Piece[] =>
-  points.slice(1).flatMap((to, i) => piecesOf(points[i]!, to, i + 1));
+/** Departure, wind and speed change while the immutable line stays the same. */
+export const piecesAlong = perObject((points: readonly Pos[]): readonly Piece[] =>
+  points.slice(1).flatMap((to, i) => piecesOf(points[i]!, to, i + 1))
+);
 
 /** The lowest and the highest ground. */
 export const extentOf = (grounds: readonly number[]): Heights => [Math.min(...grounds), Math.max(...grounds)];

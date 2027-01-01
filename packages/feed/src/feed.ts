@@ -226,7 +226,7 @@ export interface Found {
 export type LineId = 'pressure' | 'meeting';
 /** Map data whose availability can be checked without initiating a network fetch. */
 export type MapItem = FieldId | LineId | 'wind' | 'xc' | 'airspace';
-/** Polylines of positions, each with a value. */
+/** Polylines of positions, each with a value: hPa for an isobar, for a convergence line 1 if it is strong, else 0. */
 export interface Lines {
   readonly lines: readonly { readonly value: number | null; readonly points: readonly Pos[] }[];
 }

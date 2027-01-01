@@ -2,7 +2,7 @@
 import { cloudRh } from '../air.ts';
 import { perObject } from '../cache.ts';
 import { mixedFor } from '../climb.ts';
-import type { Hour, Level } from '../hour.ts';
+import { weatherOf, type Hour, type Level } from '../hour.ts';
 import { clamp } from '../math.ts';
 import { isCeiling, rises, RULES as R } from '../rules.ts';
 import { cumulusOf, decksOf, thermalCloudOf, withLenses } from './clouds.ts';
@@ -161,19 +161,10 @@ function airOf(hour: Hour): Air {
     missing: missingFrom(hour)
   };
 }
-// An arrival changes the clock, but not the measured column, clouds or hazards.
-const originals = new WeakMap<Hour, Hour>();
-export const weatherOf = (hour: Hour): Hour => originals.get(hour) ?? hour;
-export function atTime(base: Hour, at: number, hour: number): Hour {
-  if (base.at === at && base.hour === hour) return base;
-  const sample = { ...base, at, hour };
-  originals.set(sample, weatherOf(base));
-  return sample;
-}
 /** Read each immutable forecast once. Daylight is evaluated separately at the actual arrival. */
 export const read = perObject((hour: Hour): Air => {
-  const base = originals.get(hour);
-  return base ? { ...read(base), hour } : airOf(hour);
+  const base = weatherOf(hour);
+  return base === hour ? airOf(hour) : { ...read(base), hour };
 });
 /** Assumed base of a storm cloud that the forecast does not have, and least height of its top, above the ground, m. */
 const STORM_CLOUD = { base: 1500, top: 6000 };

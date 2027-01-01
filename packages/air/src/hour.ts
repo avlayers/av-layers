@@ -135,3 +135,13 @@ export const topOf = ({ top, climb }: Pick<Hour['lift'], 'top' | 'climb'>): numb
   top ?? (climb === 0 ? null : undefined);
 /** The lowest ground in front of the launch, m above the sea. */
 export const valleyOf = ({ front }: Pick<Place, 'front'>): number => Math.min(...front.map(([, z]) => z));
+
+// An arrival changes the clock, but not the measured column, clouds or hazards.
+const originals = new WeakMap<Partial<Hour>, Hour>();
+export const weatherOf = <T extends Partial<Hour>>(hour: T): T | Hour => originals.get(hour) ?? hour;
+export function atTime(base: Hour, at: number, hour: number): Hour {
+  if (base.at === at && base.hour === hour) return base;
+  const sample = { ...base, at, hour };
+  originals.set(sample, weatherOf(base));
+  return sample;
+}
