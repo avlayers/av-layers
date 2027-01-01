@@ -1,3 +1,4 @@
+import { singleKeysEnabled } from '../controls/single-keys';
 import { MINUTE_MS } from '@av/contracts/time';
 import '../point/point-widgets.css';
 import '../../ui/key.css';
@@ -570,6 +571,7 @@ export function LaunchPage({
       if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
       if (event.key === 'ArrowLeft') { event.preventDefault(); if (interactiveBuild.current) deckRef.current?.stepHour(-1); }
       else if (event.key === 'ArrowRight') { event.preventDefault(); if (interactiveBuild.current) deckRef.current?.stepHour(1); }
+      else if (!singleKeysEnabled()) return;
       else if (event.key === '1') setSpan('1d');
       else if (event.key === '3') setSpan('3d');
     };
@@ -1193,7 +1195,7 @@ export function LaunchPage({
               <div class="launch-seg" role="group" aria-label="Forecast span">
                 {(['1d', '3d'] as const).map(value => (
                   <button key={value} type="button" class="launch-seg-btn" aria-pressed={span === value}
-                    aria-keyshortcuts={value[0]} onClick={() => setSpan(value)}>{value}</button>
+                    aria-keyshortcuts={singleKeysEnabled() ? value[0] : undefined} onClick={() => setSpan(value)}>{value}</button>
                 ))}
               </div>
             </div>

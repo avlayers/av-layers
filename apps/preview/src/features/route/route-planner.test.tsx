@@ -493,8 +493,9 @@ describe('Recent routes (#2014)', () => {
     };
     let torn = false;
     const ctx = { ...routeContext(createPreviewStore(createStartup('', null, false).initial), map), aborted: () => torn };
+    const hint = vi.fn();
     const session = createRouteSession(ctx, { writeUrl: vi.fn() }, {
-      root, hint: vi.fn(), snap: () => null, launch: () => null,
+      root, hint, snap: () => null, launch: () => null,
       selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
     });
     const elsewhere = (i: number) => { at.lat = 10 + i * 5; at.lon = 20 + i * 5; };
@@ -503,9 +504,20 @@ describe('Recent routes (#2014)', () => {
     const look = () => { session.toggle(); expect(session.encoded()).not.toBeNull(); session.toggle(); };
     const edit = () => session.fromPoint({ lat: at.lat + 0.1, lon: at.lon }, true);
     const tearDown = () => { torn = true; session.restore(null, false); torn = false; };
-    return { session, elsewhere, home, look, edit, tearDown };
+    return { session, elsewhere, home, look, edit, tearDown, hint };
   }
   afterEach(() => { win.localStorage.clear(); vi.unstubAllGlobals(); });
+
+  it('reports a failed coordinate copy when the browser has no clipboard', async () => {
+    const { session, hint } = recentSession();
+    Object.defineProperty(win.navigator, 'clipboard', { value: undefined });
+    try {
+      session.restore(line(0), false);
+      await vi.waitFor(() => expect(root.querySelector('[title="Copy coordinates"]')).toBeTruthy());
+      root.querySelector<HTMLButtonElement>('[title="Copy coordinates"]')!.click();
+      expect(hint).toHaveBeenCalledWith('Couldn\'t copy');
+    } finally { session.restore(null, false); }
+  });
 
   it('shows Downloaded only for the selected route and keeps a failed storage write unchecked', async () => {
     const { session } = recentSession();

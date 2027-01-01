@@ -330,6 +330,26 @@ describe('LaunchPage build expiry', () => {
     expect(rose.querySelector('.rose-num')?.textContent).toBe('11');
   });
 
+  it('honors the single-character preference for launch span while retaining hour keys', async () => {
+    vi.stubGlobal('localStorage', win.localStorage);
+    win.localStorage.setItem('preview-single-keys', '0');
+    mocks.latest.mockResolvedValueOnce(makeBuild(run00, BASE_TIME_MS + 60_000));
+    mountPage({ route: makeRoute({ span: '1d' }) });
+    await flushEffects(8);
+    const press = (key: string) => win.document.dispatchEvent(new win.KeyboardEvent('keydown', { key }));
+    const one = host.querySelector<HTMLButtonElement>('.launch-seg-btn[aria-pressed="true"]')!;
+    expect(host.querySelector('[aria-keyshortcuts="3"]')).toBeNull();
+    press('3');
+    press('ArrowRight');
+    await flushEffects();
+    expect(one.getAttribute('aria-pressed')).toBe('true');
+    expect(mocks.deckStep).toHaveBeenCalledWith(1);
+    win.localStorage.setItem('preview-single-keys', '1');
+    press('3');
+    await flushEffects();
+    expect(host.querySelector('[aria-keyshortcuts="3"]')?.getAttribute('aria-pressed')).toBe('true');
+  });
+
   it('switches altitude on the page and its map link without reloading the forecast', async () => {
     mocks.latest.mockResolvedValueOnce(makeBuild(run00, BASE_TIME_MS + 60_000));
     mountPage({ route: makeRoute({ reference: 'msl' }) });
