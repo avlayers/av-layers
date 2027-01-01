@@ -22,39 +22,21 @@ const square = (w: number, s: number, e: number, n: number): number[][] => [
   [w, n],
   [w, s]
 ];
-const index = new GeoJSONVT(
-  {
-    type: 'FeatureCollection',
-    features: [
-      zone('across', { f: '' }, square(11.1, 47.2, 11.4, 47.3)),
-      zone(
-        'ring',
-        { k: 'nogo', c: '', s: 'LF-R 45', t: '1000 ft GND' },
-        square(11.5, 47.3, 11.9, 47.6),
-        square(11.6, 47.4, 11.8, 47.5)
-      ),
-      zone('NZC123 Somewhere CFZ', { c: 'B' }, square(11.5, 47.0, 11.6, 47.1)),
-      zone('NZB456 Elsewhere MBZ', { c: 'A' }, square(11.7, 47.0, 11.8, 47.1)),
-      ...['P Schloss', 'EBD17', 'D Halltal', 'TMZ/RMZ Horta', 'Parkland'].map((s, i) =>
-        zone(`area ${i}`, { k: i ? 'danger' : 'nogo', c: '', s }, square(11.9, 47.0 + i / 50, 11.95, 47.01 + i / 50))
-      )
-    ]
-  } as never,
-  { maxZoom: 7, indexMaxZoom: 7, indexMaxPoints: 0, tolerance: 1, extent: 8192, buffer: 64 }
-);
-const answer = async (url: string | URL | Request): Promise<Response> => {
-  const [x, y] = (/7\/(\d+)\/(\d+)\.pbf/.exec(String(url)) ?? []).slice(1).map(Number);
-  const tile = x === undefined ? null : index.getTile(7, x, y!);
-  if (String(url).endsWith('tiles.json'))
-    return Response.json(
-      [67, 68].flatMap(col =>
-        [44, 45].filter(row => index.getTile(7, col, row)?.features.length).map(row => col * 128 + row)
-      )
-    );
-  return tile
-    ? new Response(fromGeojsonVt({ area: tile } as never, { version: 2, extent: 8192 }).slice().buffer as ArrayBuffer)
-    : new Response(null, { status: 404 });
-};
+const initial = tileServer([
+  zone('across', { f: '' }, square(11.1, 47.2, 11.4, 47.3)),
+  zone(
+    'ring',
+    { k: 'nogo', c: '', s: 'LF-R 45', t: '1000 ft GND' },
+    square(11.5, 47.3, 11.9, 47.6),
+    square(11.6, 47.4, 11.8, 47.5)
+  ),
+  zone('NZC123 Somewhere CFZ', { c: 'B' }, square(11.5, 47.0, 11.6, 47.1)),
+  zone('NZB456 Elsewhere MBZ', { c: 'A' }, square(11.7, 47.0, 11.8, 47.1)),
+  ...['P Schloss', 'EBD17', 'D Halltal', 'TMZ/RMZ Horta', 'Parkland'].map((s, i) =>
+    zone(`area ${i}`, { k: i ? 'danger' : 'nogo', c: '', s }, square(11.9, 47.0 + i / 50, 11.95, 47.01 + i / 50))
+  )
+]);
+const answer = async (url: string | URL | Request): Promise<Response> => initial.serve(url);
 const [x0, y0] = xy(47.7, 11);
 const [x1, y1] = xy(46.95, 12);
 const view: Box = [x0, y0, x1, y1];

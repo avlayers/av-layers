@@ -5,8 +5,8 @@ import { connect, drawScreen } from './feed.ts';
 vi.mock('./frames.ts', () => ({ render: () => {} }));
 const source = () => ({ ...waitingFeed(), beginDraw: vi.fn(), endDraw: vi.fn() });
 it('keeps page demand until the shared map frame and closes the originating feed only once', () => {
-  const a = source(),
-    b = source();
+  const a = source();
+  const b = source();
   connect(a);
   const frames: (() => void)[] = [];
   const queue = (finish: () => void) => frames.push(finish);

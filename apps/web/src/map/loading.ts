@@ -29,7 +29,7 @@ export function overlay<T>(load: () => Promise<T>) {
 }
 
 /** Preloaded alongside the live feed. A loaded renderer also clears trails when wind is turned off. */
-const weather = overlay(() => import('./weather.ts'));
+const weather = overlay(() => import('./weather.ts').then(({ WEATHER }) => WEATHER));
 export const weatherOverlay = (visible: boolean) => weather.prepare(visible && needsWeather());
 
 /** The data of the layer and of the overlays. Reading them loads them. */
