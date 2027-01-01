@@ -221,13 +221,13 @@ describe('the status line', () => {
     localStorage.setItem(PACKS_KEY, '1');
     use(withAreas({ list: [stopped], busy: false }));
     await open();
-    expect(find('.signal button').dataset.act).toBe('show:offline');
+    expect(find('.signal button').dataset.act).toBe('area-retry');
     use(withAreas({ list: [stopped], busy: true }));
     await open();
     expect(document.querySelector('.signal')).toBeNull();
     use(withAreas({ list: [stopped], busy: false }, { online: false }));
     await open();
-    expect(find('.signal button').dataset.act).not.toBe('show:offline');
+    expect(find('.signal button').dataset.act).not.toBe('area-retry');
   });
   it('reads no areas on a device that keeps none', async () => {
     const areas = vi.fn(() => ready({ ...all, list: [stopped], busy: false }));

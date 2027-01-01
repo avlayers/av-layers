@@ -15,15 +15,14 @@ import type { OfflineHost } from './index.ts';
 const SYNC_DELAY_MS = 4000;
 /** How long after a check the page, back at the front, checks again: models publish hours apart. */
 const REFRESH_MS = 30 * MINUTE_MS;
-/** Starred launches that get an area, as in `@av/packs/session`. */
-const MAX_LAUNCH_PACKS = 8;
 /** Told once, in an iOS browser tab, when its first area appears: Safari may clear what a tab stores. */
 export const KEEP_TEXT = 'Add to Home Screen, download there';
 
-/** The areas that follow saved places, and their names. */
+/** The areas that follow saved places, in the order that picks them, and their names. */
 function followed({ launches, route }: SavedPlaces): { readonly ids: string; readonly names: string } {
-  const first = launches.slice(0, MAX_LAUNCH_PACKS);
-  return { ids: JSON.stringify([first.map(launchPack), route]), names: first.map(({ name }) => name).join('\n') };
+  /* the session drops a launch near a pole, as `inRange` in `@av/packs/session` */
+  const kept = launches.filter(({ lat }) => Math.abs(lat) < 84);
+  return { ids: JSON.stringify([kept.map(launchPack), route]), names: kept.map(({ name }) => name).join('\n') };
 }
 
 interface FollowOptions {
@@ -101,6 +100,8 @@ export function follow({ packs, host, airspaceTag, shown, now }: FollowOptions) 
     }
   });
   let isStopped = false;
+  /* a star made before the engine ran lists its area at once where the link allows no download */
+  if (host.saved().launches.length && !isAuto()) begin(() => packs.retitle(host.saved()));
   void shown.then(() => {
     if (!isStopped && isTracked() && isAuto()) later();
   });

@@ -70,6 +70,24 @@ describe('the areas of stars and new runs', () => {
     star({ launches: [NATTERS, ELFER] });
     expect([calls.retitle.mock.calls.length, calls.sync.mock.calls.length]).toEqual([2, 0]);
   });
+  it('lists the area of a star made before it ran, without a download on cellular under Wi-Fi only', () => {
+    const fake = session();
+    const host = hostOf();
+    host.link.wifi = false;
+    host.star({ launches: [ELFER] });
+    const areas = createLiveAreas({
+      api: 'https://api.test',
+      airspaceTag: '',
+      host: host.host,
+      foreground: () => false,
+      isOnline: () => true,
+      onChange: () => {},
+      shown: Promise.resolve(),
+      packs: fake.packs
+    });
+    expect([fake.calls.retitle.mock.calls.length, fake.calls.sync.mock.calls.length]).toEqual([1, 0]);
+    areas.dispose();
+  });
   it('downloads the area of a new star where the policy allows it', () => {
     const { calls, star, host } = start();
     star({ launches: [ELFER] });

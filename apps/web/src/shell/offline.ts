@@ -77,6 +77,7 @@ const watchAll: OfflineHost['watch'] = on => {
   let stars = S.saved;
   let site = S.site;
   const front = (): void => void (document.visibilityState === 'visible' && on.front());
+  if (site) opened();
   const stopCommands = watch(() => {
     if (S.site !== site) {
       site = S.site;

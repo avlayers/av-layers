@@ -167,7 +167,7 @@ const until = <T>(work: Promise<T>, signal: AbortSignal): Promise<T> =>
  * The size of the last frame, until the list or the storage changes, or the link comes back after a failure. A new
  * frame stops the estimate of the one before.
  */
-function createWeights(packs: Packs, isOnline: () => boolean, changed: () => void) {
+function createWeights(packs: Packs, host: OfflineHost, isOnline: () => boolean, changed: () => void) {
   let last: { key: string; size: Reading<Weight>; online: boolean; stop: AbortController } | null = null;
   /* a download reports its storage every 2 s */
   const facts = ({ packs: list, usage, quota, busy }: PacksState): readonly unknown[] =>
@@ -200,7 +200,10 @@ function createWeights(packs: Packs, isOnline: () => boolean, changed: () => voi
         mine.online = isOnline();
         changed();
       };
-      until(packs.estimate(bounds, stop.signal), AbortSignal.any([stop.signal, AbortSignal.timeout(ESTIMATE_MS)])).then(
+      until(
+        packs.estimate(bounds, stop.signal, host.saved()),
+        AbortSignal.any([stop.signal, AbortSignal.timeout(ESTIMATE_MS)])
+      ).then(
         size => settle(ready({ bytes: size.map + size.weather, fits: hasRoom(size, usage, quota) })),
         () => settle(blank(isOnline() ? 'failed' : 'offline'))
       );
@@ -356,7 +359,7 @@ export function createLiveAreas({
     );
   const keeping = createKeeping(packs, now, changed);
   const expiry = watchExpiry(packs, now, changed);
-  const weights = createWeights(packs, isOnline, changed);
+  const weights = createWeights(packs, host, isOnline, changed);
   packs.subscribe(state => {
     keeping.listed(state);
     host.holdReloads(state.busy);

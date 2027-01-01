@@ -127,6 +127,26 @@ describe('the storage', () => {
     await pass(REST_MS);
     expect([S.limits, S.words, S.hasLimits]).toEqual([limits, true, true]);
   });
+  it('gives offline areas the places that v1 stored as v1 reads them', async () => {
+    /* this window has written its own places, so it takes those of another one */
+    await go('open:elfer', 'save', 'close');
+    await pass(REST_MS);
+    const stored = [
+      { name: 'Elfer', lat: 47.098_612_3, lon: 11.35, wind: 12 },
+      { name: '47.250°, 11.400°', lat: 47.250_04, lon: 11.4, own: true },
+      { name: '  Kreuzjoch  ', lat: 47.2, lon: 11.5 }
+    ];
+    localStorage.setItem(PLACES, JSON.stringify(stored));
+    dispatchEvent(new Event('storage'));
+    await settle();
+    const fields = ({ name, lat, lon, own }: { name: string; lat: number; lon: number; own?: true }) => ({
+      name,
+      lat,
+      lon,
+      own
+    });
+    expect(offline.saved().launches.map(fields)).toEqual(stored.map(place => fields(normalizePlace(place)!)));
+  });
   it('receives a limit that was set with the arrow keys', async () => {
     const limits = (): unknown => JSON.parse(localStorage.getItem('wm.pilot.v1') ?? '{}').limits;
     await go('show:settings');

@@ -41,7 +41,8 @@ function run(root: HTMLElement): void {
       airspace: import.meta.env.VITE_AIRSPACE ?? '',
       memory,
       landAfter: settled,
-      offline: async () => (await import('./shell/offline.ts')).host,
+      /* areas are drawn offline by the worker */
+      offline: 'serviceWorker' in navigator ? async () => (await import('./shell/offline.ts')).host : undefined,
       isMoving: isMapMoving,
       /* a route kept in v1 has its area, which keepsPacks() reads */
       tracksAreas: () => keepsPacks() || S.saved.length > 0
