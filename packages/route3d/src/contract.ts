@@ -207,6 +207,8 @@ export interface Route3DData {
   readonly layers: Route3DLayers;
   /** Honest data gap notice (e.g. "Cloud data missing" or "Offline"), null when complete. */
   readonly lacks?: string | null;
+  /** Coverage notice independent of the forecast and terrain. */
+  readonly airspaceLack?: string | null;
 }
 
 export interface Route3DViewState {
@@ -261,8 +263,8 @@ export interface Route3DCallbacks {
   readonly onError?: (reason: string) => void;
   /** Once, after the first frame: ground fills the view, sharp round the place, or its tiles took too long. */
   readonly onDrawn?: () => void;
-  /** Once all the ground in view is sharp or has had its time, and on each change: whether any ground is drawn. */
-  readonly onGround?: (hasGround: boolean) => void;
+  /** Whether ground is drawn after the tiles settle. Null when a new location starts loading. */
+  readonly onGround?: (hasGround: boolean | null) => void;
 }
 
 export interface Route3DJumpTarget {
@@ -363,7 +365,7 @@ export function emptySample(lat: number, lon: number, groundM: number, timeMs: n
 
 /** The ground, turnpoints and airspace of a route that has no forecast, or none yet. */
 export function routeGround(
-  d: Pick<Route3DData, 'routeKey' | 'totalMetres' | 'startMs' | 'format' | 'turnpoints' | 'airspace' | 'landmarks' | 'theme' | 'lacks'>
+  d: Pick<Route3DData, 'routeKey' | 'totalMetres' | 'startMs' | 'format' | 'turnpoints' | 'airspace' | 'landmarks' | 'theme' | 'lacks' | 'airspaceLack'>
 ): Route3DData {
   const mid = d.turnpoints[Math.floor(d.turnpoints.length / 2)]!;
   return {

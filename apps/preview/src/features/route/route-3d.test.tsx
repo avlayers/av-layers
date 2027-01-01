@@ -26,6 +26,7 @@ vi.mock('@av/route3d', () => ({
   createRoute3DViewer(_host: HTMLElement, callbacks: Route3DCallbacks): Route3DController {
     mockViewer.lastCallbacks = callbacks;
     mockViewer.disposed = false;
+    let playing = false;
     const works3d = !mockViewer.failNext;
     if (!works3d) callbacks.onError?.('3D not supported on this device');
     return {
@@ -36,6 +37,10 @@ vi.mock('@av/route3d', () => ({
       },
       setState(patch: Partial<Route3DViewState>) {
         mockViewer.statePatches.push(patch);
+        if (patch.playing !== undefined && patch.playing !== playing) {
+          playing = patch.playing;
+          callbacks.onPlayingChange?.(playing);
+        }
       },
       jumpTo(target) {
         mockViewer.jumps.push(target);
@@ -107,6 +112,37 @@ describe('V1 shared @av/route3d view & adapter', () => {
     host.remove();
     resetSnowglobeState();
     window.dispatchEvent(new Event('online'));
+  });
+
+  it('pauses point playback on a manual clock change and ignores the old tick', async () => {
+    const store = createPreviewStore(createStartup('', null, false).initial);
+    const frames = [10, 11, 12, 13].map((hour, i) => makePointFrame(`f${i}`, `2026-07-01T${hour}:00:00Z`, hour, 0, 12, 0));
+    store.writer.point({ at: { lat: 46, lon: 8 }, series: { layers: [], frames }, elevationM: 1500 });
+    const select = (selectedFrame: string) => store.writer.forecast({ selectedFrame });
+    select('f0');
+    const selectFrameId = vi.fn(select);
+    render(<Route3DV1View store={store} commands={{ selectFrameId } as never} onClose={() => {}} />, host);
+    await vi.waitFor(() => expect(host.querySelector('.r3d-play')).not.toBeNull());
+    const viewer = mockViewer.lastCallbacks!;
+    const click = (selector: string) => act(() => host.querySelector<HTMLButtonElement>(selector)!.click());
+    click('.r3d-play');
+    act(() => viewer.onMetresChange!(100, 0));
+    expect(store.view.forecast.peek().selectedFrame).toBe('f1');
+    expect(mockViewer.statePatches.filter(p => p.playing !== undefined).at(-1)?.playing).toBe(true);
+    act(() => select('f3'));
+    expect(mockViewer.statePatches.filter(p => p.playing !== undefined).at(-1)).toMatchObject({ playing: false, metres: 300 });
+    act(() => viewer.onMetresChange!(200, 0));
+    expect(store.view.forecast.peek().selectedFrame).toBe('f3');
+    expect(selectFrameId).toHaveBeenCalledTimes(1);
+    if (!host.querySelector('.r3d-hour')) click('.r3d-fold');
+    click('[data-act="relief-anchor:hr-f0"]');
+    expect(store.view.forecast.peek().selectedFrame).toBe('f0');
+    expect(selectFrameId).toHaveBeenLastCalledWith('f0', 'replace');
+    click('.r3d-play');
+    act(() => viewer.onMetresChange!(200, 0));
+    expect(selectFrameId).toHaveBeenLastCalledWith('f2', 'none');
+    click('.r3d-play');
+    expect(selectFrameId).toHaveBeenLastCalledWith('f2', 'replace');
   });
 
   it('waits for the selected frame and never labels a mesh fallback as terrain', () => {
@@ -258,6 +294,10 @@ describe('V1 shared @av/route3d view & adapter', () => {
     act(() => store.writer.point({ at: { lat: 48, lon: 9 } }));
     await vi.waitFor(() => expect(gap()).toContain('No airspace data'));
     expect(gap()).toContain('No forecast');
+    act(() => mockViewer.lastCallbacks!.onGround!(false));
+    expect(gap()).toBe('No terrain data · No forecast · No airspace data');
+    act(() => mockViewer.lastCallbacks!.onGround!(true));
+    expect(gap()).toBe('No forecast · No airspace data');
     await act(async () => { finish(); await previous; });
     expect(gap()).toContain('No airspace data');
     act(() => store.writer.point({ at: { lat: 49, lon: 9 } }));
@@ -295,14 +335,14 @@ describe('V1 shared @av/route3d view & adapter', () => {
     expect(node('#topbar').inert).toBe(true);
   });
 
-  it('names missing ground over any other lack', async () => {
+  it('keeps a forecast gap while the ground recovers', async () => {
     const store = createPreviewStore(createStartup('', null, false).initial);
     render(<Route3DV1View store={store} onClose={() => {}} />, host);
     await vi.waitFor(() => expect(host.querySelector('.r3d-console')).not.toBeNull());
     act(() => mockViewer.lastCallbacks!.onGround!(false));
-    expect(host.querySelector('.v1-r3d-lack')?.textContent).toBe('No terrain data');
+    expect(host.querySelector('.v1-r3d-lack')?.textContent).toBe('No terrain data · No forecast');
     act(() => mockViewer.lastCallbacks!.onGround!(true));
-    expect(host.querySelector('.v1-r3d-lack')?.textContent).not.toBe('No terrain data');
+    expect(host.querySelector('.v1-r3d-lack')?.textContent).toBe('No forecast');
   });
 
   it('draws no forecast without frames and says so', () => {

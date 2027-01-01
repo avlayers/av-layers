@@ -245,13 +245,14 @@ export function buildFlightRibbonGroup(
 export function buildAirspaceGroup(
   zones: readonly Route3DAirspaceZone[],
   toLocal: ToLocalFn,
-  sampleElevM: (lat: number, lon: number) => number,
+  sampleElevM: ((lat: number, lon: number) => number) | null,
   palette: Readonly<Record<Route3DAirspaceKind, string>>
 ): THREE.Group {
   const group = new THREE.Group();
   const MAX_ALT = 4800;
 
   for (const zone of zones) {
+    if (!sampleElevM && (zone.floorAgl || zone.ceilingAgl)) continue;
     if (!zone.floorAgl && zone.floorM >= MAX_ALT) continue;
     const wallCol = new THREE.Color(palette[zone.kind] ?? '#3b82f6');
     const edgeCol = overlayColor(palette[zone.kind] ?? '#3b82f6');
@@ -265,7 +266,7 @@ export function buildAirspaceGroup(
       const vBase = wallPos.length / 3;
       for (let i = 0; i < ring.length; i++) {
         const [lon, lat] = ring[i]!;
-        const gnd = sampleElevM(lat, lon);
+        const gnd = sampleElevM?.(lat, lon) ?? zone.floorM;
         const low = Math.max(gnd, zone.floorAgl ? gnd + zone.floorM : zone.floorM);
         const high = Math.max(low, Math.min(MAX_ALT, zone.ceilingAgl ? gnd + zone.ceilingM : zone.ceilingM));
         if (high > low) isAboveGround = true;

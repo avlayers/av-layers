@@ -60,15 +60,13 @@ const zoneOf = perObject((zone: Airspace): Route3DAirspaceZone => ({
 }));
 
 /** Partial coverage draws its known borders and keeps the gap visible alongside weather gaps. */
-export function sceneAirspace(reading: Reading<readonly Airspace[]>, weather: string | null, visible = S.map.airspace) {
+export function sceneAirspace(reading: Reading<readonly Airspace[]>) {
   const airspace = (valueOf(reading) ?? []).map(zoneOf);
-  let gap: string | null = null;
-  if (visible) {
-    if (reading.state === 'loading') gap = 'Loading airspace';
-    else if (reading.state === 'blank') gap = REASONS['air-unchecked'].name;
-    else if (reading.rest) gap = 'Partial airspace';
-  }
-  return { airspace, lacks: gap && weather ? `${weather} · ${gap}` : (gap ?? weather) };
+  let airspaceLack: string | null = null;
+  if (reading.state === 'loading') airspaceLack = 'Loading airspace';
+  else if (reading.state === 'blank') airspaceLack = REASONS['air-unchecked'].name;
+  else if (reading.rest) airspaceLack = 'Partial airspace';
+  return { airspace, airspaceLack };
 }
 
 function windComponents(st: Stretch): readonly [number, number] | null {
@@ -376,7 +374,8 @@ function groundOf(
         distLabel: idx === 0 ? 'Launch' : fmt.distance(metres)
       };
     }),
-    ...sceneAirspace(airspace, (feed().online ? REASONS.missing : REASONS.offline).name, true),
+    ...sceneAirspace(airspace),
+    lacks: (feed().online ? REASONS.missing : REASONS.offline).name,
     landmarks: [],
     theme: buildV2Theme(basemapOverride, relief)
   });
@@ -416,7 +415,8 @@ export function buildV2Route3DData(basemapOverride: Route3DBasemap | null, showL
     format: v2Format(),
     turnpoints,
     samples,
-    ...sceneAirspace(airspace, resolveLackMessage(flown)),
+    ...sceneAirspace(airspace),
+    lacks: resolveLackMessage(flown),
     landmarks,
     anchors,
     theme: buildV2Theme(basemapOverride, relief),

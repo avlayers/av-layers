@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { blank, LOADING, ready } from '@av/feed';
 import { xy } from '@av/pilot';
+import { HOUR_METRES } from '@av/route3d/contract';
 import { assessAt, S } from '@av/state';
 import { mapStage } from '../src/map/MapView.tsx';
 import { buildFlightTrack, elapsedForMetres, interpolateTrackByTime } from '../../../packages/route3d/src/track.ts';
@@ -24,14 +25,51 @@ describe('opens and closes', () => {
     expect(find('.relief-lack').textContent).toContain('Partial airspace');
     S.map.airspace = false;
     await settle();
-    expect(route3dStub.data?.lacks ?? '').not.toContain('airspace');
+    expect(document.querySelector('.relief-lack')?.textContent ?? '').not.toContain('airspace');
     S.map.airspace = true;
     use(changed({ airspace: () => blank('failed') }));
     await go('relief', 'route', 'route-load:stubai', 'relief');
     expect(find('.relief-lack').textContent).toContain('No airspace data');
     use(changed({ airspace: () => ready([]) }));
     await settle();
-    expect(route3dStub.data?.lacks ?? '').not.toContain('airspace');
+    expect(document.querySelector('.relief-lack')?.textContent ?? '').not.toContain('airspace');
+  });
+
+  it('warns while loaded walls wait for terrain, on bare ground and when terrain reloads', async () => {
+    await open('open:elfer');
+    S.map.airspace = true;
+    await go('relief');
+    const gap = () => document.querySelector('.relief-lack')?.textContent ?? '';
+    expect(route3dStub.data!.airspace.some(z => z.floorAgl || z.ceilingAgl)).toBe(true);
+    expect(gap()).toContain('Loading airspace');
+    route3dStub.callbacks!.onGround!(true);
+    await settle();
+    expect(gap()).not.toContain('airspace');
+    route3dStub.callbacks!.onGround!(null);
+    await settle();
+    expect(gap()).toContain('Loading airspace');
+    route3dStub.callbacks!.onGround!(false);
+    await settle();
+    expect(gap()).toContain('Partial airspace');
+    expect(gap()).toContain('No terrain data');
+  });
+
+  it('keeps the forecast and airspace gaps visible when the ground fails and recovers', async () => {
+    use(changed({ airspace: () => blank('failed'), week: () => blank('failed') }));
+    await open();
+    S.map.airspace = true;
+    await go('relief');
+    const gaps = () => find('.relief-lack').textContent;
+    expect(gaps()).toBe('No forecast · No airspace data');
+    route3dStub.callbacks!.onGround!(false);
+    await settle();
+    expect(gaps()).toBe('No terrain data · No forecast · No airspace data');
+    S.map.airspace = false;
+    await settle();
+    expect(gaps()).toBe('No terrain data · No forecast');
+    route3dStub.callbacks!.onGround!(true);
+    await settle();
+    expect(gaps()).toBe('No forecast');
   });
 
   it('omits an unknown map elevation and AGL lift until the ground loads, including at sea level', async () => {
@@ -64,6 +102,29 @@ describe('opens and closes', () => {
     const t = S.t;
     await pass(1000);
     expect([S.play, S.t]).toEqual([false, t]);
+  });
+
+  it('keeps viewer ticks playing and pauses on a keyboard hour or a new day', async () => {
+    await open('open:elfer', 'relief', 'relief-play');
+    const tick = route3dStub.callbacks!.onMetresChange!;
+    const first = route3dStub.metres;
+    const t = S.t;
+    tick(first + HOUR_METRES, 0);
+    await settle();
+    expect([S.t, route3dStub.playing]).toEqual([t + 1, true]);
+    await press('ArrowRight');
+    expect([S.t, route3dStub.playing, route3dStub.metres]).toEqual([t + 2, false, first + 2 * HOUR_METRES]);
+    tick(first + HOUR_METRES + 1, 0);
+    await settle();
+    expect(S.t).toBe(t + 2);
+    await go('relief-play', 'day:3');
+    expect([S.t, route3dStub.playing]).toEqual([t + 2 + 72, false]);
+    tick(first + 1, 0);
+    await settle();
+    expect(S.t).toBe(t + 2 + 72);
+    const hour = route3dStub.data!.anchors.find(a => a.id.startsWith('hr-'))!;
+    await go(`relief-anchor:${hour.id}`);
+    expect([S.t, route3dStub.metres]).toEqual([Number(hour.id.slice(3)), hour.metres]);
   });
 
   it('opens and closes via the 3D button and back navigation, covering the flat map cleanly', async () => {

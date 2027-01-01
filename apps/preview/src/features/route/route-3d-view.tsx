@@ -29,7 +29,7 @@ import type { PreviewCommands } from '../../app/preview-commands';
 import type { Services } from '../../app/services';
 import { setSnowglobeMenuCloser, snowglobeGlide, snowglobeRoute, snowglobeZoom, type SnowglobeRouteState } from '../../app/snowglobe-state';
 import type { AltitudeReference } from '../../layers/lift';
-import { dismissMenuOn, type Route3DMenu } from '@av/route3d/console';
+import { dismissMenuOn, sceneGaps, type Route3DMenu } from '@av/route3d/console';
 import { sinkMs } from '../glide/glide-model';
 import { glideSettings, type GlideSettings } from '../glide/glide-settings';
 import { modelCreditHtml, SATELLITE_TILES, satelliteCreditsForView, satelliteImagery } from '../map/basemap';
@@ -381,7 +381,7 @@ export function Route3DV1View({
   const hostRef = useRef<HTMLDivElement>(null);
   const ctrlRef = useRef<Route3DController | null>(null);
   const hoursRef = useRef<readonly { frameId: string; metres: number }[]>([]);
-  const frameRef = useRef<string | null>(null);
+  const frameRef = useRef(forecast.selectedFrame);
   const playingRef = useRef(false);
   const commandsRef = useRef(commands);
   const onCloseRef = useRef(onClose);
@@ -398,7 +398,7 @@ export function Route3DV1View({
   const [basemap, setBasemap] = useState<Route3DBasemap>('satellite');
   const [showLift, setShowLift] = useState(true);
   const [activeAnchor, setActiveAnchor] = useState('overview');
-  const [hasGround, setHasGround] = useState(true);
+  const [hasGround, setHasGround] = useState<boolean | null>(null);
   const [menu, setMenu] = useState<Route3DMenu>(null);
   const [telemetry, setTelemetry] = useState<Route3DTelemetry | null>(null);
   const [footPx, setFootPx] = useState(0);
@@ -518,12 +518,19 @@ export function Route3DV1View({
     [isRoute, route, units, reference, basemap, isOnline, showLift, wing, airspace, landmarks, builtPoint, imagery]
   );
 
+  const pausePoint = (metres: number) => {
+    playingRef.current = false;
+    setPlaying(false);
+    ctrlRef.current?.setState({ playing: false, metres });
+  };
   const selectedPointMetres = builtPoint?.selectedMetres;
-  useEffect(() => {
-    if (!isRoute && selectedPointMetres !== undefined && ctrlRef.current && !playing) {
-      ctrlRef.current.setState({ metres: selectedPointMetres });
-    }
-  }, [isRoute, selectedPointMetres, playing]);
+  useLayoutEffect(() => {
+    if (selectedPointMetres === undefined) return;
+    if (playing && frameRef.current === forecast.selectedFrame) return;
+    // The exposed clock moved. A synchronous pause callback must not restore the previous frame.
+    frameRef.current = forecast.selectedFrame;
+    pausePoint(selectedPointMetres);
+  }, [selectedPointMetres, forecast.selectedFrame, playing]);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -536,19 +543,19 @@ export function Route3DV1View({
           onMetresChange(metres, timeMs) {
             if (snowglobeRoute.peek()) {
               snowglobeRoute.peek()?.scrub?.(metres, timeMs);
-            } else if (hoursRef.current.length > 0) {
+            } else if (playingRef.current && store.view.forecast.peek().selectedFrame === frameRef.current && hoursRef.current.length > 0) {
               const nearest = hoursRef.current.reduce(
                 (best, h) => (Math.abs(h.metres - metres) < Math.abs(best.metres - metres) ? h : best),
                 hoursRef.current[0]!
               );
-              keepFrame(nearest.frameId, playingRef.current);
+              keepFrame(nearest.frameId, true);
             }
           },
           onTelemetry: setTelemetry,
           onPlayingChange(next) {
+            if (!next && playingRef.current && frameRef.current && !snowglobeRoute.peek()) keepFrame(frameRef.current, false);
             playingRef.current = next;
             setPlaying(next);
-            if (!next && frameRef.current) keepFrame(frameRef.current, false);
           },
           onCameraChange: snap => setCameraMode(snap.mode),
           onAnchorClick: id => setActiveAnchor(id),
@@ -593,7 +600,7 @@ export function Route3DV1View({
       ctrlRef.current?.dispose();
       ctrlRef.current = null;
     };
-  }, []);
+  }, [store]);
 
   const hasPlayback = !isRoute || data?.mode === 'route';
 
@@ -617,9 +624,8 @@ export function Route3DV1View({
     }
   }, [ready, data, dataSig]);
 
-  const airGap = !data?.layers.airspace || result?.isComplete ? null
-    : !result ? 'Loading airspace' : result.zones.length ? 'Partial airspace' : 'No airspace data';
-  const lacks = [hasGround ? data?.lacks : LACKS.terrain, airGap].filter(Boolean).join(' · ');
+  const airGap = !result ? 'Loading airspace' : result.isComplete ? null : result.zones.length ? 'Partial airspace' : 'No airspace data';
+  const lacks = sceneGaps(data, hasGround, airGap);
   const model = forecast.expired ? null : (forecast.build?.manifest.model ?? null);
   const pickMode = (mode: Route3DCameraMode) => {
     setCameraMode(mode);
@@ -652,8 +658,12 @@ export function Route3DV1View({
       if (!a) return;
       setActiveAnchor(a.id);
       setMenu(null);
+      const hour = builtPoint?.hours.find(h => h.metres === a.metres);
       if (a.kind === 'overview') pickMode('overview');
-      else ctrlRef.current?.jumpTo({ metres: a.metres });
+      else if (hour) {
+        pausePoint(hour.metres);
+        keepFrame(hour.frameId, false);
+      } else ctrlRef.current?.jumpTo({ metres: a.metres });
     } else if (name === 'relief-menu') {
       const next = (arg || null) as Route3DMenu;
       setMenu(m => (m === next ? null : next));

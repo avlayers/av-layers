@@ -84,12 +84,15 @@ const R3D: ReliefSessionState = {
 
 let ctrl: Route3DController | null = null;
 let lastFrom3dM = -1;
+/** The point viewer owns the clock only while playing the last accepted hour. */
+let pointTime: number | null = null;
 let lastDataSig = '';
 let prevIsPoint: boolean | null = null;
 let hours: readonly { readonly t: number; readonly metres: number }[] = [];
 const northRef = { current: 0 };
 
 function syncMetresToHost(metres: number): void {
+  if (R3D.isPoint && (!R3D.playing || S.t !== pointTime)) return;
   lastFrom3dM = metres;
   if (!R3D.isPoint) {
     moveWing(metres);
@@ -101,6 +104,7 @@ function syncMetresToHost(metres: number): void {
     hours[0]!
   );
   if (S.t !== near.t) {
+    pointTime = near.t;
     S.t = near.t;
     render();
   }
@@ -159,6 +163,16 @@ function bindHostEvents(): () => void {
   };
 }
 
+/** A manual selection can keep the same playhead distance on another day. */
+function syncPointClock(active: BuiltActive): void {
+  if (active.isPoint && pointTime !== null && pointTime !== S.t) {
+    R3D.playing = false;
+    lastFrom3dM = active.selectedMetres;
+    ctrl?.setState({ playing: false, metres: active.selectedMetres });
+  }
+  pointTime = active.isPoint ? S.t : null;
+}
+
 /** Read the forecast with the rest of the app. Apply it only after the view commits. */
 export function prepareRoute3DView() {
   return { ...R3D, ...buildActiveData(R3D.basemap, R3D.showLift) };
@@ -183,6 +197,7 @@ export function syncRoute3DView(active: BuiltActive): void {
     lastDataSig = sig;
     ctrl.updateData(active.data);
   }
+  syncPointClock(active);
   if (switched) ctrl?.setState({ playing: false, cameraMode: 'overview', metres: active.selectedMetres });
   if (!R3D.playing && Math.abs(active.selectedMetres - lastFrom3dM) > 25) {
     lastFrom3dM = active.selectedMetres;
@@ -235,6 +250,7 @@ function resetSession(): void {
     layout: covered()
   });
   lastFrom3dM = -1;
+  pointTime = null;
   lastDataSig = '';
   prevIsPoint = null;
   northRef.current = 0;
@@ -358,6 +374,11 @@ export function pickReliefAnchor(id: string): void {
   R3D.menu = null;
   if (anchor.kind === 'overview') pickReliefMode('overview');
   else {
+    const hour = hours.find(h => h.metres === anchor.metres);
+    if (hour) {
+      if (R3D.playing) toggleReliefPlay();
+      S.t = hour.t;
+    }
     ctrl?.jumpTo({ metres: anchor.metres });
     render();
   }

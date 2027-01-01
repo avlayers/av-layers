@@ -615,14 +615,15 @@ export function createRoute3DViewer(
 
   /** Draws the airspace over the heights known so far. */
   const buildAirspace = () => {
-    if (!data) return;
+    if (!data || !terrain?.isCovered) return;
     if (airspaceGroup) {
       overlayRoot.remove(airspaceGroup);
       disposeObjectTree(airspaceGroup);
     }
-    airspaceEpoch = terrain?.isCovered ? terrain.heightEpoch : -1;
-    airspaceGroup = buildAirspaceGroup(data.airspace, toLocal, (lat, lon) => terrain?.sampleElevationM(lat, lon) ?? 500, data.theme.airspace);
-    airspaceGroup.visible = data.layers.airspace && airspaceEpoch >= 0;
+    airspaceEpoch = terrain.heightEpoch;
+    const ground = terrain;
+    airspaceGroup = buildAirspaceGroup(data.airspace, toLocal, ground.isBare ? null : (lat, lon) => ground.sampleElevationM(lat, lon), data.theme.airspace);
+    airspaceGroup.visible = data.layers.airspace;
     overlayRoot.add(airspaceGroup);
   };
 
@@ -667,6 +668,8 @@ export function createRoute3DViewer(
     const isNewImagery = !!theme.imagery && !!terrain?.imageryUrl && theme.imagery.url !== terrain.imageryUrl;
     if (groundKey !== terrainKey || !terrain || isNewImagery) {
       terrainKey = groundKey;
+      if (hadGround !== null) callbacks.onGround?.(null);
+      hadGround = null;
       terrain?.dispose();
       while (terrainRoot.children.length) terrainRoot.remove(terrainRoot.children[0]!);
       terrain = new QuadtreeTerrain({
@@ -900,7 +903,7 @@ export function createRoute3DViewer(
     if (nearbyCirclesVisual) nearbyCirclesVisual.group.visible = layers.lift !== false;
     if (windArrowsVisual) windArrowsVisual.group.visible = layers.wind;
     // Limits above ground show once all of it is sharp.
-    if (airspaceGroup) airspaceGroup.visible = layers.airspace && airspaceEpoch >= 0;
+    if (airspaceGroup) airspaceGroup.visible = layers.airspace;
     if (windSilk) windSilk.group.visible = layers.wind;
     if (rainLines) rainLines.visible = layers.rain;
   }
@@ -1794,6 +1797,8 @@ export function createRoute3DViewer(
       if (isUnready || warmed >= warm) return;
       warmed = warm;
     }
+    // On first coverage, draw the walls in the same frame that clears the loading notice.
+    if (terrain?.isCovered && hadGround !== !terrain.isBare) buildAirspace();
     terrain?.sun.value.copy(sunLocal).setW(isPlain ? 1 : 0);
     // The atmosphere may be preparing between frames, with its own render target set.
     const target = renderer.getRenderTarget();
