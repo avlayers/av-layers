@@ -111,7 +111,7 @@ describe('sky bitmap PreparationBudget leasing and LRU eviction', () => {
     clock.mockImplementation(() => tick += 2);
     onTestFinished(() => clock.mockRestore());
     const request = () => ({ signal: new AbortController().signal, expiresAtMs: Date.now() + 60_000 });
-    const initial = clouds.paint(cover, styles, 1, true, { ...request(), afterMove: true });
+    const initial = clouds.paint(cover, styles, 1, true, request());
     expect(uploads.size).toBe(0);
     expect(map.getSource('av-cloud-contours')).toBeUndefined();
     await initial;
@@ -138,7 +138,7 @@ describe('sky bitmap PreparationBudget leasing and LRU eviction', () => {
     expect(budget.used).toBe(0);
   });
 
-  it('paints a Clock step in one task when it fits, and in 40 ms batches when it does not', async () => {
+  it('paints a Clock step in one task when it fits, and yields within a frame budget when it does not', async () => {
     const { map, uploads } = fakeMap(), styles = themeOption('classic'), clouds = new CloudLayerController(map, true);
     const cover: CloudCover = {
       west: 10, east: 12, south: 46, north: 48, hasClouds: true, id: 'step',
@@ -148,17 +148,29 @@ describe('sky bitmap PreparationBudget leasing and LRU eviction', () => {
     let tick = 0, step = 0;
     const clock = vi.spyOn(performance, 'now').mockImplementation(() => tick += step);
     onTestFinished(() => clock.mockRestore());
-    const request = { signal: new AbortController().signal, expiresAtMs: Date.now() + 60_000 };
+    const request = { signal: new AbortController().signal, expiresAtMs: Date.now() + 60_000, hourStep: true };
     const painted = clouds.paint(cover, styles, 1, true, request);
     // Published before the paint returns: no frame passes between the Clock step and its clouds.
     expect(uploads.get('av-sky-clouds')).toHaveLength(1);
     await painted;
     step = 1;
     const sliced = clouds.paint({ ...cover, id: 'slow' }, styles, 1, true, request);
-    expect(tick).toBeGreaterThanOrEqual(40);
-    expect(tick).toBeLessThan(44);
+    expect(tick).toBeGreaterThanOrEqual(12);
+    expect(tick).toBeLessThan(16);
     expect(uploads.get('av-sky-clouds')).toHaveLength(1);
     await sliced;
+    expect(uploads.get('av-sky-clouds')).toHaveLength(2);
+
+    // The run can expire inside a batch, even without yielding.
+    step = 0;
+    let time = request.expiresAtMs - 1;
+    const now = vi.spyOn(Date, 'now').mockImplementation(() => time);
+    onTestFinished(() => now.mockRestore());
+    const expiring = { ...cover, id: 'expiring', at(value: number) {
+      time = request.expiresAtMs;
+      return cover.at(value);
+    } };
+    await expect(clouds.paint(expiring, styles, 1, true, request)).rejects.toThrow('Expired');
     expect(uploads.get('av-sky-clouds')).toHaveLength(2);
   });
 
