@@ -1,10 +1,26 @@
 /** The map time and visible wind while playing the forecast. */
 import { describe, expect, it } from 'vitest';
 import { blank, LOADING, ready } from '@av/feed';
-import { clockNow, firstHour, lastHour, msOf, pickDay, S, shownT } from '@av/state';
-import { changed, feed, go, NOON, open, pass, saveData, settle, use } from './app.ts';
+import { clockNow, firstHour, lastHour, msOf, pickDay, S, shownT, stopPlay } from '@av/state';
+import { changed, DESKTOP, feed, find, go, nameOf, NOON, open, pass, resize, saveData, settle, use } from './app.ts';
 
 describe('wind during map Play', () => {
+  it('redraws when a press on the current day stops Play between hours', async () => {
+    resize(DESKTOP);
+    await open('over:wind');
+    S.still = false;
+    S.t = NOON;
+    await settle();
+    const marker = (): string => find('.weekline-days').style.getPropertyValue('--marker');
+    const selected = marker();
+    await go('play');
+    await pass(80);
+    expect(marker()).not.toBe(selected);
+    expect(nameOf('[data-act=play]')).toBe('Stop');
+    stopPlay();
+    await pass(50);
+    expect([marker(), nameOf('[data-act=play]')]).toEqual([selected, 'Play']);
+  });
   it('waits at the last visible hour through a slow read, then rolls directly into the first morning wind', async () => {
     await open('over:wind');
     S.t = lastHour();
