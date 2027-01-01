@@ -151,6 +151,8 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     },
     modelInView: model => ops.inView(model),
     autoAfterJump(at) {
+      // A jump without a card (Locate) also replaces a pending fit to the model's region.
+      if (state.pending?.aside !== undefined) state.pending = null;
       // The model loading decides (under the outlook view, the one it returns to). An earlier jump's Auto still loading resolves again for this view.
       if (!autoJump) {
         const model = state.outlook?.from ?? requestedModel(ctx.intent().model, ctx.forecast()), bounds = model === AUTO_MODEL_ID || fixture ? undefined : regionBounds(model), { lat, lon } = normalizePoint(at.lat, at.lon);

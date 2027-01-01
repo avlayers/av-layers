@@ -1052,13 +1052,19 @@ describe('shows a model switch as busy, with its name', () => {
     expect(new URLSearchParams(location.search).get('model')).toBe(model);
   });
 
-  it.each(['region', 'launch', 'town'])('honours the latest camera choice when a regional model arrives (%s)', async choice => {
+  it.each(['region', 'launch', 'town', 'location'])('honours the latest camera choice when a regional model arrives (%s)', async choice => {
     const { app, reads, location } = await onGfs();
     mocks.publishPointOpen = true;
     focusRegion.mockClear();
     const choosing = app.commands.selectModel('icon-eu');
     const at = { lat: 45.8, lon: 6.2 };
-    if (choice !== 'region') app.commands.openSite({ ...at, name: 'Annecy', ...(choice === 'town' ? { place: true as const } : {}) });
+    if (choice === 'location') {
+      // Locate reports both its first usable fix and a more precise one after moving the camera.
+      for (const fix of [{ lat: 45, lon: 7 }, at]) {
+        map.jumpTo({ center: [fix.lon, fix.lat], zoom: 10 });
+        expect(app.commands.autoAfterJump(fix)).toBe(false);
+      }
+    } else if (choice !== 'region') app.commands.openSite({ ...at, name: 'Annecy', ...(choice === 'town' ? { place: true as const } : {}) });
     reads[0]!.resolve(liveBuild({ model: 'icon-eu' }));
     await choosing;
     expect(app.store.view.intent.value.model).toBe('icon-eu');
@@ -1066,7 +1072,7 @@ describe('shows a model switch as busy, with its name', () => {
     if (choice === 'region') return;
     if (choice === 'launch') await until(() => expect(mocks.point?.current).toMatchObject({ point: at }));
     const query = new URLSearchParams(location.search);
-    expect([query.get('lat'), query.get('lon'), query.get('z')]).toEqual(['45.8000', '6.2000', '11']);
+    expect([query.get('lat'), query.get('lon'), query.get('z')]).toEqual(['45.8000', '6.2000', choice === 'location' ? '10' : '11']);
     expect(query.get('site')).toBe(choice === 'launch' ? '45.80000,6.20000' : null);
   });
 
