@@ -105,16 +105,18 @@ async function openTab(context: BrowserContext, path: string, ready: string): Pr
  * A phone on Wi-Fi, where the worker registers in a browser tab too. `av.packs` alone would not do: on a device with no saved area
  * the offline engine clears it, as v1 does.
  */
-const onWifi = (context: BrowserContext): Promise<void> =>
-  context.addInitScript(() =>
+async function onWifi(context: BrowserContext): Promise<void> {
+  await context.addInitScript(() =>
     Object.defineProperty(navigator, 'connection', { value: Object.assign(new EventTarget(), { type: 'wifi' }) })
   );
+}
 /** An installed app, which replaces its worker while hidden because nobody reloads it. */
-const installed = (context: BrowserContext): Promise<void> =>
-  context.addInitScript(() => {
+async function installed(context: BrowserContext): Promise<void> {
+  await context.addInitScript(() => {
     const media = matchMedia.bind(window);
     window.matchMedia = query => media(query === '(display-mode: browser)' ? 'not all' : query);
   });
+}
 async function newDevice(options: BrowserContextOptions = PHONE) {
   const context = await browser.newContext(options);
   const received = new Set<string>();
