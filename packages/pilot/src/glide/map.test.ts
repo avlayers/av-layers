@@ -5,7 +5,17 @@ import { distance, metresPerUnit, type Pos } from '../geo.ts';
 import { kmh } from '../limits.ts';
 import type { Relief } from '../relief.ts';
 import { arrivalVerdict, flownSteps, glidingAt, heightCheck, isLow, type Glide } from './glide.ts';
-import { bestGlide, flyAlong, glideMap, glideTo, isInRange, reachesPast, searchRadius, type GlideMap } from './map.ts';
+import {
+  bestGlide,
+  flyAlong,
+  glideMap,
+  glideTo,
+  isInRange,
+  isPastGround,
+  reachesPast,
+  searchRadius,
+  type GlideMap
+} from './map.ts';
 import { isReached } from './search.ts';
 import type { AreaWind } from './wind.ts';
 
@@ -124,6 +134,15 @@ describe('the grid of a glide', () => {
     expect(reachesPast(from(1600, within(50)), edge(50))).toBe(true);
     expect(reachesPast(from(1600, within(150)), edge(150))).toBe(false);
     expect(searchRadius([x, y]) / 1000).toBeCloseTo(51, 0);
+  });
+  it('tells a goal past the ground of its largest search from one out of reach', () => {
+    const within = (units: number): Relief => ({ at: at => (Math.abs(at - x) < units ? 600 : null) });
+    const high = from(9000, within(689));
+    expect([high.cell, high.side * high.cell]).toEqual([8, 688]);
+    /* past the grid, also where it rounds to its edge cell, and not where the ground is known */
+    expect([720, 690, 600].map(units => isPastGround(high, eastOf(units)))).toEqual([true, true, false]);
+    /* a range that ends inside its grid keeps a wall */
+    expect(isPastGround(from(1600, within(50)), eastOf(60))).toBe(false);
   });
   it('includes ridges narrower than a cell', () => {
     const narrow: Relief = { at: at => (at > x + 30.4 && at < x + 31.6 ? 3000 : 600) };

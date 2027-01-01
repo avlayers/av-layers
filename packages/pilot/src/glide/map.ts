@@ -93,6 +93,10 @@ const reachesEdge = ({ height, ground: { n } }: Reach): boolean =>
     .flat()
     .some(k => isReached(height[k]!));
 
+/** Whether a goal's ground is not loaded while the range reaches the edge of the largest search: nothing tells if the goal is in reach. */
+export const isPastGround = (map: GlideMap, [x, y]: Pos): boolean =>
+  map.relief.at(x, y) === null && reachesEdge(map.reach);
+
 /** The position of a place, m east and north of a start. */
 function positionIn([x, y]: Pos): (east: number, north: number) => Pos {
   const metres = metresPerUnit(y);

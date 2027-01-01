@@ -9,7 +9,7 @@ import { nameOf } from './reasons.ts';
 import { isDirection } from './wind.ts';
 
 export { isGrounded, type Around, type Check, type CheckId } from './checks.ts';
-export { FAR_OVER, RANK, settle, isWarning, openCall, strainIn, type Settled, type Verdict } from './judge.ts';
+export { BEYOND, FAR_OVER, RANK, settle, isWarning, openCall, strainIn, type Settled, type Verdict } from './judge.ts';
 export { nameOf, REASONS, wayReason, type Reason } from './reasons.ts';
 export { rainCall, SIGHT } from './weather.ts';
 export { ALOFT, aloftBounds, HARD_LIMITS, launchBounds, OFF_SECTOR, strainAloft, windVerdict } from './wind.ts';
