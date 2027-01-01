@@ -278,7 +278,7 @@ it('refreshes a stationary hover and reticle when storm data arrives after the F
 });
 
 describe.each(['route', 'packs'])('opening %s on first use', panel => {
-  it.each(['point', 'Escape', 'Back', 'uninterrupted'])('honours the newer choice (%s) while loading', async choice => {
+  it.each(['point', 'Escape', 'Back', 'uninterrupted', 'older Auto site'])('honours the newer choice (%s) while loading', async choice => {
     const ready = deferred();
     const { app, requests, build, frames } = await harness(false, '?model=auto&wind=0', false, {
       routePlanner: async () => {
@@ -292,15 +292,24 @@ describe.each(['route', 'packs'])('opening %s on first use', panel => {
     requests[0]!.resolve({ build, frame: frames[0] });
     await until(() => expect(app.store.view.forecast.value.build).toBe(build));
     mocks.publishPointOpen = true;
+    if (choice === 'older Auto site') {
+      app.commands.openSite({ name: 'Test launch', lat: 42.5001, lon: -98.2502 });
+      await until(() => expect(requests).toHaveLength(2));
+    }
     if (panel === 'route') app.commands.toggleRoute(); else app.commands.togglePacks();
+    if (choice === 'older Auto site') {
+      requests[1]!.resolve({ build, frame: frames[0] });
+      await new Promise(resolve => setTimeout(resolve, 0));
+    }
     if (choice === 'point') map.fire('click', { lngLat: { lat: 40, lng: -100 } });
     if (choice === 'Escape') document.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key: 'Escape' }));
     if (choice === 'Back') window.dispatchEvent(new Event('popstate'));
     ready.resolve();
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(app.store.view.point.value.open).toBe(choice === 'point');
-    expect(routeOpen.peek()).toBe(panel === 'route' && choice === 'uninterrupted');
-    expect(packsOpen.peek()).toBe(panel === 'packs' && choice === 'uninterrupted');
+    const opened = choice === 'uninterrupted' || choice === 'older Auto site';
+    expect(routeOpen.peek()).toBe(panel === 'route' && opened);
+    expect(packsOpen.peek()).toBe(panel === 'packs' && opened);
     if (packsOpen.peek()) document.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key: 'Escape' }));
   });
 });

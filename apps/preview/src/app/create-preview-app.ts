@@ -494,6 +494,11 @@ export function createPreviewApp(options: {
     };
     const panelRequests = createPanelRequests(ctx.lifecycle.signal);
     live.cancelPanel = panelRequests.cancel;
+    // A pending search or link must not claim the point panel when its forecast finally arrives.
+    const requestPlanner = (panel: 'route' | 'packs') => {
+      state.pending = null;
+      return panelRequests.request(panel);
+    };
     const point = live.point = createPointWiring({
       requestPanel: () => panelRequests.request('point'),
       root, map, store, series: services.pointSeries, build: ctx.build, selectedFrame: ctx.selectedFrame,
@@ -664,7 +669,7 @@ export function createPreviewApp(options: {
     installMapWiring(ctx, ops, map, point, page.showMapFailure, snap, at => reticle?.pick(at) ?? null, held);
     if (options.routePlanner) {
       const route = live.route = createRouteWiring(ctx, ops, {
-        requestPanel: () => panelRequests.request('route'),
+        requestPanel: () => requestPlanner('route'),
         root, hint: commands.hint, snap, launch: (at, radiusM) => sites?.launch(at, radiusM) ?? null, load: options.routePlanner,
         selectFrame: selectFrameById, openGlide, openPoint: at => {
           ctx.history.cancelRestore();
@@ -684,7 +689,7 @@ export function createPreviewApp(options: {
     const activeModel = computed(() => store.view.forecast.value.build?.manifest.model ?? null);
     // Imported here so the page does not preload the chunk: Vite preloads what the entry imports.
     if (packsSupported()) live.packs = createPackWiring({ root, map,
-      requestPanel: () => panelRequests.request('packs'),
+      requestPanel: () => requestPlanner('packs'),
       pin: () => live.point?.at() ?? null,
       instant: () => ctx.build()?.manifest.frames.find(frame => frame.id === ctx.selectedFrame())?.validTime ?? null,
       zone: at => live.camera?.zoneAt(at.lat, at.lon)?.timeZone,
