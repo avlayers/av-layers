@@ -1,7 +1,7 @@
 /** The column of air over a place: its levels, the values at any height, and its layers. */
 import { at, liquidRh } from '../air.ts';
 import { perObject } from '../cache.ts';
-import type { Hour, Level } from '../hour.ts';
+import { weatherOf, type Hour, type Level } from '../hour.ts';
 import { isNum, polar, type Wind } from '../math.ts';
 import { RULES as R } from '../rules.ts';
 import type { Band } from './model.ts';
@@ -12,10 +12,11 @@ type AirColumn = WindColumn & Partial<Pick<Hour, 'temp' | 'dew'>>;
 /** Merge the 10 m wind with the temperature at 2 m. Ignore profile levels too close to that surface sample. */
 const SURFACE_AGL_M = 2;
 const MIN_PROFILE_AGL_M = 12;
-export const column = perObject(({ ground, temp = null, dew = null, u, v, levels }: AirColumn): readonly Level[] => [
+const levelsOf = perObject(({ ground, temp = null, dew = null, u, v, levels }: AirColumn): readonly Level[] => [
   { z: ground + SURFACE_AGL_M, temp, dew, u, v, up: null },
   ...levels.filter(({ z }) => z > ground + MIN_PROFILE_AGL_M)
 ]);
+export const column = (hour: AirColumn): readonly Level[] => levelsOf(weatherOf(hour));
 /** Change in temperature between two levels, °C per km. */
 export const lapse = (a: Level, b: Level): number | null =>
   isNum(a.temp) && isNum(b.temp) && b.z > a.z ? ((b.temp - a.temp) / (b.z - a.z)) * 1000 : null;

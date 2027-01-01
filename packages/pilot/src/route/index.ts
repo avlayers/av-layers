@@ -163,9 +163,27 @@ function flyPiece(
   const isStalled = !overGround && made === 0;
   const isStuck = isStalled || !Number.isFinite(sinks);
   return {
-    ...{ from, to, middle, leg, length, metres, t, speed: made || SLOWEST },
-    ...{ air, ground, top, heights, ...airspace, wind, tailwind: u * east + v * north },
-    ...{ sinks, over, grounds, arriving: Math.min(before, airspace.lid), isStuck, isStalled }
+    from,
+    to,
+    middle,
+    leg,
+    length,
+    metres,
+    t,
+    speed: made || SLOWEST,
+    air,
+    ground,
+    top,
+    heights,
+    ...airspace,
+    wind,
+    tailwind: u * east + v * north,
+    sinks,
+    over,
+    grounds,
+    arriving: Math.min(before, airspace.lid),
+    isStuck,
+    isStalled
   };
 }
 /** The time at a share of a piece. */
@@ -223,7 +241,7 @@ function judged(
 ): Stretch {
   const { heights, ground } = flown;
   if (!over || !grounds || !heights || ground === null) return { ...flown, ...NOTHING };
-  const met = zoneOn({ ...flown, zone }, grounds, place, zones);
+  const met = zoneOn({ from: flown.from, to: flown.to, zone }, grounds, place, zones);
   const input = {
     ...flown,
     over,
