@@ -26,7 +26,9 @@ it.each([
   // The list came from the network, then connectivity dropped before the latest pointer.
   ...checks.map(mode => ({ mode, source: 'mixed', replacement: false })),
   { mode: 'wake', source: 'device', replacement: false },
-  { mode: 'broadcast', source: 'network', replacement: false },
+  // The tab loaded online. The first saved response may only come after a wake or retry.
+  ...checks.map(mode => ({ mode, source: 'network', replacement: false })),
+  ...checks.map(mode => ({ mode, source: 'network', replacement: true })),
   { mode: 'cold', source: 'network', replacement: false },
   { mode: 'cold without marker', source: 'network', replacement: false },
   { mode: 'cold without marker', source: 'network', replacement: true },
@@ -130,8 +132,10 @@ it.each([
   }
 });
 
-it('never opens a pack database for a clean profile on wake or reconnect', async () => {
+it.each(['empty', 'blocked'])('renews a clean profile without opening storage when the database list is %s', async mode => {
   const open = vi.spyOn(indexedDB, 'open');
+  const list = vi.spyOn(indexedDB, 'databases');
+  if (mode === 'blocked') list.mockReturnValue(new Promise(() => {}));
   const fetch = vi.fn(async () => Response.json({ models: [] }));
   const feed = createLiveFeed({ api, fetch });
   try {

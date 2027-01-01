@@ -1,6 +1,6 @@
 /** A worker or another tab can learn of a withdrawal even if this tab never reaches the server. */
 import type { ApiClient, PinnedBuild } from '@av/client';
-import { PACK_CHANNEL } from '@av/packs/reply';
+import { hasPackRegistry, PACK_CHANNEL } from '@av/packs/reply';
 import { PACKS_KEY } from '@av/versions';
 export const loadAreaEngine = () =>
   import('./index.ts').then(({ createLiveAreas, mergeWithdrawals }) => ({ createLiveAreas, mergeWithdrawals }));
@@ -25,9 +25,15 @@ export function watchWithdrawals(api: ApiClient, now: () => number, isListStored
       return false;
     }
   };
+  // A network-only tab can wake after missing both the marker and a broadcast.
+  // Check in parallel so a blocked database listing cannot stall network renewal.
+  const discover = async () => {
+    if ((await hasPackRegistry()) && !signal.aborted) snapshot ??= read();
+  };
   const check = (build?: PinnedBuild) => {
     if (build && snapshot) return snapshot;
     if (snapshot || build?.fromDevice || isListStored() || marked()) snapshot = read();
+    else if (!build) void discover();
     return snapshot;
   };
   try {
@@ -41,6 +47,6 @@ export function watchWithdrawals(api: ApiClient, now: () => number, isListStored
   }
   // Start alongside the first network requests. A lagging server can still name
   // the run withdrawn before this tab opened, so wait before publishing any run.
-  check();
+  if (marked()) snapshot = read();
   return check;
 }

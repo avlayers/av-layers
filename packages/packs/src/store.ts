@@ -5,7 +5,7 @@ import { expireDecisions, mergeDecision, type Decision, type Decisions } from '@
 import type { Site } from '@av/client/sites';
 import type { GeographicBounds } from '@av/contracts/geometry';
 import { apiOriginAliases } from '@av/contracts/paths';
-import { MISS_HEADER } from './reply';
+import { MISS_HEADER, PACK_DATABASE } from './reply';
 import { SITE_TILES } from '@av/client/site-version';
 
 /** Forecast chunk, route-block, and point classes whose absence leaves a stored build incomplete. */
@@ -131,7 +131,7 @@ export function quota(error: unknown): never {
   throw storageFull(error) ? new PackQuotaError('Storage is full') : error;
 }
 
-export const PACK_DATABASE = 'av-packs';
+export { PACK_DATABASE };
 /** Basemap, terrain, launch and font files of every pack, by URL. */
 export const ASSET_CACHE = 'av-assets-v1';
 /**
