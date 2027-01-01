@@ -21,6 +21,21 @@ it('has the versions of the deploy', async () => {
   expect(await loadVersions()).toEqual(versions);
   expect(fetch).toHaveBeenCalledWith('/versions.json');
 });
+it('requires one front page and one distinct alternate version', async () => {
+  const v1 = { name: 'v1', path: '/v1/' };
+  const v2 = { name: 'v2', path: '/v2/' };
+  const front = { name: 'v2', path: '/' };
+  answer(async () => Response.json([v1, front]));
+  expect(await loadVersions()).toEqual([v1, front]);
+  for (const list of [
+    [v1, v2],
+    [v2, front],
+    [{ name: 'v1', path: '/' }, front]
+  ]) {
+    answer(async () => Response.json(list));
+    expect(await loadVersions()).toEqual([]);
+  }
+});
 it('is empty offline and where a page is served in its place', async () => {
   for (const reply of [
     () => Promise.reject(new TypeError('Failed to fetch')),
