@@ -1,5 +1,4 @@
 /** Commands of the route pane. */
-import { valueOf } from '@av/feed';
 import {
   between,
   distance,
@@ -23,8 +22,10 @@ import {
   assign,
   beforeDraw,
   cancelRouteDrag,
+  clockNow,
   closeRelief,
   define,
+  forecastHourMs,
   format,
   hasRouteBelow,
   isSameLine,
@@ -44,7 +45,6 @@ import {
   S,
   selectTurn,
   showLine,
-  timeOf,
   toast,
   type Extent,
   type SavedRoute
@@ -58,7 +58,7 @@ import { requestPlace } from '../places/open.ts';
 import { hasSelection, inViewRoute, isOnScreenLine } from './selection.ts';
 import { forgetDays } from './days.ts';
 import { lineNow, rememberLine, rememberTiming, removeSaved, restore, UNDO } from './history.ts';
-import { reliefOf, routeSpeedNow, selectedPlace, wingNow } from './flight.ts';
+import { routeSpeedNow, selectedTools, wingNow } from './flight.ts';
 import { moveWing } from './wing.ts';
 
 /** Scale of the map at the start of a glide, px per unit. */
@@ -314,25 +314,23 @@ define({
     selectTurn(null);
   },
   'route-glide'() {
-    const place = selectedPlace();
-    if (!place) return;
-    const { at, z } = place;
-    const t = place.t ?? timeOf('route');
-    const base = routeLine([at])[0]!;
-    const ground = valueOf(reliefOf(S.route.points))?.at(...at) ?? null;
-    const h = z === null || ground === null ? UNKNOWN_HEIGHT : Math.max(0, Math.round(z - ground));
-    act(`glide-from:${placeText(base)};${h};${t}`);
+    const { glide } = selectedTools();
+    if (!glide) return;
+    const base = routeLine([glide.at])[0]!;
+    const ms = forecastHourMs(clockNow(), glide.t);
+    act(`glide-from:${placeText(base)};${glide.height ?? UNKNOWN_HEIGHT};${ms}`);
     flyTo(base, AT_GLIDE);
   },
   /** Moves the wing to a distance from the start, m. */
   'route-at': metres => moveWing(Number(metres)),
   /** The windgram at the selected place, at the hour and the height of the wing there. */
   'route-here'() {
-    const place = selectedPlace();
-    if (!place) return;
-    const { at, z } = place;
-    const t = place.t ?? timeOf('route');
-    requestPlace(latLon(at), { t, page: 'windgram', ...(z !== null && { aloft: z }) });
+    const { forecast } = selectedTools();
+    if (!forecast) return;
+    const { at, z, t } = forecast;
+    const place = latLon(at);
+    const arrival = { place, ms: forecastHourMs(clockNow(), t) };
+    requestPlace(place, { arrival, page: 'windgram', ...(z !== null && { aloft: z }) });
   }
 });
 /** A tap changes the kind of the speed, a drag sideways the speed. */

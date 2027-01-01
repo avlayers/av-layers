@@ -4,17 +4,21 @@
  */
 import { valueOf } from '@av/feed';
 import { isBare, type Spot } from '@av/pilot';
+import { msOf, showMoment } from './clock.ts';
+import { feed } from './feed.ts';
 import { completeAt, launchOfTurnpoint } from './placeat.ts';
 import { isWide } from './size.ts';
 import {
   assign,
   cancelRouteDrag,
+  clockPlace,
   isIn3d,
   launchPage,
   S,
   shownNow,
   type FullPage,
   type LaunchPage,
+  type LinkedMoment,
   type Opener,
   type Pane
 } from './state.ts';
@@ -111,16 +115,23 @@ const section = (): Opener['view'] => {
   const { x, y, k } = S.map;
   return { x, y, k };
 };
-/** How the open pane is left. `t` is its time if it keeps it. */
-function openerOf(pane: Pane, t: number | null): Opener {
-  return { pane, shown: shownNow(), view: section(), t };
+/** A computed arrival uses the destination clock. Keep departure on its own clock. */
+function openerOf(pane: Pane, { t, arrival }: Opening): Opener {
+  const departure = pane === 'route' && arrival ? { ms: msOf(S.t), place: clockPlace(), linked: S.linked } : undefined;
+  return {
+    pane,
+    shown: shownNow(),
+    view: section(),
+    t: t === undefined && !arrival ? null : S.t,
+    ...(departure && { departure })
+  };
 }
 /** There is one list and one route, so opening them again returns to the open one. */
 const SINGLE: readonly Pane[] = ['board', 'route'];
 /** The panes that stay below a new one. */
-function under(pane: Pane, { t }: Opening): readonly Opener[] {
+function under(pane: Pane, opening: Opening): readonly Opener[] {
   const { pane: open, paneHistory } = S;
-  const all = open ? [...paneHistory, openerOf(open, t === undefined ? null : S.t)] : paneHistory;
+  const all = open ? [...paneHistory, openerOf(open, opening)] : paneHistory;
   const same = SINGLE.includes(pane) ? all.findIndex(opener => opener.pane === pane) : -1;
   if (same >= 0) return all.slice(0, same);
   /* a pane replaces its like, so one step leads from the last of many launches to the map */
@@ -128,6 +139,8 @@ function under(pane: Pane, { t }: Opening): readonly Opener[] {
 }
 export interface Opening {
   readonly page?: LaunchPage | null;
+  /** Forecast of an arrival, as an instant in UTC. */
+  readonly arrival?: Pick<LinkedMoment, 'ms' | 'place'>;
   /** Its time. The pane below keeps its own. */
   readonly t?: number | undefined;
 }
@@ -137,6 +150,7 @@ export function openPane(pane: Pane, opening: Opening = {}): void {
   if (S.full === 'search') S.cameFrom = null;
   else if (!S.pane) S.cameFrom = section();
   show(pane, under(pane, opening), opening.t ?? S.t);
+  if (opening.arrival) showMoment({ ...opening.arrival, isExact: false });
   assign(S, { page: opening.page ?? null, isOverRelief: isIn3d() });
 }
 /** Closes the page of the pane. A launch then shows the picture of the hour only, and with `unfoldPages` its page again. */
@@ -166,7 +180,10 @@ export function closePane(): void {
     closeAll();
     return;
   }
-  show(opener.pane, paneHistory.slice(0, -1), opener.t ?? S.t);
+  const { departure } = opener;
+  const at = departure ? feed().clock(departure.place).t(departure.ms) : opener.t;
+  show(opener.pane, paneHistory.slice(0, -1), at ?? S.t);
+  if (departure) S.linked = departure.linked;
   restore(opener);
   S.returnsTo = opener.view;
 }

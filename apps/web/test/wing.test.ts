@@ -66,6 +66,9 @@ describe('the wing', () => {
   });
   it('has the verdict of the air at its height in the forecast there and in its link, not that of a launch', async () => {
     const { metres } = await fly({ from: 90, speed: 20 });
+    expect(routeNow()!.stalledAt).not.toBeNull();
+    await go('route-ground');
+    expect(routeNow()!.stalledAt).toBeNull();
     const verdicts = [];
     for (const share of [0.3, 0.7]) {
       await go(`route-at:${share * metres}`);

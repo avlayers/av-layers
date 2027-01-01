@@ -3,11 +3,10 @@ import type { Clock, Run } from '@av/feed';
 import { encodePoints, latLon, METRIC, placeId, toKmh, type LatLon } from '@av/pilot';
 import { formatGlidePolar } from '@av/versions';
 import { encodeSchedule } from '@av/versions/schedule';
-import { HOUR_MS } from '@av/air/math';
 import { limitsOf, limitUnit } from '../limits.ts';
 import { activeSchedule, unscheduledSpeed } from '../routes.ts';
 import { glideWing, launchPage, NEW_MAP, OVERLAYS, type State } from '../state.ts';
-import { nearestHour } from '../time.ts';
+import { forecastHourMs } from '../time.ts';
 import { layerName, OVERLAY_NAMES, windStyleName } from './names.ts';
 import { viewParts } from './zoom.ts';
 
@@ -15,9 +14,6 @@ import { viewParts } from './zoom.ts';
 type Parts = Readonly<Record<string, string | undefined>>;
 const timeText = (ms: number): string => new Date(ms).toISOString().replace('.000Z', 'Z');
 const minuteText = (ms: number): string => `${new Date(ms).toISOString().slice(0, 16)}Z`;
-/** The nearest full UTC hour, the later one at half past in time zones with half hours. Forecasts have full UTC hours. */
-const hourText = (clock: Clock, t: number): string =>
-  timeText(Math.round(clock.ms(nearestHour(t)) / HOUR_MS) * HOUR_MS);
 const rounded = (value: number): string => String(Math.round(value * 100) / 100);
 const kmhText = (metresPerSecond: number): string => rounded(toKmh(metresPerSecond));
 const flag = (is: boolean): string | undefined => (is ? '1' : undefined);
@@ -121,7 +117,7 @@ export interface Sending {
 export function writeLink(state: State, clock: Clock, { sent, toDriver = false, run, arrival }: Sending = {}): string {
   const parts: Parts = {
     ...viewParts(state.map),
-    t: hourText(clock, state.t),
+    t: timeText(forecastHourMs(clock, state.t)),
     ...mapParts(state),
     ...windParts(state),
     ...(routeParts(state, clock, run) ?? glideParts(state) ?? placeParts(state)),

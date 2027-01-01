@@ -8,6 +8,7 @@ import {
   lengthOf,
   NO_CALL,
   passingAt,
+  placeOn,
   SAME,
   settle,
   openCall,
@@ -47,6 +48,7 @@ import {
   weatherTime,
   type ScheduledRoute
 } from '@av/state';
+import { toolsFor, type Arrival } from './arrival.ts';
 import { slopeAt } from '../places/slope.ts';
 
 /** The start of the open route. */
@@ -201,25 +203,28 @@ export function wingNow() {
   const flown = along === null ? null : routeNow();
   return flown && passingAt(flown, along!);
 }
-/** A selected place: the time there, h (null past a headwind stall), and the height of the wing, m above the sea. */
-interface RoutePlace {
-  readonly at: Pos;
-  readonly t: number | null;
-  readonly z: number | null;
-}
-/** The selected turnpoint, or the place that the wing was moved to. */
-export function selectedPlace(): RoutePlace | null {
+/** A turnpoint stays selectable while the data for the flight are missing. */
+export function selectedPlace(flown = routeNow()): Arrival | null {
   const { points, selected } = S.route;
-  const flown = routeNow();
   const metres = metresNow();
-  if (selected === null) {
-    const wing = wingNow();
-    return wing && { at: wing.at, z: wing.z, t: timeAt(flown!, metres!) };
-  }
-  const at = points[selected];
+  if (metres === null || !points.length) return null;
+  const passed = flown && passingAt(flown, metres);
+  const at = selected === null ? (passed?.at ?? placeOn(points, metres)) : points[selected];
   if (!at) return null;
-  const passed = flown && passingAt(flown, metres!);
-  return { at, z: passed?.z ?? null, t: flown ? timeAt(flown, metres!) : startNow() };
+  if (metres === 0) return { kind: 'departure', at, t: startNow(), z: passed?.z ?? null };
+  if (!passed || !flown) {
+    const kind = awaited(points)?.state === 'blank' ? 'unavailable' : 'pending';
+    return { kind, at, t: null };
+  }
+  if (pastStall(flown, metres)) return { kind: 'stalled', at, t: null };
+  return { kind: 'ready', at, t: passed.t, z: passed.z };
+}
+/** The live adapter for the place toolbar and its commands. */
+export function selectedTools(flown = routeNow()) {
+  const place = selectedPlace(flown);
+  const ground =
+    place?.t != null && place.z !== null ? (valueOf(reliefOf(S.route.points))?.at(...place.at) ?? null) : null;
+  return toolsFor(place, ground);
 }
 /** Distance of the middle of a part from the start, m. */
 export const middleOf = ({ metres, length }: Pick<RoutePart, 'metres' | 'length'>): number => metres + length / 2;
@@ -237,16 +242,18 @@ export function warningsOn({ worst, stretches }: Flight): readonly RoutePart[] {
   const all = parts.filter(({ reason }) => reason !== null);
   return all.filter((part, i) => all.findIndex(one => wayReason(one) === wayReason(part)) === i);
 }
+const pastStall = (flown: Flight, metres: number): boolean =>
+  flown.stalledAt !== null && metres > flown.stalledAt + SAME;
 /** Time at a distance from the start, h; null past a headwind stall. */
 export function timeAt(flown: Flight, metres: number): number | null {
-  if (flown.stalledAt !== null && metres > flown.stalledAt + SAME) return null;
+  if (pastStall(flown, metres)) return null;
   return passingAt(flown, metres).t;
 }
 /** Time at turnpoint `i`, h; null past a headwind stall. */
 export function turnTime(flown: Flight, i: number): number | null {
   if (!i) return flown.times[0]!;
   const end = flown.stretches.findLast(({ leg }) => leg === i);
-  if (flown.stalledAt !== null && end && end.metres + end.length > flown.stalledAt + SAME) return null;
+  if (end && pastStall(flown, end.metres + end.length)) return null;
   return flown.times[i] ?? null;
 }
 /** The name of the speed that is set. */

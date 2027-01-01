@@ -64,7 +64,19 @@ export {
   type RoutePage,
   type SavedRoute
 } from './state.ts';
-export { dayHours, dayOf, DAYS, firstHour, hourOf, lastHour, noonOf, offsetOf, weekDays, wholeHour } from './time.ts';
+export {
+  dayHours,
+  dayOf,
+  DAYS,
+  firstHour,
+  forecastHourMs,
+  hourOf,
+  lastHour,
+  noonOf,
+  offsetOf,
+  weekDays,
+  wholeHour
+} from './time.ts';
 export { trendOf, type Trend } from './trend.ts';
 export { isInView, viewNorth } from './view.ts';
 export { XC_WING_OPTIONS } from './xc-wings.ts';

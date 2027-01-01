@@ -207,7 +207,7 @@ function Route({ w }: { readonly w: number }) {
     <>
       <RouteHead flown={flown} isOpen={open !== undefined} />
       <Picture flown={flown} w={w} />
-      {(!open || wide) && <Tools />}
+      {(!open || wide) && <Tools flown={flown} />}
       {open && <Section of={TABS} open={open} flown={flown} w={w} />}
     </>
   );

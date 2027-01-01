@@ -199,6 +199,8 @@ export interface Opener {
   readonly shown: Shown;
   /** The section of the map. */
   readonly view: Section;
+  /** A route keeps the instant and clock of its departure under an arrival forecast. */
+  readonly departure?: Pick<LinkedMoment, 'ms' | 'place'> & { readonly linked: LinkedMoment | null };
   /** Its time, if the open pane started with another one. */
   readonly t: number | null;
 }

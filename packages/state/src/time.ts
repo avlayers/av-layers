@@ -10,7 +10,7 @@ import {
   wholeHour as wholeIn,
   type Clock
 } from '@av/feed';
-import { clamp } from '@av/air/math';
+import { clamp, HOUR_MS } from '@av/air/math';
 
 const hoursFrom = (first: number, last: number): readonly number[] =>
   Array.from({ length: last - first + 1 }, (_, i) => first + i);
@@ -48,6 +48,9 @@ export const weatherTime = (t: number): number => {
 };
 /** A time, limited to the days and the daytime of the time bar. */
 const heldToBar = (t: number): number => clamp(dayOf(t), 0, DAYS - 1) * 24 + heldToDay(hourOf(t));
+/** UTC forecast represented by a local hour, with the later UTC hour at half past. */
+export const forecastHourMs = (clock: Clock, t: number): number =>
+  Math.round(clock.ms(nearestHour(t)) / HOUR_MS) * HOUR_MS;
 /**
  * The time on the time bar for a moment: the hour with its forecast, or exact. Forecasts have full UTC hours, which are at half past in some
  * zones. The hour before has the forecast of half past.
