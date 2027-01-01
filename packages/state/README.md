@@ -5,7 +5,7 @@ place, pane, time and settings, the commands that change them, and the forecast 
 verdict of what is open.
 
 ```ts
-import { act, assessNow, connect, define, drawScreen, runBeforeDraw, S, setDraw, syncClock } from '@av/state';
+import { act, assessNow, connect, define, drawScreen, runBeforeDraw, S, setDraw, syncClock, update } from '@av/state';
 
 setDraw(() => drawScreen(finish => {
   syncClock();
@@ -14,15 +14,19 @@ setDraw(() => drawScreen(finish => {
   finish();
 }));
 connect(feed); // of @av/feed
-define({ words: () => void (S.words = !S.words) });
+define({ words: () => update(S, { words: !S.words }) });
 act('words'); // the command of data-act="words"; draws in the next frame
 ```
 
 - [`@av/state/view`](src/read.ts) exposes read-only `S`, `frame` and selectors
   to JSX. Export a new view selector there. The main entry re-exports it.
   Both see the same live state. No copy or synchronization is needed.
-- Write shared state in a command or controller through `@av/state`.
-  A command requests a draw. Other writers call `render()` afterwards.
+- Both entries expose a read-only `S`. Commands and controllers use `update(S, { t })`
+  or `update(S.map, { height })`. This applies a typed patch immediately and schedules
+  one draw for the frame, including after an await. A continuous gesture can pass
+  `beat` as its third argument. Preparation inside `runBeforeDraw` already has a draw.
+  Use `render()` for external changes such as new feed data and code loading.
+  Tests can arrange initial state through `@av/state/testing` without scheduling draws.
 - [commands.ts](src/commands.ts) lists every command with its argument. Add a new one there,
   then `define` it.
 - Read forecasts inside `drawScreen`. The page hands its finish callback to the map.

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { expect, it } from 'vitest';
 import type { GlideMap } from '@av/pilot';
-import { S } from '@av/state';
+import { S } from '@av/state/testing';
 import { ARRIVAL_TOP_M, arrivalRamp } from '@av/tokens/arrival';
 import { furnish, imagesOn } from '../../../test/pens.ts';
 import { linesOf, pictureOf } from './picture.ts';

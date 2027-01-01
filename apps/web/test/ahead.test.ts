@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { blank, LOADING, type Feed } from '@av/feed';
 import { scaleOf } from '@av/pilot';
-import { clockNow, endScrub, S, scrubTo, startScrub, viewScale } from '@av/state';
+import { clockNow, endScrub, S, scrubTo, startScrub, viewScale } from '@av/state/testing';
 import { FREE_REACH, hoursAround, SETTLE_MS } from '../src/map/ahead.ts';
 import { mapStage } from '../src/map/stage.ts';
 import { changed, DESKTOP, feed, find, NOON, open, pass, resize, settle, use } from './app.ts';

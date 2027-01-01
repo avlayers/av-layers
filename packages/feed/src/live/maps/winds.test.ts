@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { deferred } from '~tests/client-fetch';
 import type { LiftMosaic } from '@av/client';
 import { STATUS_NO_LIFT, STATUS_UNAVAILABLE } from '@av/contracts/layers';
 import { CLOUD_CUMULUS, CLOUD_TIER_SHIFT, WIND_HEIGHTS, WIND_MSL_HEIGHTS } from '@av/contracts/wind-data';
 import type { Box } from '@av/pilot';
 import { answerOf, evenLift, evenly, mapSourceWith } from '../../../test/mapsource.ts';
 import { windHeight, type WindHeight } from '../../feed.ts';
-import { blank, valueOf } from '../../reading.ts';
+import { blank, lackOf, LOADING, valueOf } from '../../reading.ts';
 import { windAtHeight, windsOver, type Wind } from './winds.ts';
 
 beforeEach(() => {
@@ -37,6 +38,54 @@ describe('the wind on the map', () => {
     const wind = (height: unknown): Wind => (height === 'surface' ? [3, 1] : [9, 9]);
     expect(await at({ kind: 'surface' }, { wind })).toEqual([3, 1]);
   });
+  it.each(['ready', 'failed', 'forgotten'])(
+    'shows the selected wind while the pan margin loads (%s)',
+    async outcome => {
+      const { maps, requests, held } = mapSourceWith({ wind: slanted });
+      const later = deferred();
+      const winds = maps.winds;
+      maps.winds = async (...how) => {
+        const made = await winds(...how);
+        const { screen } = how[1];
+        if (screen) screen.fill();
+        else if (held.taken === 3) await later.promise;
+        return made;
+      };
+      const start = await answerOf(() =>
+        windAtHeight(maps, { kind: 'surface' }, 0, [191000, 129000, 192000, 130000], CHOICE, 0)
+      );
+      expect(lackOf(start)).toBeNull();
+      expect(held.taken).toBe(1);
+      const read = () => windAtHeight(maps, { kind: 'surface' }, 0, BOX, CHOICE, 0);
+      const first = await answerOf(read);
+      expect(valueOf(first)?.at(X, Y)).toEqual([1, 0]);
+      expect(lackOf(first)).toEqual(LOADING);
+      expect(held).toEqual({ taken: 3, back: 0 });
+      if (outcome === 'forgotten') {
+        const [, [key]] = requests.held('wind');
+        requests.forget('wind', key);
+      }
+      if (outcome === 'failed') later.reject(new Error('offline'));
+      else later.resolve();
+      await vi.advanceTimersByTimeAsync(1);
+      if (outcome === 'forgotten') {
+        expect(requests.held('wind')).toHaveLength(1);
+      } else {
+        if (outcome === 'failed') {
+          expect(lackOf(read())).toEqual(blank('failed'));
+          expect(valueOf(read())).toBe(valueOf(first));
+          requests.retry();
+        }
+        const last = await answerOf(read);
+        expect(lackOf(last)).toBeNull();
+        expect(valueOf(last)?.at(X, Y)).toEqual([1, 0]);
+        expect(valueOf(last)).not.toBe(valueOf(first));
+        expect(held.back).toBe(held.taken - 2);
+      }
+      requests.dispose();
+      expect(held.back).toBe(held.taken);
+    }
+  );
   it('is found at the top of the lift, or at the cloud base below it', async () => {
     const [height, ground] = [{ kind: 'top' }, 1200] as const;
     const lift = evenLift(2400, 1200);

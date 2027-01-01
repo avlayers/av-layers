@@ -282,10 +282,12 @@ describe('panning with room for one wind answer', () => {
   async function pan(keepNeighbour = true) {
     const { read, requests } = openDoor(undefined, { max: 1, keepNeighbour });
     const release = vi.fn();
-    read('noon', async hold => {
-      hold(release);
-      return 'west';
-    });
+    const west = () =>
+      read('noon', async hold => {
+        hold(release);
+        return 'west';
+      });
+    west();
     await vi.advanceTimersByTimeAsync(200);
     const next = () =>
       read(
@@ -297,7 +299,7 @@ describe('panning with room for one wind answer', () => {
         east
       );
     requests.beginDraw();
-    return { release, requests, next };
+    return { release, requests, next, west };
   }
   it('keeps the overlap across draws until the exact view takes over', async () => {
     const { release, requests, next } = await pan();
@@ -314,14 +316,45 @@ describe('panning with room for one wind answer', () => {
     requests.endDraw();
     expect(release).toHaveBeenCalledOnce();
   });
-  it('can still release the overlap to make room for the exact view', async () => {
-    const { release, requests, next } = await pan();
+  it('reuses a displayed wind view on return and trims it 30 seconds after its last visible read', async () => {
+    const { release, requests, next, west } = await pan();
+    expect(west()).toEqual(ready('west'));
+    requests.endDraw();
+    const draw = (read: () => Reading<string>) => {
+      requests.beginDraw();
+      const answer = read();
+      requests.endDraw();
+      return answer;
+    };
+    await vi.advanceTimersByTimeAsync(200);
+    expect(draw(next)).toEqual(ready('west', LOADING));
+    await vi.advanceTimersByTimeAsync(200);
+    expect(draw(next)).toEqual(ready('east'));
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(draw(west)).toEqual(ready('west'));
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(draw(next)).toEqual(ready('east'));
+    expect(requests.peek(west)).toEqual(ready('west'));
+    expect(release).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    draw(next);
+    expect(release).toHaveBeenCalledOnce();
+  });
+  it('gives up even a recently displayed wind view under pressure', async () => {
+    const { release, requests, next, west } = await pan();
+    west();
+    requests.endDraw();
+    await vi.advanceTimersByTimeAsync(200);
+    requests.beginDraw();
     next();
     requests.endDraw();
     expect(release).not.toHaveBeenCalled();
     requests.clearHidden(['wind']);
     expect(release).toHaveBeenCalledOnce();
+    expect(requests.aheadLost).toEqual({ any: 0, room: 0 });
     expect(next()).toBe(LOADING);
+    requests.dispose();
+    expect(release).toHaveBeenCalledOnce();
   });
   it('trims other map answers as soon as they leave the view', async () => {
     const { release, requests, next } = await pan(false);

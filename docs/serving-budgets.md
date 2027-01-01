@@ -30,6 +30,10 @@ The [replay](research/worker-memory.md) measured a small working set.
 - **Shared reads:** requests for the same object wait on one read, up to `maxWaiters` in each
   `MaterializedReads`. A waiter takes about 2.5 KB. A run missing from its pointer waits up to
   1 s for a fresh one, in places of its own.
+- **Native wind tiles:** a direct request can read the index and range together once the
+  frame establishes the bounds. A bad index can cost one extra range read. The range counts
+  against the same 8 MiB share as optional cache fills while awaiting the index. With no room
+  it waits for the index, as do frame packs and route estimates.
 - **Rate limit per address:** 429, on every route for forecast data, also when the Worker's
   cache answers. Catalog, manifests and ridge tiles have none. The Worker settings hold the
   numbers.

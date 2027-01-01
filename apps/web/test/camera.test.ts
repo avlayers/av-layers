@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { LOADING } from '@av/feed';
 import type { MapDrag } from '@av/map';
 import type { Pos } from '@av/pilot';
-import { act, barsName, leaveSections, S } from '@av/state';
+import { act, barsName, leaveSections, S } from '@av/state/testing';
 import { heights } from '@av/tokens';
 import { inSight } from '../src/map/camera.ts';
 import { launchesInView } from '../src/map/launches.ts';

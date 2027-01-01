@@ -1,6 +1,6 @@
 import { beforeEach, expect, it } from 'vitest';
 import type { WindHeight } from '@av/feed';
-import { S } from '@av/state';
+import { S } from '@av/state/testing';
 import { slope } from '../../../../packages/pilot/test/noon.ts';
 import { heightBeside, turnHeights } from './height.ts';
 import { positionOf } from './heightslider.ts';

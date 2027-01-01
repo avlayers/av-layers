@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { blank, LOADING, mapReading, ready, type Airspace, type Feed } from '@av/feed';
 import { bareSpot, distance, glidingAt, IMPERIAL, kmh, lengthOf, passingAt, xy, type Pos, type Spot } from '@av/pilot';
 import { minBy } from '@av/air/math';
-import { clockNow, dayHours, format, glideWing, leaveSections, S } from '@av/state';
+import { clockNow, dayHours, format, glideWing, leaveSections, S } from '@av/state/testing';
 import { writeLink } from '@av/state/link';
 import { blow } from '../../../packages/pilot/test/noon.ts';
 import { sea, square, zoneOn } from '../../../packages/pilot/test/zones.ts';

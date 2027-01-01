@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { clockAt } from '@av/feed';
 import { distance, GLIDE_RANGES, IMPERIAL, kmh, METRIC, toKmh, WING_RANGES, xy, type Units } from '@av/pilot';
-import { glideWing, NEW_GLIDE, reset, S } from '@av/state';
+import { glideWing, NEW_GLIDE, reset, S } from '@av/state/testing';
 import { readLink, writeLink } from '@av/state/link';
 import { GLIDE_DEFAULT_POLAR, GLIDE_POLAR_RANGES } from '@av/versions';
 import { decodeRoute, encodeRoute } from '../../../../packages/client/src/route/model.ts';

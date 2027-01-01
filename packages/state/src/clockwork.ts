@@ -2,9 +2,9 @@
 import { isInDay, type Reading } from '@av/feed';
 import { clamp } from '@av/air/math';
 import { nowT } from './clock.ts';
-import { beat, nextFrame, render } from './frames.ts';
+import { beat, nextFrame } from './frames.ts';
 import { isStill } from './motion.ts';
-import { beforeDraw, define } from './run.ts';
+import { beforeDraw, define, update } from './run.ts';
 import { isWindShown, S, type Pane } from './state.ts';
 import { dayHours, dayOf, DAYS, firstDay, firstHour, heldToDay, hourOf, lastHour, wholeHour } from './time.ts';
 
@@ -79,10 +79,7 @@ const hours: Film = {
     shown = t;
     const whole = wholeHour(t);
     if (whole === S.t) beat();
-    else {
-      S.t = whole;
-      render();
-    }
+    else update(S, { t: whole });
     return true;
   }
 };
@@ -103,16 +100,15 @@ function roll(is: Film, id: number, before: number): void {
 function startPlay(): void {
   const is = filmNow();
   is.start();
-  S.play = true;
+  update(S, { play: true });
   run++;
   if (typeof requestAnimationFrame === 'function') roll(is, run, performance.now());
 }
 export function stopPlay(): void {
   if (!S.play) return;
-  S.play = false;
   run++;
   shown = null;
-  render();
+  update(S, { play: false });
 }
 
 /* ---- scrubbing ---- */
@@ -120,6 +116,7 @@ export function stopPlay(): void {
 const stepsPerHour = (): number => (S.pane === 'route' ? 4 : 1);
 export function startScrub(): void {
   stopPlay();
+  /* The first movement owns the beat or draw. A press alone does not select a new step. */
   S.scrub = true;
 }
 /** Shows a moment between hours, and sets `S.t` to the step nearest to it. */
@@ -129,15 +126,12 @@ export function scrubTo(day: number, hour: number): void {
   const steps = stepsPerHour();
   const t = midnight + heldToDay(Math.round(held * steps) / steps);
   shown = isStill() ? null : midnight + held;
-  if (t !== S.t) {
-    S.t = t;
-    render();
-  } else beat();
+  if (t !== S.t) update(S, { t });
+  else beat();
 }
 export function endScrub(): void {
-  S.scrub = false;
   shown = null;
-  render();
+  update(S, { scrub: false });
 }
 
 /* ---- the days on the time bars ---- */
@@ -152,7 +146,6 @@ export function pickDay(x: number): void {
   const day = firstBarDay() + Math.floor(clamp(x, 0, 0.999) * DAYS);
   if (day === dayOf(S.t)) return;
   setDay(day);
-  render();
 }
 /** The first of the seven days: today, or a past day while it is open. */
 export function firstBarDay(): number {
@@ -162,7 +155,7 @@ export function firstBarDay(): number {
 
 /** A manual time wins over any pending step of map Play. */
 const selectTime = (t: number): void => {
-  S.t = t;
+  update(S, { t });
   if (playingHours()) stopPlay();
 };
 /** To the next or the previous full hour. */

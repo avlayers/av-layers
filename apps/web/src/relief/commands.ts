@@ -2,7 +2,7 @@
 import type { View } from '@av/pilot';
 import {
   act,
-  assign,
+  update,
   cancelRouteDrag,
   closeRelief,
   define,
@@ -37,15 +37,15 @@ function enter(): void {
   section = { x, y, k };
   startOver([S.map.x, S.map.y]);
   if (openView().kind !== 'route') stopPlay();
-  S.relief = 'open';
+  update(S, { relief: 'open' });
   putOverPanes();
-  S.tall = false;
+  update(S, { tall: false });
 }
 
 function leave(): void {
-  S.fromLaunch = false;
+  update(S, { fromLaunch: false });
   returnFocus();
-  if (!hasMoved() && section) assign(S.map, section);
+  if (!hasMoved() && section) update(S.map, section);
   else {
     followNow();
     showAgain();
@@ -69,7 +69,7 @@ define({
   stand() {
     const spot = S.site;
     if (!spot) return;
-    S.fromLaunch = !S.fromLaunch;
+    update(S, { fromLaunch: !S.fromLaunch });
     route3dController()?.setState({ cameraMode: S.fromLaunch ? 'stand' : 'overview' });
   },
   north: () => {
@@ -77,7 +77,7 @@ define({
   },
   /** Moves the camera back to the subject overview. */
   'relief-aim': () => {
-    S.fromLaunch = false;
+    update(S, { fromLaunch: false });
     route3dController()?.jumpTo({ mode: 'overview' });
   },
   'relief-zoom': by => {

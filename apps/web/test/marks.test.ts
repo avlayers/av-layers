@@ -4,7 +4,7 @@ import { Room } from '@av/map';
 import { blank, LOADING, mapReading, ready, valueOf } from '@av/feed';
 import { bareSpot, latLon, NO_CALL, type Spot } from '@av/pilot';
 import type { Hour } from '@av/air';
-import { assessAll, assessHour, chosen as chosenModel, clockNow, S } from '@av/state';
+import { assessAll, assessHour, chosen as chosenModel, clockNow, S } from '@av/state/testing';
 import { drawn } from '@av/tokens';
 import { recordingCanvas } from '../../../packages/map/test/canvas.ts';
 import { launchesInView } from '../src/map/launches.ts';

@@ -2,7 +2,7 @@
 import type { MapDrag } from '@av/map';
 import { metresTo, type Pos } from '@av/pilot';
 import { clamp } from '@av/air/math';
-import { beat, film, isIn3d, isInView, render, S, stopPlay, type Pane } from '@av/state';
+import { film, isIn3d, isInView, render, S, stopPlay, type Pane } from '@av/state';
 import { WING_MARK } from '@av/charts';
 import { rollback, slider, type Touch } from '../dom/touch.ts';
 import { flyTo, isFlying } from './camera.ts';
@@ -84,5 +84,4 @@ export const wingMark = (mark: Pick<Extra, 'at' | 'label' | 'act'>, name: string
 /** The map follows the wing to a place that is not on the screen. */
 export function followWing(at: Pos | undefined): void {
   if (at && !isIn3d() && !isInView(at) && !isFlying()) flyTo(at);
-  beat();
 }

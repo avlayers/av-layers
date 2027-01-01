@@ -5,8 +5,19 @@ import { valueOf, waitingFeed } from '@av/feed';
 import { xy } from '@av/pilot';
 import { createSampleFeed, ROUTES } from '@av/sample';
 import { sampleAssets } from '@av/sample/assets';
-import { S, act, connect, defineLazy, lazyCommands, isCommand, isLoadingCommand, reset, syncClock } from '@av/state';
+import {
+  S,
+  act,
+  connect,
+  defineLazy,
+  lazyCommands,
+  isCommand,
+  isLoadingCommand,
+  reset,
+  syncClock
+} from '@av/state/testing';
 import { h, render } from 'preact';
+import { weatherOverlay } from './map/loading.ts';
 import { keys, pages } from './register.ts';
 import { listen } from './shell/input/index.ts';
 import './shell/backbutton.ts';
@@ -101,4 +112,14 @@ it('accepts search and Escape before and after shortcuts load, except during com
   }
   render(null, root);
   root.remove();
+});
+
+it('loads the weather painter for convergence alone, only on the visible map', async () => {
+  reset();
+  Object.assign(S.map, { layer: 'call', wind: false, rain: false, cloud: false, meeting: true });
+  expect(weatherOverlay(false)).toBeNull();
+  await vi.dynamicImportSettled();
+  expect(weatherOverlay(true)).toBeNull();
+  await vi.dynamicImportSettled();
+  expect(weatherOverlay(true)?.drawWeather).toBeTypeOf('function');
 });

@@ -1,7 +1,7 @@
 /** The windgram against forecasts with known values. */
 import { describe, expect, it } from 'vitest';
 import { IMPERIAL, kmh, METRIC } from '@av/pilot';
-import { act, beat, endScrub, firstHour, lastHour, S, scrubTo, setDayHours, startScrub } from '@av/state';
+import { act, beat, endScrub, firstHour, lastHour, S, scrubTo, setDayHours, startScrub } from '@av/state/testing';
 import { axis, cameraAt, sky, stripAt } from '@av/charts';
 import { viewOf } from '../src/paint/view.ts';
 import { eachHour, find, findAll, go, has, nameOf, NOON, open, pass, settle, textOf, textsOf, use } from './app.ts';

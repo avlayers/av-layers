@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import { UNKNOWN } from '@av/air';
 import { blank, LOADING, ready } from '@av/feed';
 import { kmh } from '@av/pilot';
-import { S } from '@av/state';
+import { S } from '@av/state/testing';
 import { glideGround } from '../src/glide/start.ts';
 import { glideNow } from '../src/glide/model.ts';
 import { reachPaint } from '../src/glide/reach/index.ts';

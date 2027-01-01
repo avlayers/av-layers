@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { decodeLine, distance, encodeLine, encodePoints, IMPERIAL, latLon, lengthOf, METRIC, xy } from '@av/pilot';
 import { taskFile, waypoints, xctrackCode, xctrackLink } from '@av/client/route/tasks';
 import { ROUTE_CONTROLLED_KEY, ROUTE_KEY, storedRoute } from '@av/versions';
-import { firstPlace, reset, S } from '@av/state';
+import { firstPlace, reset, S } from '@av/state/testing';
 import { restore, save, syncWindows } from '@av/state/store';
 import { waypoints as before } from '../../../preview/src/features/route/route-export';
 import { TASK_FORMATS, cumulativeM, decodeRoute, encodeRoute } from '../../../../packages/client/src/route/model.ts';

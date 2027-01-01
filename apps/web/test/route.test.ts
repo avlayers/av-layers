@@ -17,7 +17,7 @@ import {
   type Settled,
   type Spot
 } from '@av/pilot';
-import { beat, clockNow, drawNow, lastHour, msOf, render, S, timeText } from '@av/state';
+import { beat, clockNow, drawNow, lastHour, msOf, render, S, timeText } from '@av/state/testing';
 import { blow, noon } from '../../../packages/pilot/test/noon.ts';
 import * as files from '../src/dom/files.ts';
 import { mapStage } from '../src/map/stage.ts';

@@ -1,7 +1,7 @@
 /** The position of the device. */
 import { MINUTE_MS } from '@av/air/math';
 import { xy } from '@av/pilot';
-import { render, S, toast } from '@av/state';
+import { update, S, toast } from '@av/state';
 
 const FAILED = 'Location unavailable';
 const OPTIONS: PositionOptions = { enableHighAccuracy: true, timeout: 12_000, maximumAge: MINUTE_MS };
@@ -17,9 +17,8 @@ export function locate(done: () => void): void {
   geolocation.getCurrentPosition(
     ({ coords, timestamp }) => {
       if (id !== request) return;
-      S.me = { at: xy(coords.latitude, coords.longitude), ms: timestamp };
+      update(S, { me: { at: xy(coords.latitude, coords.longitude), ms: timestamp } });
       done();
-      render();
     },
     () => {
       if (id === request) toast('near', FAILED);

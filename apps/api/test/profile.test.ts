@@ -651,6 +651,46 @@ describe('native profile API', () => {
     return { prefix, entry: ptr.retained[0]!, atCell, valleyCell, boundaryCell, summitCell, oceanCell };
   }
 
+  it.each([true, false])('keeps model and point responses distinct while sharing native ranges (model first %s)', async modelFirst => {
+    const f = fixture();
+    const { atCell, valleyCell, prefix } = attachTerrain(f);
+    const point = path(f, atCell(valleyCell)), model = point + '&terrain=model';
+    const cache = new MemoryCache();
+    vi.stubGlobal('caches', { default: cache });
+    try {
+      const get = (url: string) => fetchApi(f.app, url, workerEnv(f.bucket));
+      expect((await get(point + '&terrain=other')).status).toBe(400);
+      const first = await read(await get(modelFirst ? model : point));
+      expect(f.get.mock.calls.some(([key]) => key.startsWith(prefix))).toBe(!modelFirst);
+      const reads = profileReads(f).length;
+      const second = await read(await get(modelFirst ? point : model));
+      expect(reads).toBeGreaterThan(0);
+      expect(profileReads(f)).toHaveLength(reads);
+      const [full, cell] = modelFirst ? [second, first] : [first, second];
+      expect(full.frames.map(frame => frame.derived.belowGroundBridgeExceeded)).toEqual([false, false]);
+      expect(await read(await get(point))).toEqual(full);
+      for (const frame of full.frames) delete frame.derived.belowGroundBridgeExceeded;
+      expect(cell).toStrictEqual(full);
+      expect(await read(await get(model))).toStrictEqual(cell);
+      expect(cache.entries.size).toBe(2);
+      assertReleased(f);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('can serve a native column when the fine terrain shard is unavailable', async () => {
+    const f = fixture();
+    const { prefix, atCell, valleyCell } = attachTerrain(f);
+    f.objects.delete(`${prefix}/h001/fine-0.bin`);
+    const url = path(f, atCell(valleyCell));
+    expect((await f.request(url)).status).toBe(503);
+    f.get.mockClear();
+    expect((await read(await f.request(url + '&terrain=model'))).frames[0]!.profile.status).toBe('valid');
+    expect(f.get.mock.calls.some(([key]) => key.startsWith(prefix))).toBe(false);
+    assertReleased(f);
+  });
+
   it('reads static fine terrain without lift validation, rejecting reserved bytes even on warm reads', async () => {
     const f = fixture();
     const { entry } = attachTerrain(f);

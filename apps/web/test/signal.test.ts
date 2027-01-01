@@ -1,7 +1,7 @@
 /** What the status chip says, and the words for a missing signal on every screen. */
 import { describe, expect, it } from 'vitest';
 import { blank, LOADING, mapReading, ready, valueOf, type Feed, type Reading, type Run } from '@av/feed';
-import { clockNow, S } from '@av/state';
+import { clockNow, S } from '@av/state/testing';
 import { launchesInView } from '../src/map/launches.ts';
 import {
   changed,

@@ -111,6 +111,7 @@ it('is the hour of the page of the place, with and without a map of the lift', a
     });
     expect((await loaded(ms, PLACE))[0]).toEqual(page);
   }
+  expect(profile.mock.calls[0]![1]).not.toHaveProperty('terrain');
 });
 it('loads a cell of the model once for all places in it, and the values of all places in one request', async () => {
   const { loaded } = start();
@@ -121,6 +122,7 @@ it('loads a cell of the model once for all places in it, and the values of all p
     [47, 11.25, ['f11']],
     [47.25, 11.25, ['f11']]
   ]);
+  for (const [, request] of profile.mock.calls) expect(request).toHaveProperty('terrain', 'model');
   /* another view needs only what is new in it */
   const beside = { lat: 47.31, lon: 11.31 };
   await loaded(NOON, places[2]!, beside);

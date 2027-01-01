@@ -99,3 +99,9 @@ it('distinguishes an element selector from a hardcoded colour in a view',async()
     expect(await problems(`export const Dot=()=> <circle fill="${colour}" />;`)).toContain('no-restricted-syntax');
   }
 });
+
+it('reserves the mutable state fixture for tests', async () => {
+  const fixture = "import { S } from '@av/state/testing'; S.t = 0;";
+  expect(await problems(fixture, 'apps/web/src/map/stage.ts')).toContain('no-restricted-imports');
+  expect(await problems(fixture, 'apps/web/test/map.test.ts')).toEqual([]);
+});

@@ -1,6 +1,7 @@
 /** Commands for places. */
 import type { Spot } from '@av/pilot';
 import {
+  update,
   act,
   define,
   feed,
@@ -36,11 +37,11 @@ const showPosition = (): void => {
 };
 function save(spot: Spot): void {
   if (isSaved(spot)) {
-    S.saved = S.saved.filter(({ id }) => id !== spot.id);
+    update(S, { saved: S.saved.filter(({ id }) => id !== spot.id) });
     return;
   }
   const { aloft: _aloft, ...place } = spot;
-  S.saved = [place, ...S.saved];
+  update(S, { saved: [place, ...S.saved] });
   /* the engine of offline areas keeps the area of a star */
   feed().areas();
   if (spot.kind === 'pin') startNaming();
@@ -79,17 +80,17 @@ define({
   },
   /** One step smaller, for a tap on the handle of the pane. A pane that has only its head left gets its content back. */
   lower() {
-    if (S.isPicking) S.isPicking = false;
-    else if (S.tall && !isLandscape()) S.tall = false;
+    if (S.isPicking) update(S, { isPicking: false });
+    else if (S.tall && !isLandscape()) update(S, { tall: false });
     else if (S.page) foldPages();
-    else if (paneView(S.pane)?.folds) S.folded = !S.folded;
+    else if (paneView(S.pane)?.folds) update(S, { folded: !S.folded });
     else leave();
   },
   /** One step larger, and from the largest back. On a phone in landscape an open page is the largest. */
   step() {
     if (!S.page) unfoldPages();
     else if (isLandscape()) foldPages();
-    else S.tall = !S.tall;
+    else update(S, { tall: !S.tall });
   },
 
   save() {

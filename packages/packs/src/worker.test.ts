@@ -1054,7 +1054,9 @@ it.each(['online', 'offline', 'outside-domain'])('keeps a saved profile missing 
   const network = vi.fn<typeof fetch>(mode === 'online' ? async () => Response.json(fixtureProfileResponse(pinned, `${url},visibility`)) : offline);
   const held = responder(network, cacheStorage(), now);
   const client = new ApiClient({ baseUrl: API, now, fetchImpl: async (input, init) => { const request = new Request(input, init); return held.respond(request, new URL(request.url)); } });
-  const read = await client.profile(pinned, { ...launch, frames, layers: ['storm-level', 'visibility'] });
+  const selection = { ...launch, frames, layers: ['storm-level', 'visibility'] } as const;
+  const read = await client.profile(pinned, selection);
+  expect(await client.profile(pinned, { ...selection, terrain: 'model' })).toEqual(read);
   expect(network).not.toHaveBeenCalled();
   const visibility = { status: outside ? 'outside-domain' : 'unavailable', value: null, support: 0, interpolated: false, surfaceId: 'gfs-native' };
   expect(read).toEqual({ ...saved, frames: saved.frames.map(frame => ({ ...frame, layers: { visibility, ...frame.layers } })) });

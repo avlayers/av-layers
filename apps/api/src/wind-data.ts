@@ -5,7 +5,7 @@ import { renderedFrames } from '@av/contracts/publication';
 import { ensureLive } from './http';
 import { fail, UNREADABLE_MAP_DATA } from './problem';
 import { optionalMapData, requireMapData } from './publication';
-import { binaryRead, ByteCache, ISOLATE_CACHE_BUDGETS, perBucket, countCacheHit, mapBounded, parseBoundedJson, readVerifiedObject, readVerifiedRange, type WaitContext } from './resources';
+import { binaryRead, ByteCache, ISOLATE_CACHE_BUDGETS, perBucket, countCacheHit, mapBounded, reserveOptionalAllocation, MaterializedReads, MAX_BINARY_READ_WAITERS, parseBoundedJson, readVerifiedObject, readVerifiedRange, type WaitContext } from './resources';
 import { matchStorageBytes, storeStorageBytes } from './storage-cache';
 
 type Entry = StoredModelPointer['retained'][number];
@@ -24,11 +24,13 @@ const parsedRoots = new WeakMap<R2Bucket, ByteCache<string, ParsedRoot>>();
 const parsedFrames = new WeakMap<R2Bucket, ByteCache<string, ParsedFrame>>();
 const layouts = new WeakMap<R2Bucket, ByteCache<string, Uint8Array>>();
 
+const objectKey = (key: string, ref: { bytes: number; sha256: string }, limit: number) => JSON.stringify(['wind-object', key, ref.sha256, ref.bytes, limit]);
+
 /** A stored object whole, checked against the size and digest its parent names; 503 when it is missing or differs. */
 export async function verified(bucket: R2Bucket, key: string, ref: { bytes: number; sha256: string }, limit: number, expiresAt: string, ctx: WaitContext, signal: AbortSignal): Promise<Uint8Array> {
   signal.throwIfAborted();
   const cache = windObjects(bucket);
-  const cacheKey = JSON.stringify(['wind-object', key, ref.sha256, ref.bytes, limit]);
+  const cacheKey = objectKey(key, ref, limit);
   const hit = cache.get(cacheKey);
   if (hit) { countCacheHit(ctx); return hit; }
   const until = Date.parse(expiresAt), sharedKey = `wind:${key}:${ref.sha256}:${ref.bytes}`;
@@ -226,6 +228,24 @@ export async function windChunk(bucket: R2Bucket, m: ManifestV5, entry: Entry, f
   return windSpans(bucket, m, entry, frame, kind, [{ start: tile, count }], ctx, signal);
 }
 
+// Hash once per range owner. Each waiter checks against the authenticated index.
+const rangeDigests = new WeakMap<Uint8Array, string[]>();
+type WindPair = readonly [Uint8Array, Uint8Array];
+const pairs = new WeakMap<R2Bucket, MaterializedReads<WindPair>>();
+
+/** Share a cold pair through the slower of the two reads. Neither read waits inside another binary read slot. */
+function coldWind(bucket: R2Bucket, key: string, length: number, index: (abort: AbortSignal) => Promise<Uint8Array>,
+  range: (abort: AbortSignal) => Promise<Uint8Array>, ctx: WaitContext, signal: AbortSignal): Promise<WindPair> {
+  const reads = perBucket(pairs, bucket, () => MaterializedReads.groups<WindPair>(MAX_BINARY_READ_WAITERS));
+  return reads.run(key, async owner => {
+    // Leave room for both body readers. With no spare permit, wait for the index as usual.
+    const release = reserveOptionalAllocation(length, length + WIND_INDEX_ENTRIES * 32);
+    if (!release) return [await index(owner), await range(owner)];
+    try { return await Promise.all([index(owner), range(owner)]); }
+    finally { release(); }
+  }, ctx, signal);
+}
+
 /**
  * Chunk spans of one shard, ascending and apart, read from R2 as one range and joined in order. Only the chunks asked
  * for are verified and returned; the bytes between them are read and dropped. With `into`, the chunks are written
@@ -239,23 +259,32 @@ export async function windSpans(bucket: R2Bucket, m: ManifestV5, entry: Entry, f
   if (!shard || to > shard.count || spans.some((span, i) => span.count < 1 || span.start < (i ? spans[i - 1]!.start + spans[i - 1]!.count : base))) return fail(404, 'unknown-resource', 'Unknown wind chunk');
   const chunkBytes = shard.bytes / shard.count, offset = from * chunkBytes, length = (to - from) * chunkBytes;
   if (length > WIND_SPAN_MAX_BYTES) return fail(400, 'invalid-parameter', 'Wind chunk span exceeds byte budget');
-  const indexes = await verified(bucket, `${prefix}/map-data/${frame}/${kind}-${page}.idx`, { bytes: shard.count * 32, sha256: shard.indexSha256 }, WIND_INDEX_ENTRIES * 32, entry.expiresAt, ctx, signal);
+  const path = `${prefix}/map-data/${frame}/${kind}-${page}`;
+  const indexKey = `${path}.idx`, ref = { bytes: shard.count * 32, sha256: shard.indexSha256 };
+  const index = (abort: AbortSignal) => verified(bucket, indexKey, ref, WIND_INDEX_ENTRIES * 32, entry.expiresAt, ctx, abort);
   const wanted = spans.flatMap(span => Array.from({ length: span.count }, (_, k) => span.start - base + k));
-  const expected = wanted.map(index => hexSlice(indexes, index * 32, (index + 1) * 32));
-  const key = `${prefix}/map-data/${frame}/${kind}-${page}.bin`;
-  // The expected digests follow from the shard's index digest.
-  const bytes = await binaryRead(bucket, `wind-range:${key}:${shard.sha256}:${shard.bytes}:${shard.indexSha256}:${offset}:${length}:${wanted.join()}`, async ownerSignal => {
+  const key = `${path}.bin`;
+  const rangeKey = `wind-range:${key}:${shard.sha256}:${shard.bytes}:${shard.indexSha256}:${offset}:${length}:${wanted.join()}`;
+  const range = (abort: AbortSignal) => binaryRead(bucket, rangeKey, async ownerSignal => {
     const read = await readVerifiedRange(bucket, key, shard, offset, length, ctx, ownerSignal, () => fail(503, 'publication-incomplete', 'Wind shard missing'));
     // One unbroken span is returned as read; spans apart are copied out of what lies between them.
     const whole = wanted.length === to - from, result = whole ? read : new Uint8Array(wanted.length * chunkBytes);
+    const digests = [];
     for (const [k, index] of wanted.entries()) {
       const chunk = read.subarray((index - from) * chunkBytes, (index - from + 1) * chunkBytes);
-      if (await sha256Hex(chunk) !== expected[k]) return fail(503, 'publication-invalid', 'Wind chunk digest mismatch');
+      digests.push(await sha256Hex(chunk));
       if (!whole) result.set(chunk, k * chunkBytes);
     }
     ownerSignal.throwIfAborted();
+    rangeDigests.set(result, digests);
     return result;
-  }, ctx, signal);
+  }, ctx, abort);
+  // Packs and estimates already fan out. Keep cached indexes on the single-read path.
+  const cold = kind === 'wind' && !into && !ctx.limitIO && !windObjects(bucket).get(objectKey(indexKey, ref, WIND_INDEX_ENTRIES * 32));
+  const [indexes, bytes] = cold ? await coldWind(bucket, rangeKey, length, index, range, ctx, signal) : [await index(signal), await range(signal)];
+  const expected = wanted.map(i => hexSlice(indexes, i * 32, (i + 1) * 32));
+  const digests = rangeDigests.get(bytes)!;
+  if (expected.some((digest, i) => digest !== digests[i])) return fail(503, 'publication-invalid', 'Wind chunk digest mismatch');
   ensureLive(entry.expiresAt);
   signal.throwIfAborted();
   if (into) {

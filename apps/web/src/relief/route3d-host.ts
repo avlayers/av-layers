@@ -13,7 +13,7 @@ import {
   type Route3DTelemetry
 } from '@av/route3d/contract';
 import { dismissMenuOn, type Route3DMenu } from '@av/route3d/console';
-import { act, beat, isStill, onBeat, placeText, render, S, stopPlay } from '@av/state';
+import { update, act, beat, isStill, onBeat, placeText, render, S, stopPlay } from '@av/state';
 import { onResize } from '../dom/measure.ts';
 import { opening, tapFor } from '../map/tools.ts';
 import { covered, onCover, type Cover } from '../parts/pane/index.ts';
@@ -109,8 +109,7 @@ function syncMetresToHost(metres: number): void {
   );
   if (S.t !== near.t) {
     pointTime = near.t;
-    S.t = near.t;
-    render();
+    update(S, { t: near.t });
   }
 }
 
@@ -127,8 +126,7 @@ function handleCameraChange(snap: {
   noteMiddle(xy(snap.middleLat, snap.middleLon));
   const isStand = snap.mode === 'stand';
   if (S.fromLaunch !== isStand || modeChanged) {
-    S.fromLaunch = isStand;
-    render();
+    update(S, { fromLaunch: isStand });
   }
 }
 
@@ -281,7 +279,7 @@ export function mountRoute3DHost(host: HTMLDivElement): () => void {
         onPlayingChange(nextPlay) {
           R3D.playing = nextPlay;
           if (!R3D.isPoint) {
-            if (nextPlay) S.play = true;
+            if (nextPlay) update(S, { play: true });
             else stopPlay();
           }
           render();
@@ -346,7 +344,7 @@ export function toggleReliefPlay(): void {
   const next = !R3D.playing;
   R3D.playing = next;
   if (!R3D.isPoint) {
-    if (next) S.play = true;
+    if (next) update(S, { play: true });
     else stopPlay();
     if (next && metresNow() === null) moveWing(0);
     if (next && (R3D.cameraMode === 'overview' || R3D.cameraMode === 'free')) R3D.cameraMode = 'chase';
@@ -366,7 +364,7 @@ export function pickReliefMode(mode: Route3DCameraMode): void {
   R3D.cameraMode = mode;
   if (mode === 'overview') R3D.activeAnchor = 'overview';
   if (mode === 'stand') R3D.menu = null;
-  S.fromLaunch = mode === 'stand';
+  update(S, { fromLaunch: mode === 'stand' });
   ctrl?.setState({ cameraMode: mode });
   render();
 }
@@ -381,7 +379,7 @@ export function pickReliefAnchor(id: string): void {
     const hour = hours.find(h => h.metres === anchor.metres);
     if (hour) {
       if (R3D.playing) toggleReliefPlay();
-      S.t = hour.t;
+      update(S, { t: hour.t });
     }
     ctrl?.jumpTo({ metres: anchor.metres });
     render();

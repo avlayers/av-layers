@@ -1,7 +1,7 @@
 /** The slider for the altitude of the wind on the map. */
 import type { WindHeight as Height } from '@av/feed';
 import { clamp } from '@av/air/math';
-import { render, S } from '@av/state';
+import { S } from '@av/state';
 import { rollback, slider } from '../dom/touch.ts';
 import { heightAbove, heightBeside, RANGE, reference, setHeight } from './height.ts';
 
@@ -33,7 +33,6 @@ slider('height', {
   move({ y, el }) {
     const h = el.offsetHeight;
     setHeight(heightAt(y * h, h));
-    render();
   },
   step: by => setHeight(heightBeside(S.map.height, by))
 });
