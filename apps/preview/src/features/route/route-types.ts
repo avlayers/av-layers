@@ -1,11 +1,21 @@
 import type { XcPolarId, XcWindowMode } from '@av/contracts/layers';
 import type { RouteWinds } from './route-winds';
-import type { ApiClient, ForecastRequestHandle, ForecastRequestSpec } from '@av/client';
+import type { ReadonlySignal } from '@preact/signals';
+import type { ApiClient, PinnedBuild, ForecastRequestHandle, ForecastRequestSpec } from '@av/client';
 import type { Map } from 'maplibre-gl';
 import type { PreviewContext } from '../../app/context';
 import type { PreviewOps } from '../../app/display-ops';
 import type { PreviewView } from '../../stores/app-store';
-import type { SpeedMode, Turnpoint } from '@av/client/route/model';
+import type { SpeedMode, Turnpoint, RouteFrame } from '@av/client/route/model';
+
+export interface RouteInputs {
+  readonly ready: ReadonlySignal<boolean>;
+  readonly points: ReadonlySignal<readonly Turnpoint[]>;
+  readonly build: ReadonlySignal<PinnedBuild | null>;
+  readonly runFrames: ReadonlySignal<readonly RouteFrame[]>;
+  readonly departureMs: ReadonlySignal<number | null>;
+  msOf(id: string | null): number | null;
+}
 
 /** What the planner needs from the app. */
 export interface RouteHost {

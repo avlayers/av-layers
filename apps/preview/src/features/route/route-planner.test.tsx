@@ -1318,6 +1318,51 @@ it('streams the edited line before terrain and keeps checks busy after the last 
   }
 });
 
+it('keeps the new profile when an older terrain read finishes and styling changes', async () => {
+  const store = createPreviewStore(createStartup('', null, false).initial);
+  store.writer.forecast({ build: departureBuild, selectedFrame: 'f2', timeZone: 'UTC' });
+  const session = createRouteSession(routeContext(store, mockMap(root)), { writeUrl: vi.fn() }, {
+    root, hint: vi.fn(), snap: () => null, launch: () => null, selectFrame: vi.fn(),
+    openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+  });
+  const draw = vi.spyOn(chart, 'RouteProfileChart');
+  const first = deferred<void>();
+  const read = vi.spyOn(RouteForecast.prototype, 'read').mockImplementation(async (_, samples) => samples.map(delayedStorm));
+  const terrain = vi.spyOn(routeGround, 'groundEnvelope').mockImplementation(async (points, _, groundAt) => {
+    const older = points.length === northbound.length;
+    if (older) await first.promise; // The terrain source ignores abort.
+    const high = new Float32Array(groundAt.length).fill(older ? 100 : 500);
+    return { high, low: high, mid: high, turnpoints: new Float32Array(points.length), failed: false };
+  });
+  try {
+    session.restore(encodeRoute(northbound), false);
+    await waitFor(() => expect(terrain).toHaveBeenCalledOnce());
+    session.fromPoint({ lat: 41, lon: 44.7 });
+    expect(terrain.mock.calls[0]![3].aborted).toBe(true);
+    await waitFor(() => expect(draw.mock.lastCall?.[0].loading).toBe(false));
+    const current = draw.mock.lastCall![0].profile.points;
+    expect(current).toHaveLength(northbound.length + 1);
+    const foreground = () => read.mock.calls.filter(call => call[4]).length;
+    const started = foreground();
+    expect(started).toBeGreaterThan(0);
+    draw.mockClear();
+    first.resolve();
+    await terrain.mock.results[0]!.value;
+    store.writer.intent({ units: { system: 'imperial' }, theme: 'slate' });
+    await waitFor(() => expect(draw.mock.lastCall?.[0].units).toEqual({ system: 'imperial' }));
+    for (const [{ profile }] of draw.mock.calls) {
+      expect(profile.points).toBe(current);
+      expect(profile.ground[0]).toBe(500);
+    }
+    expect(foreground()).toBe(started);
+    expect(terrain).toHaveBeenCalledTimes(2);
+  } finally {
+    first.resolve();
+    session.restore(null, false);
+    draw.mockRestore(); read.mockRestore(); terrain.mockRestore();
+  }
+});
+
 it('maps the latest scenario tap at its storm hour without moving departure', async () => {
   const selectFrame = vi.fn();
   const store = createPreviewStore(createStartup('', null, false).initial);
