@@ -8,7 +8,8 @@ import { drawnOverlays, OVERLAY_INFO } from './overlays.ts';
 import { mapHour } from './tools.ts';
 
 export const isFlatMapVisible = (): boolean => !isMapHidden() && !isMapCovered();
-const needsWeather = (): boolean => !!shownLayer() || S.map.rain || S.map.cloud || (S.map.wind && S.map.flow);
+const needsWeather = (): boolean =>
+  !!shownLayer() || S.map.meeting || S.map.rain || S.map.cloud || (S.map.wind && S.map.flow);
 
 /** Preloaded alongside the live feed. A loaded renderer also clears trails when wind is turned off. */
 const weather = overlay(() => import('./weather.ts').then(m => m.WEATHER));

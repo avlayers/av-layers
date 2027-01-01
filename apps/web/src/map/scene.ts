@@ -23,7 +23,6 @@ import { coversNow } from './covers.ts';
 import { layerAt, sampleStep, xcHour } from './fields.ts';
 import { drawSmallLaunches, placeLaunches } from './launchmarks.ts';
 import { updateLaunches, type Shown } from './launches.ts';
-import { drawConvergence } from './convergence.ts';
 import { Marks, type PlacedExtra } from './Marks.tsx';
 import { isFlatMapVisible, isScreenLoading, playWind, weatherOverlay } from './loading.ts';
 import { onDemand, overlay } from './overlay.ts';
@@ -82,7 +81,6 @@ function paintSheets(stage: Stage): void {
   if (xcField) xc?.drawXcHazard(stage, xcField, onLand);
   drawingsIf(S.map.airspace)?.drawAirspace(stage);
   for (const tool of [...toolsBelow(), openTool()]) tool?.under?.(stage);
-  drawConvergence(stage);
   weather?.drawWeather(stage, onColours);
   if (xcField) xc?.drawXcArrows(stage, xcField);
   drawingsIf(hasBarbs() && !barbsOnTop())?.drawBarbs(stage, 'lines', onColours);
