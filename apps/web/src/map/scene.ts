@@ -190,6 +190,12 @@ function drawAll(stage: Stage, parts: Parts, inView: readonly Shown[]): void {
   drawingsIf(S.map.numbers || !!barbs)?.drawNumbers(stage, room, styles, barbs);
   for (const one of [...toolsBelow(), tool]) one?.over?.(stage, top, room);
 }
+const drawn = new Set<() => void>();
+/** Calls back after each drawing of the map, as it pans or zooms too. Returns a function that stops it. */
+export function onDrawn(follow: () => void): () => void {
+  drawn.add(follow);
+  return () => drawn.delete(follow);
+}
 export function paint(stage: Stage, parts: Parts): void {
   try {
     if (isFlatMapVisible()) {
@@ -204,4 +210,5 @@ export function paint(stage: Stage, parts: Parts): void {
     /* The full map paint follows the page, including the 3D stage when it covers the map. */
     if (parts === 'all') endDraw();
   }
+  for (const follow of drawn) follow();
 }

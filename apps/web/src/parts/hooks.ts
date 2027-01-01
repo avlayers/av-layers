@@ -12,10 +12,14 @@ export interface Within {
   readonly x: number;
   readonly y: number;
 }
-/** Where the mouse is in an element. Null after a press or a turn of the wheel until it moves again, and over what `isFree` leaves out. */
+/**
+ * Where the mouse is in an element. Null over what `isFree` leaves out, and after a press or a turn of the wheel until it moves again;
+ * `through` keeps it through both and while a button drags, and null outside the element (a drag holds the pointer past its edge).
+ */
 export function useMouse(
   element: RefObject<HTMLElement> | HTMLElement,
-  isFree?: (target: Element) => boolean
+  isFree?: (target: Element) => boolean,
+  through = false
 ): Within | null {
   const [at, setAt] = useState<Within | null>(null);
   useEffect(() => {
@@ -25,6 +29,11 @@ export function useMouse(
     const { signal } = gone;
     let frame: number | null = null;
     let next: readonly [x: number, y: number] | null = null;
+    // The element's box through a drag: measured at its first frame, so the frames of a pan read no layout.
+    let dragBox: DOMRect | null = null;
+    let dragging = false;
+    // A press that took a mark (a drag of a route point) keeps none while it holds: capture makes its moves look free.
+    let pressFree = true;
     const cancel = (): void => {
       if (frame !== null) {
         cancelAnimationFrame(frame);
@@ -41,33 +50,43 @@ export function useMouse(
         setAt(null);
         return;
       }
-      const { left, top, width, height } = el.getBoundingClientRect();
-      if (!width || !height) {
-        setAt(null);
-        return;
-      }
-      setAt({ x: (clientX - left) / width, y: (clientY - top) / height });
+      const { left, top, width, height } = dragging
+        ? (dragBox ??= el.getBoundingClientRect())
+        : el.getBoundingClientRect();
+      const x = (clientX - left) / width;
+      const y = (clientY - top) / height;
+      setAt(width && height && x >= 0 && x <= 1 && y >= 0 && y <= 1 ? { x, y } : null);
     };
     const clear = (): void => {
       cancel();
       setAt(null);
     };
     const follow = ({ pointerType, buttons, target, clientX, clientY }: PointerEvent): void => {
-      if (pointerType !== 'mouse' || buttons || !(isFree?.(target as Element) ?? true)) {
+      if (pointerType !== 'mouse' || (buttons && !(through && pressFree)) || !(isFree?.(target as Element) ?? true)) {
         clear();
         return;
       }
+      dragging = buttons > 0;
+      if (!dragging) dragBox = null;
       next = [clientX, clientY];
       if (frame === null) frame = requestAnimationFrame(flush);
     };
     el.addEventListener('pointermove', follow, { signal });
-    for (const type of ['pointerdown', 'pointerleave', 'wheel', 'keydown'])
+    if (through)
+      el.addEventListener(
+        'pointerdown',
+        ({ target }) => {
+          pressFree = isFree?.(target as Element) ?? true;
+        },
+        { signal, capture: true }
+      );
+    for (const type of through ? ['pointerleave'] : ['pointerdown', 'pointerleave', 'wheel', 'keydown'])
       el.addEventListener(type, clear, { signal, passive: true });
     return () => {
       cancel();
       gone.abort();
     };
-  }, [element, isFree]);
+  }, [element, isFree, through]);
   return at;
 }
 /** Width of an element in whole px; `guess` until it is on the page. */

@@ -9,8 +9,8 @@ let mark: HTMLButtonElement;
 let rect: ReturnType<typeof vi.fn<() => DOMRect>>;
 let seen: (Within | null)[];
 
-function Probe({ isFree }: { readonly isFree?: (el: Element) => boolean }) {
-  const at = useMouse(target, isFree);
+function Probe({ isFree, through }: { readonly isFree?: (el: Element) => boolean; readonly through?: boolean }) {
+  const at = useMouse(target, isFree, through);
   seen.push(at);
   return <div data-at={at ? `${at.x},${at.y}` : ''} />;
 }
@@ -159,4 +159,49 @@ it('uses the current exclusion when the widget changes', async () => {
   send(target, 'pointermove', { clientX: 110, clientY: 70 });
   await flush();
   expect(seen).toEqual([{ x: 0.5, y: 0.5 }]);
+});
+
+it('follows through presses, drags and wheel zooms when asked, measuring the box once per drag and leaving the element as none', async () => {
+  render(<Probe through />, host);
+  await flush();
+  seen.length = 0;
+  rect.mockClear();
+  send(target, 'pointermove', { clientX: 110, clientY: 70 });
+  await flush();
+  send(target, 'pointerdown', { clientX: 110, clientY: 70, buttons: 1 });
+  send(target, 'wheel');
+  await flush();
+  expect(seen).toEqual([{ x: 0.5, y: 0.5 }]);
+  rect.mockClear();
+  for (const clientX of [130, 150, 170]) {
+    send(target, 'pointermove', { clientX, clientY: 70, buttons: 1 });
+    await flush();
+  }
+  expect(rect).toHaveBeenCalledTimes(1);
+  expect(seen.at(-1)).toEqual({ x: 0.8, y: 0.5 });
+  // The drag holds the pointer past the map's edge.
+  send(target, 'pointermove', { clientX: 260, clientY: 70, buttons: 1 });
+  await flush();
+  expect(seen.at(-1)).toBeNull();
+  // Released, a hover measures afresh.
+  send(target, 'pointermove', { clientX: 110, clientY: 70 });
+  await flush();
+  expect([rect.mock.calls.length, seen.at(-1)]).toEqual([2, { x: 0.5, y: 0.5 }]);
+  send(target, 'pointerleave');
+  await flush();
+  expect(seen.at(-1)).toBeNull();
+});
+
+it('keeps none through a drag that began on a mark, where capture makes its moves look free', async () => {
+  render(<Probe isFree={el => !el.closest('[data-mark]')} through />, host);
+  await flush();
+  send(target, 'pointermove', { clientX: 110, clientY: 70 });
+  await flush();
+  send(mark, 'pointerdown', { clientX: 110, clientY: 70, buttons: 1 });
+  send(target, 'pointermove', { clientX: 130, clientY: 70, buttons: 1 });
+  await flush();
+  expect(seen.at(-1)).toBeNull();
+  send(target, 'pointermove', { clientX: 130, clientY: 70 });
+  await flush();
+  expect(seen.at(-1)).toEqual({ x: 0.6, y: 0.5 });
 });
