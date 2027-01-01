@@ -21,12 +21,6 @@ import type { Areas, Extent, SavedArea, Weight } from '../../areas.ts';
 import { boundsOf } from '../../bounds.ts';
 import { blank, LOADING, ready, type Reading } from '../../reading.ts';
 
-export async function mergeWithdrawals(api: ApiClient, now: () => number, signal: AbortSignal) {
-  if (signal.aborted) return;
-  const decisions = await readWithdrawals();
-  if (!signal.aborted) api.rollbacks.merge(decisions, now());
-}
-
 /** What the app gives the engine: its service worker, its settings and its link. */
 export interface OfflineHost {
   /** Registers the worker and lets it claim the page, or removes it and what it stored. */
@@ -152,6 +146,21 @@ const until = <T>(work: Promise<T>, signal: AbortSignal): Promise<T> =>
     work,
     new Promise<never>((_, fail) => signal.addEventListener('abort', () => fail(signal.reason), { once: true }))
   ]);
+
+// Retry a transient failure once. A stalled database can still invalidate a run after the page stops waiting.
+const DEVICE_WAIT_MS = 2000;
+export async function mergeWithdrawals(api: ApiClient, now: () => number, signal: AbortSignal) {
+  const read = () => {
+    signal.throwIfAborted();
+    return readWithdrawals();
+  };
+  const check = read()
+    .catch(read)
+    .then(decisions => {
+      if (!signal.aborted) api.rollbacks.merge(decisions, now());
+    });
+  await until(check, AbortSignal.timeout(DEVICE_WAIT_MS));
+}
 
 /**
  * The size of the last frame, until the list or the storage changes, or the link comes back after a failure. A new

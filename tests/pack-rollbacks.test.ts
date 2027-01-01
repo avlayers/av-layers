@@ -15,6 +15,7 @@ const builds = [a, b].map(buildId => fixtureLatest(fixtureManifestV5({ buildId, 
 const row = { model: 'gfs', available: true, nominalDxMeters: 25000, bounds: [-180, -90, 180, 90] };
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   await new Promise(resolve => { indexedDB.deleteDatabase('av-packs').onsuccess = resolve; });
 });
@@ -26,11 +27,14 @@ it.each([
   ...checks.map(mode => ({ mode, source: 'mixed', replacement: false })),
   { mode: 'wake', source: 'device', replacement: false },
   { mode: 'broadcast', source: 'network', replacement: false },
-  { mode: 'cold', source: 'network', replacement: false }
+  { mode: 'cold', source: 'network', replacement: false },
+  { mode: 'cold without marker', source: 'network', replacement: false },
+  { mode: 'cold without marker', source: 'network', replacement: true },
+  { mode: 'cold transient read', source: 'network', replacement: false }
 ])('withdraws $source runs on $mode (replacement: $replacement)', async ({ mode, source, replacement }) => {
   let networkList = source === 'mixed', lagging = source === 'network';
   vi.stubGlobal('localStorage', {
-    getItem: () => mode === 'cold' ? '1' : null,
+    getItem: () => mode === 'cold' || mode === 'cold transient read' ? '1' : null,
     setItem: () => { throw new DOMException('Quota', 'QuotaExceededError'); }
   });
   let elapsed = 1000;
@@ -47,25 +51,27 @@ it.each([
       }
     }) as unknown as Cache
   };
+  const network: typeof fetch = async request => {
+    const url = request instanceof Request ? request.url : String(request);
+    if (lagging && url.includes('/latest')) return Response.json(builds[0]);
+    if ((lagging || networkList) && url.endsWith('catalog')) {
+      networkList = false;
+      return Response.json({ models: [{ ...row, latestBuildId: a }] });
+    }
+    if (!connected) throw new TypeError('offline');
+    return Response.json({ models: [{ ...row, latestBuildId: b, rolledBackFrom: [a], activation: [1, 2] }] });
+  };
   const worker = createHeldResponder({
     store: async () => db, caches, now,
     ...mode === 'broadcast' ? { channel } : {},
-    fetch: async request => {
-      const url = request instanceof Request ? request.url : String(request);
-      if (lagging && url.includes('/latest')) return Response.json(builds[0]);
-      if ((lagging || networkList) && url.endsWith('catalog')) {
-        networkList = false;
-        return Response.json({ models: [{ ...row, latestBuildId: a }] });
-      }
-      if (!connected) throw new TypeError('offline');
-      return Response.json({ models: [{ ...row, latestBuildId: b, rolledBackFrom: [a], activation: [1, 2] }] });
-    }
+    fetch: network
   });
   const fetchImpl: typeof fetch = async (to, init) => {
     const req = new Request(to, init);
-    return worker.respond(req, new URL(req.url));
+    const url = new URL(req.url);
+    return worker.handles(url) ? worker.respond(req, url) : network(req);
   };
-  const start = () => createLiveFeed({ api, fetch: fetchImpl, now, offline: async () => { throw new Error('must stay lazy'); } });
+  const start = (fetch = fetchImpl) => createLiveFeed({ api, fetch, now, offline: async () => { throw new Error('must stay lazy'); } });
   let feed = start();
   const read = () => {
     feed.beginDraw();
@@ -89,18 +95,23 @@ it.each([
     connected = true;
     expect((await fetchImpl(api + '/v1/catalog')).headers.has('x-av-device')).toBe(false);
     connected = false;
-    if (mode === 'cold') {
+    if (mode.startsWith('cold')) {
       // This new tab missed the broadcast. The edge still serves A on both endpoints.
       feed.dispose();
       lagging = true;
-      feed = start();
+      // A tab with the marker also checks the registry before the worker takes control.
+      if (mode === 'cold transient read') vi.spyOn(indexedDB, 'open').mockImplementationOnce(() => {
+        throw new DOMException('Transient failure', 'UnknownError');
+      });
+      feed = start(mode === 'cold without marker' ? fetchImpl : network);
       const seen = new Set<string>();
       await waitFor(() => {
         const result = feed.runs({ lat: 47.3, lon: 11.4 });
         for (const run of valueOf(result) ?? []) if (run.buildId) seen.add(run.buildId);
-        expect(result.state).toBe('blank');
+        if (replacement) expect(valueOf(result)?.[0]?.buildId).toBe(b);
+        else expect(result.state).toBe('blank');
       });
-      expect([...seen]).toEqual([]);
+      expect([...seen]).toEqual(replacement ? [b] : []);
       return;
     }
     if (mode === 'retry') feed.retry();

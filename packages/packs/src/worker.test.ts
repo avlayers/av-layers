@@ -10,6 +10,7 @@ import { ASSET_CACHE, buildCache, heldBuilds, markPoint, openPackStore, packCove
 import { createPacks } from './session';
 import { SITE_TILES } from '@av/client/site-version';
 import { TILE_FORMAT } from '@av/contracts/airspace';
+import { WITHDRAWAL_TTL_MS } from '@av/contracts/format';
 import { DEM_TILES } from './sources';
 import { createHeldResponder } from './worker';
 import { fromPack } from './parent';
@@ -237,6 +238,28 @@ it.each([false, true])('keeps stale latest out of another tab during quota failu
     else expect(result.status).toBe(404);
     expect(worker.handles(new URL(RUN))).toBe(false);
   } finally { write.mockRestore(); }
+});
+
+it('rejects a stale latest after the withdrawal commits and after a worker restart, until expiry', async () => {
+  let now = Date.now();
+  await db.put('packs', pack([build(), build({ ...replacement, throughMs: now + WITHDRAWAL_TTL_MS })]));
+  const stale = { pointer: { ...a3.pointer, activation: undefined, rolledBackFrom: undefined }, manifest: active };
+  const network = vi.fn<typeof fetch>(async () => Response.json(stale))
+    .mockResolvedValueOnce(Response.json(b2))
+    .mockResolvedValueOnce(Response.json({ pointer: { ...pointer, activation: [1, 2] }, manifest: replacement }));
+  const start = () => responder(network, cacheStorage(), () => now);
+  const worker = start();
+  await get(worker, catalogUrl);
+  expect(await (await get(worker, latestUrl)).json()).toMatchObject({ manifest: replacement });
+  const restart = start();
+  for (const current of [worker, restart]) {
+    await current.refresh();
+    expect(current.handles(new URL(latestUrl))).toBe(true);
+    expect((await get(current, latestUrl)).headers.get(MISS_HEADER)).toBe('1');
+  }
+  now += WITHDRAWAL_TTL_MS;
+  expect(restart.handles(new URL(latestUrl))).toBe(true);
+  expect(await (await get(restart, latestUrl)).json()).toMatchObject({ manifest: active });
 });
 
 it('passes through retries and slow recovery while the last copy is masked', async () => {
