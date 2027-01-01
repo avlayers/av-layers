@@ -76,7 +76,8 @@ export function trapModalFocus(el: HTMLElement, event: KeyboardEvent): void {
 
 export function createDismissStack(doc: Pick<Document, 'addEventListener'>, signal: AbortSignal, onDepth?: (depth: number) => void): DismissStack {
   let stack: Layer[] = [];
-  let closedAt = -Infinity, dropWindowMs = 800, closedPopover = false, reported = 0, pending = false;
+  let guard: { until: number; reason: 'gesture' | 'popover' | 'modal' } | null = null;
+  let reported = 0, pending = false;
   const live = (layer: Layer) => !layer.popover || (layer.popover.open && layer.popover.isConnected);
   const depth = () => stack.filter(live).length;
   const changed = () => {
@@ -100,10 +101,14 @@ export function createDismissStack(doc: Pick<Document, 'addEventListener'>, sign
   }, { capture: true, signal });
   // The click after a closing press would press whatever lay under the popover; another popover's summary still opens, and after a popover (not a sheet) so does a sheet's button.
   doc.addEventListener('click', event => {
-    if (!isNode(event.target)) return;
-    const opens = (event.target as Element).closest?.(closedPopover ? 'summary, [aria-haspopup="dialog"]' : 'summary');
-    // A keyboard or programmatic activation has no click count and cannot be the end of a pointer gesture.
-    if (!consume() || event.detail === 0 || opens) return;
+    if (!guard || !isNode(event.target)) return;
+    // A thumb switch can dispatch button.click() during an outside press. Only a completed drag
+    // should leave keyboard and programmatic clicks alone while awaiting the browser's trailing click.
+    if (guard.reason === 'gesture' && event.detail === 0) return;
+    const { until, reason } = guard;
+    guard = null;
+    if (performance.now() >= until) return;
+    if ((event.target as Element).closest?.(reason === 'popover' ? 'summary, [aria-haspopup="dialog"]' : 'summary')) return;
     event.preventDefault();
     event.stopPropagation();
   }, { capture: true, signal });
@@ -111,12 +116,6 @@ export function createDismissStack(doc: Pick<Document, 'addEventListener'>, sign
     const popover = isNode(event.target) ? (event.target as Element).closest?.('[data-dismiss]')?.closest<HTMLDetailsElement>(POPOVERS) : null;
     if (popover) popover.open = false;
   }, { signal });
-  const consume = (): boolean => {
-    const recent = performance.now() - closedAt < dropWindowMs;
-    closedAt = -Infinity;
-    dropWindowMs = 800;
-    return recent;
-  };
   const take = (layer: Layer) => { stack = stack.filter(item => item !== layer); layer.close(); changed(); };
   const stackApi: DismissStack = {
     closeTop(target) {
@@ -132,18 +131,13 @@ export function createDismissStack(doc: Pick<Document, 'addEventListener'>, sign
       for (const layer of stack) if (!layer.popover && !inside(layer, target)) { take(layer); modal ||= !!layer.modal; }
       stack = stack.filter(live);
       const open = stack.findLast(layer => layer.popover);
-      closedPopover = false;
-      if (!open || inside(open, target)) { closedAt = modal ? performance.now() : -Infinity; dropWindowMs = 800; return false; }
-      take(open);
-      closedAt = performance.now();
-      dropWindowMs = 800;
-      closedPopover = !modal;
-      return true;
+      const outside = !!open && !inside(open, target);
+      if (outside) take(open);
+      guard = modal || outside ? { until: performance.now() + 800, reason: modal ? 'modal' : 'popover' } : null;
+      return outside;
     },
     suppressNextClick(windowMs = 400) {
-      closedAt = performance.now();
-      dropWindowMs = windowMs;
-      closedPopover = false;
+      guard = { until: performance.now() + windowMs, reason: 'gesture' };
     },
     register(el, close, modal = false) {
       const layer: Layer = { el, close, modal };
