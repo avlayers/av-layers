@@ -5,7 +5,17 @@ import { distance, metresPerUnit, type Pos } from '../geo.ts';
 import { kmh } from '../limits.ts';
 import type { Relief } from '../relief.ts';
 import { arrivalVerdict, flownSteps, glidingAt, heightCheck, isLow, type Glide } from './glide.ts';
-import { bestGlide, flyAlong, glideMap, glideTo, isInRange, reachesPast, searchRadius, type GlideMap } from './map.ts';
+import {
+  bestGlide,
+  flyAlong,
+  glideMap,
+  glideTo,
+  isInRange,
+  isPastGround,
+  reachesPast,
+  searchRadius,
+  type GlideMap
+} from './map.ts';
 import { isReached } from './search.ts';
 import type { AreaWind } from './wind.ts';
 
@@ -124,6 +134,23 @@ describe('the grid of a glide', () => {
     expect(reachesPast(from(1600, within(50)), edge(50))).toBe(true);
     expect(reachesPast(from(1600, within(150)), edge(150))).toBe(false);
     expect(searchRadius([x, y]) / 1000).toBeCloseTo(51, 0);
+  });
+  it('tells a goal past the ground of its largest search from one out of reach', () => {
+    const within = (units: number): Relief => ({ at: at => (Math.abs(at - x) < units ? 600 : null) });
+    const high = from(9000, within(689));
+    expect([high.cell, high.side * high.cell]).toEqual([8, 688]);
+    /* past the grid, also over known ground and where an unknown goal rounds to its edge cell; inside it, not */
+    expect([720, 690, 600].map(units => isPastGround(high, eastOf(units)))).toEqual([true, true, false]);
+    expect([700, 690].map(units => isPastGround(from(9000), eastOf(units)))).toEqual([true, false]);
+    /* the inner half of the edge cell is inside the grid */
+    const inner: Relief = { at: at => (Math.abs(at - x - 686) < 1 || Math.abs(at - x) >= 689 ? null : 600) };
+    expect(isPastGround(from(9000, inner), eastOf(686))).toBe(false);
+    /* a range that ends inside its grid, and a hole in the ground inside it, keep a wall */
+    const holed: Relief = { at: at => (Math.abs(at - x - 300) < 5 || Math.abs(at - x) >= 689 ? null : 600) };
+    expect([isPastGround(from(1600, within(50)), eastOf(60)), isPastGround(from(9000, holed), eastOf(300))]).toEqual([
+      false,
+      false
+    ]);
   });
   it('includes ridges narrower than a cell', () => {
     const narrow: Relief = { at: at => (at > x + 30.4 && at < x + 31.6 ? 3000 : 600) };

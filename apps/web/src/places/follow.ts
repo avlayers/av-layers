@@ -105,7 +105,8 @@ export function follow(link: Linked): void {
   const start = route?.start ?? null;
   const ms = start ?? link.at;
   const pickup = toDriver ? pickupPlan() : null;
-  if (ms !== null) showMoment({ ms, place, isExact: start !== null, pickup });
+  /* a stated arrival counts only with the plan of a driver link */
+  if (ms !== null) showMoment({ ms, place, isExact: start !== null, pickup, arrival: route?.arrival });
   if (limits || sent !== null) S.senderLimits = limits;
   if (sent !== null && site) {
     S.sent = { ms: sent };

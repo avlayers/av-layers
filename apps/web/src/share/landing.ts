@@ -1,5 +1,6 @@
 /** Where and when the open route or glide lands, and the commands of the page for the driver. */
 import { roughArrival } from '@av/contracts/route-limits';
+import { HOUR_MS } from '@av/air/math';
 import { zoneNameBeside } from '@av/feed';
 import { distance, latLon, lengthOf, type Pos } from '@av/pilot';
 import {
@@ -33,6 +34,12 @@ export interface Arrival {
 export type End = Arrival | { readonly at: Pos; readonly t: null };
 const FORECAST = 'Landing, with forecast wind';
 const NO_WIND = 'Landing, without wind';
+/** The arrival that a driver link stated, epoch ms, while its line and departure are open. */
+function statedArrival(): number | null {
+  const { linked } = S;
+  const arrival = linked?.arrival;
+  return arrival && arrival > linked.ms && linked.pickup === pickupPlan() && linked.t === S.t ? arrival : null;
+}
 /** A shared XC task keeps its destination when the departure forecast cannot confirm the schedule. */
 function routeEnd(): End | null {
   const { points } = S.route;
@@ -57,6 +64,11 @@ function routeEnd(): End | null {
   if (t === null) return { at, t: null };
   return { at, t, source: flown.stretches.every(({ wind }) => wind) ? FORECAST : NO_WIND, rough: flown.rough.at(-1)! };
 }
+/** The stated arrival goes on with the link, which only this page sends. read.ts reads it. */
+function arrivalPart(): string {
+  const arrival = statedArrival();
+  return arrival === null ? '' : `&routeArrive=${new Date(arrival).toISOString().slice(0, 16)}Z`;
+}
 /** Only for a goal that the glide reaches. */
 function glideEnd(): End | null {
   const now = S.pane === 'glide' ? glideNow() : null;
@@ -69,13 +81,16 @@ function glideEnd(): End | null {
     isWaiting: !!now.waiting
   };
 }
-/** The linked landing stays useful even when the linked day is outside the forecast. */
+/** The linked landing stays useful even when the linked day is outside the forecast. A driver link's stated arrival comes first. */
 export function endNow(): End | null {
   const { linked } = S;
   if (linked?.pickup && linked.pickup === pickupPlan() && linked.t === S.t && missedMoment() !== null) {
     const at = S.pane === 'route' ? S.route.points.at(-1)! : S.glide.goal!;
     return { at, t: null };
   }
+  const arrival = statedArrival();
+  if (arrival !== null)
+    return { at: S.route.points.at(-1)!, t: S.t + (arrival - linked!.ms) / HOUR_MS, source: 'Landing, as sent' };
   return routeEnd() ?? glideEnd();
 }
 
@@ -109,6 +124,9 @@ define({
     const zone = zoneLabel(end);
     const time = roughText(timeText(inTens(end.t)), !!end.rough) + (zone && ` ${zone}`);
     const mark = end.source === NO_WIND ? ', without wind' : '';
-    return sendLink(linkTo({ toDriver: true }), async () => `Pickup at ${nameOfTurn(end.at)}, ${time}${mark}`);
+    return sendLink(
+      linkTo({ toDriver: true }) + arrivalPart(),
+      async () => `Pickup at ${nameOfTurn(end.at)}, ${time}${mark}`
+    );
   }
 });

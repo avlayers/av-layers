@@ -72,6 +72,8 @@ export interface LinkedMoment {
   readonly isExact: boolean;
   /** The route points or glide goal opened by a driver link. */
   readonly pickup?: readonly Pos[] | Pos | null;
+  /** The arrival that the driver link stated, epoch ms. Only for its departure. */
+  readonly arrival?: number | null;
   readonly t: number;
   readonly zone: string;
 }
