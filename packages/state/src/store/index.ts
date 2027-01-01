@@ -7,7 +7,7 @@ import { DAY_MS, MINUTE_MS } from '@av/air/math';
 import { FIX_KEY, PACKS_KEY, VIEW_KEY, WIPE_KEY } from '@av/versions';
 import { scaleOfZoom, viewParts } from '../link/index.ts';
 import { S } from '../state.ts';
-import { borrow } from './borrowed.ts';
+import { borrow, clearBorrowed } from './borrowed.ts';
 import { PLACES } from './places.ts';
 import { ROUTES, routesNow } from './routes.ts';
 import { SETTINGS, settingsNow } from './settings.ts';
@@ -67,6 +67,7 @@ let isStopped = false;
 /** Starts a new page's storage session. Values that are not valid are left out. */
 export function restore(store: Store | null, { language, zone, now }: Device): void {
   isStopped = false;
+  clearBorrowed();
   wipe = read(store, WIPE_KEY);
   useDefaultUnits(defaultUnits(language, zone));
   const texts = ENTRIES.map(({ key }) => read(store, key));

@@ -1,9 +1,11 @@
 /** What the device stores: places and settings, and that all of it can be deleted. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LOADING } from '@av/feed';
-import { S } from '@av/state';
-import { restore, type Store } from '@av/state/store';
+import { act, S } from '@av/state';
+import { readLink } from '@av/state/link';
+import { borrowSettings, restore, type Store } from '@av/state/store';
 import { WIPE_KEY } from '@av/versions';
+import { follow } from '../src/places/follow.ts';
 import { writeBack } from '../src/shell/writeback.ts';
 import { changed, feed, find, findAll, go, open, pass, press, root, said, settle, tap, textsOf, use } from './app.ts';
 import { pointer } from './hand.ts';
@@ -33,6 +35,22 @@ beforeEach(newPage);
 afterEach(() => localStorage.clear());
 
 describe('the storage', () => {
+  it.each(['sync', 'merge'])('keeps the wing of an XC link through a settings %s', async how => {
+    const key = 'wm.pilot.v1';
+    localStorage.setItem(key, JSON.stringify({ xcPolar: 'pg-sport', words: false }));
+    await newPage();
+    borrowSettings(() => follow(readLink('?xcWing=hang-glider')));
+    expect(S.xc.polar).toBe('hang-glider');
+    if (how === 'merge') act('words');
+    localStorage.setItem(key, JSON.stringify({ xcPolar: 'pg-club', hasNoLetterKeys: true, words: false }));
+    dispatchEvent(new StorageEvent('storage', { key }));
+    await pass(REST_MS);
+    expect([S.xc.polar, S.hasNoLetterKeys, S.words]).toEqual(['hang-glider', true, how === 'merge']);
+    await go('words');
+    await pass(REST_MS);
+    await newPage();
+    expect(S.xc.polar).toBe('pg-club');
+  });
   it('updates the address when a fling reaches another chart after pointer release', async () => {
     await go('open:elfer', 'page:info', 'step');
     await pass(REST_MS);

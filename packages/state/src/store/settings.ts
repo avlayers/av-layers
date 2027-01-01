@@ -4,7 +4,7 @@ import { DEFAULT_LIMITS, GLIDE_RANGES, LIMIT_RANGES, WING_RANGES, type Limits } 
 import { themeFrom, xcPolar, xcShape, xcWindow } from '../choices.ts';
 import { isLayer } from '../link/index.ts';
 import { assign, DRAWINGS, OPACITY, OVERLAYS, S, type GlideSettings, type State } from '../state.ts';
-import { ownValue } from './borrowed.ts';
+import { ownValue, receive } from './borrowed.ts';
 import { each, flag, within, type Reader } from './readers.ts';
 import { fieldsIn, fieldsOf, mergeFields, type Entry } from './storage.ts';
 
@@ -78,7 +78,7 @@ export const SETTINGS: readonly Entry[] = [
       S.limits = limits(fields['limits'], DEFAULT_LIMITS);
       /* the storage can be cleared, or damaged */
       S.hasLimits &&= isComplete(fields['limits']);
-      S.xc = { ...S.xc, polar: xcPolar(fields['xcPolar'], S.xc.polar) };
+      S.xc = { ...S.xc, polar: receive('xcPolar', S.xc.polar, xcPolar(fields['xcPolar'], undefined)) };
     }
   },
   {
