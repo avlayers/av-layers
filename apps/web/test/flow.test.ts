@@ -1,4 +1,4 @@
-/** Wind trails with reduced motion: position on the land while dragging and strip fill at rest. */
+/** Moving and still wind trails during zooms and pans. */
 import { expect, it, vi } from 'vitest';
 import { ready, type Feed } from '@av/feed';
 import { Flow } from '@av/map';
@@ -14,6 +14,49 @@ const inWind = (east: number, north: number): Feed =>
   changed({ wind: () => ready({ at: () => [east, north], from: FROM }) });
 
 const inBox = ([x, y]: Pt, [bx, by, bw, bh]: Box): boolean => x >= bx && x <= bx + bw && y >= by && y <= by + bh;
+
+it.each([false, true])('restores the sheet emptied when the land arrives (still: %s)', async still => {
+  use(inWind(5, 0));
+  await open();
+  S.still = still;
+  Object.assign(S.map, { wind: true, flow: true, marks: false, launches: false });
+  await settle();
+
+  const stage = mapStage()!;
+  const canvas = stage.sheet('flow').canvas;
+  expect(canvas.hidden).toBe(false);
+  stage.clear('flow');
+  stage.draw();
+  expect(canvas.hidden).toBe(false);
+  await pass(50);
+  expect(inkOn(canvas).some(({ kind }) => kind === 'stroke')).toBe(true);
+  S.map.wind = false;
+  await settle();
+});
+
+it('shows moving trails at each new zoom without a pan', async () => {
+  use(inWind(5, 0));
+  await open();
+  S.still = false;
+  Object.assign(S.map, { wind: true, flow: true, marks: false, launches: false });
+  await settle();
+
+  const stage = mapStage()!;
+  const c = stage.sheet('flow');
+  const clear = vi.spyOn(c, 'clearRect');
+  for (const factor of [2, 0.5]) {
+    expect(c.canvas.hidden).toBe(false);
+    clear.mockClear();
+    stage.zoom(factor);
+    await pass(150);
+    expect(c.canvas.hidden).toBe(false);
+    expect(clear).toHaveBeenCalledTimes(1);
+    expect(inkOn(c.canvas).some(({ kind }) => kind === 'stroke')).toBe(true);
+  }
+  S.map.wind = false;
+  await settle();
+  expect(c.canvas.hidden).toBe(true);
+});
 
 it('keeps still trails in place while the map moves, and fills only the new strip at rest', async () => {
   const rawStill = Flow.prototype.still;
