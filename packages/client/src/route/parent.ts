@@ -34,8 +34,6 @@ const held = new WeakMap<PinnedBuild, Map<string, ParentReading>>();
 const option = (model: unknown) => MODEL_OPTIONS.find(o => o.modelId === model);
 
 async function parents(api: ParentReader, child: PinnedBuild, model: ModelId, forcing: string | null, signal: AbortSignal, withdrawn: (id: string) => boolean, priority: RequestPriority, now: () => number) {
-  const cached = pinned.get(child);
-  if (cached?.every(b => b.expiresAtMs > now() && !withdrawn(b.manifest.buildId))) return cached;
   if (!api.latest) return [];
   const request = { signal, priority };
   const current = await api.latest(model, request);
@@ -56,7 +54,8 @@ async function parents(api: ParentReader, child: PinnedBuild, model: ModelId, fo
 }
 
 /** Pin the comparison once. Each lookup returns either held evidence or one exact-frame request. */
-export async function parentLookup(api: ParentReader, child: PinnedBuild, signal: AbortSignal, blocked?: ReadonlyMap<string, unknown>, route?: { io: AbortSignal; now?: () => number; wait<T>(request: Promise<T>): Promise<T | null> }) {
+export async function parentLookup(api: ParentReader, child: PinnedBuild, signal: AbortSignal, blocked?: ReadonlyMap<string, unknown>, mode?: 'held' | { io: AbortSignal; now?: () => number; wait<T>(request: Promise<T>): Promise<T | null> }) {
+  const route = mode === 'held' ? undefined : mode;
   const { source, cycle } = child.manifest, now = route?.now ?? Date.now;
   const parent = option(source?.forcingModel);
   if (!parent || parent.modelId === child.manifest.model) return null;
@@ -65,10 +64,16 @@ export async function parentLookup(api: ParentReader, child: PinnedBuild, signal
   signal.throwIfAborted();
   const offline = isOffline();
   const withdrawn = (id: string) => !!(blocked?.has(id) || api.isWithdrawn?.(parent.modelId, id));
+  const eligible = (build: PinnedBuild) => build.expiresAtMs > now() && !withdrawn(build.manifest.buildId);
   const io = route?.io ?? signal, priority: RequestPriority = route ? 'foreground' : 'background';
   const wait = route?.wait ?? (<T>(request: Promise<T>) => request.catch(() => null));
-  const builds = offline ? pinned.get(child) ?? [] : await wait(parents(api, child, parent.modelId, forcing, io, withdrawn, priority, now)) ?? [];
-  signal.throwIfAborted();
+  let builds = pinned.get(child);
+  if (offline) builds ??= [];
+  else if (!builds?.every(eligible)) {
+    if (mode === 'held') return null;
+    builds = await wait(parents(api, child, parent.modelId, forcing, io, withdrawn, priority, now)) ?? [];
+    signal.throwIfAborted();
+  }
   const runs = builds.map(build => ({
     build, wanted: parentLayers.filter(layer => build.manifest.layers.includes(layer)),
     frames: new Map(build.manifest.frames.map(frame => [Date.parse(frame.validTime), frame.id])),
@@ -78,13 +83,13 @@ export async function parentLookup(api: ParentReader, child: PinnedBuild, signal
     for (const { build, frames, wanted } of runs) {
       if (pinnedTo && pinnedTo !== build) continue;
       const frame = frames.get(validMs);
-      if (build.expiresAtMs <= now() || withdrawn(build.manifest.buildId) || !frame || !wanted.length || !withinGeographicBounds(lat, lon, build.manifest.descriptors.bounds)) continue;
+      if (!eligible(build) || !frame || !wanted.length || !withinGeographicBounds(lat, lon, build.manifest.descriptors.bounds)) continue;
       const saved = held.get(build) ?? new Map<string, ParentReading>();
       const reading = saved.get(key);
       if (reading || offline) return { reading: reading ?? unknown, cached: build };
       held.set(build, saved);
       const accept = (hit?: FrameSample): ParentReading => {
-        if (!hit || hit.id !== frame || io.aborted || build.expiresAtMs <= now() || withdrawn(build.manifest.buildId)) return unknown;
+        if (!hit || hit.id !== frame || io.aborted || !eligible(build)) return unknown;
         const result = parentReading(unknown, build, hit);
         lruSet(saved, key, result, MAX_SAMPLE_POINTS * 4);
         return result;

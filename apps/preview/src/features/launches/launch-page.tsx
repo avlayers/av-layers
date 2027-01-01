@@ -321,6 +321,7 @@ export function LaunchPage({
   const copyButton = useRef<HTMLButtonElement>(null);
   const manualLink = useRef<HTMLInputElement>(null);
   const copyVersion = useRef<symbol | null>(null);
+  const scrub = useRef<AbortSignal>();
   const [parentClearKey, setParentClearKey] = useState('');
   const [windOpen, setWindOpen] = useState(false);
 
@@ -1197,7 +1198,7 @@ export function LaunchPage({
                       <WeatherIcon sky={pointSky(selectedFrame, hour.stars, build)} night={!solarPosition(site.lat, site.lon, validMs).isDaylight} size={26} />
                     ) : null}
                     {parentCheckKey ?
-                      <ParentCheck request={{ api, child: build!, point: site, validMs: validMs!, cold: loadHeld, withdrawn }} stars={hour.stars} units={units}
+                      <ParentCheck request={{ api, release: scrub.current, child: build!, point: site, validMs: validMs!, cold: loadHeld, withdrawn }} stars={hour.stars} units={units}
                         onClear={clear => setParentClearKey(clear ? parentCheckKey : '')} key={parentCheckKey} /> : null}
                     {verdict}
                     {hour.stars?.boundaryIncomplete && !(parentCheckKey && parentClearKey === parentCheckKey) ? <EdgeBadge /> : null}
@@ -1417,7 +1418,8 @@ export function LaunchPage({
             </div>
           </div>
           <div class="launch-dock-track">
-            <DayStrip hours={pointHours} validMs={validMs} timeZone={timeZone} theme={theme} onHour={selectFrame} />
+            <DayStrip hours={pointHours} validMs={validMs} timeZone={timeZone} theme={theme}
+              onHour={(id, _, release) => { scrub.current = release; selectFrame(id); }} />
           </div>
         </aside>
       ) : null}

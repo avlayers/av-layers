@@ -11,6 +11,19 @@ export interface ParentRequest {
   child: PinnedBuild;
   point: GeoPoint;
   validMs: number;
+  /** Aborts when the finger leaves the day strip. */
+  release?: AbortSignal | undefined;
+}
+
+// A brief pause on an hour counts as reading it, even with a finger on the strip.
+const DWELL_MS = 160;
+function dwell(release: AbortSignal, signal: AbortSignal) {
+  return new Promise<void>(resolve => {
+    const stop = AbortSignal.any([release, signal]);
+    if (stop.aborted) return resolve();
+    const timer = setTimeout(resolve, DWELL_MS);
+    stop.addEventListener('abort', () => { clearTimeout(timer); resolve(); }, { once: true });
+  });
 }
 
 /** The nested hour paints before its parent comparison starts. */
@@ -19,7 +32,7 @@ export function ParentCheck({ request, stars, units, onClear }: { request: Paren
   const [revision, refresh] = useState(0);
   const clearRef = useRef(onClear);
   clearRef.current = onClear;
-  const { api, child, point: { lat, lon }, validMs, cold, withdrawn } = request;
+  const { api, child, point: { lat, lon }, validMs, cold, withdrawn, release } = request;
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
@@ -31,9 +44,19 @@ export function ParentCheck({ request, stars, units, onClear }: { request: Paren
     };
     clearRef.current?.(false);
     import('./parent-badge')
-      .then(m => m.compareParent({ api, child, point: { lat, lon }, validMs, cold, withdrawn }, signal, clear => { if (!signal.aborted) clearRef.current?.(clear); }, invalidate))
+      .then(async m => {
+        const read = (heldOnly = false) => m.compareParent({ api, child, point: { lat, lon }, validMs, cold, withdrawn },
+          signal, clear => { if (!signal.aborted) clearRef.current?.(clear); }, invalidate, heldOnly);
+        if (release && !release.aborted) {
+          const hit = await read(true);
+          if (hit !== undefined) return hit;
+          await dwell(release, signal);
+          signal.throwIfAborted();
+        }
+        return read();
+      })
       .then(next => { if (!signal.aborted) set(next); }, () => { if (!signal.aborted) { set('?'); clearRef.current?.(false); } });
     return () => controller.abort();
-  }, [api, child, lat, lon, validMs, cold, withdrawn, revision]);
+  }, [api, child, lat, lon, validMs, cold, withdrawn, release, revision]);
   return result === '?' ? '?' : result ? <result.Badge reading={result.reading} stars={stars} units={units} /> : null;
 }

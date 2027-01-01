@@ -4,7 +4,7 @@ import { Window } from 'happy-dom';
 import { ExpiredBuildError, pointCardValues, type PinnedBuild, type PointFrame, type PointSeries, type StarFactor } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
 import { thermalVelocityForNetClimb } from '@av/contracts/units';
-import { STAR_FLAG_STORM } from '@av/soaring';
+import { STAR_CHECK_BOUNDARY_INCOMPLETE, STAR_FLAG_STORM } from '@av/soaring';
 import type { ChartAirspace } from '@av/windgram/airspace';
 import { fixtureBuild, mockDiscovery } from '~tests/forecast-fixture';
 import { deferred } from '~tests/client-fetch';
@@ -295,6 +295,136 @@ function mountPage(props: Partial<LaunchPageProps> = {}) {
   };
   render(<LaunchPage {...fullProps} />, host);
 }
+
+describe('launch parent while reading the day strip', () => {
+  const raw = { 'wind-gust-10m': 3, 'precip-rate': 0, 'cape-jkg': 100, 'storm-level': 0 };
+  const clear = starHour(2, 'climb', 0, raw);
+  const gust = starHour('hazard', 'gusts', 0, { ...raw, 'wind-gust-10m': 12 });
+  const edge = () => !!host.querySelector('.launch-summary .point-edge');
+  const badge = () => host.querySelector('.parent-check')?.getAttribute('aria-label');
+
+  async function openStrip() {
+    const child = makeBuild(undefined, undefined, 'wrf-nz-alps-1p5km');
+    const icon = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000002', undefined, 'icon');
+    const site = { ...SITE, lat: -44.6202, lon: 169.218 };
+    for (const build of [child, icon]) for (const frame of build.manifest.frames) {
+      frame.validTime = new Date(Date.parse(frame.validTime) + 12 * 3_600_000).toISOString();
+    }
+    Object.assign(child.manifest.source, { forcingModel: 'icon', forcingCycle: icon.manifest.cycle });
+    mocks.catalog.mockResolvedValue([child, icon].map(b => ({ model: b.manifest.model, available: true })));
+    mocks.latest.mockImplementation(async model => model === 'icon' ? icon : child);
+    mocks.seriesLoad.mockImplementation(async (_, __, { onProgress }) => {
+      const frames = child.manifest.frames.map(frame => ({ ...starHour(2, 'climb', 0, raw, STAR_CHECK_BOUNDARY_INCOMPLETE), ...frame }));
+      onProgress({ ...makeSeries(child), frames }, frames.length, false);
+    });
+    mocks.sample.mockImplementation(async (_, { frames: [id] }) => ({ frames: [{ ...clear, id }] }));
+    mountPage({ catalog: Object.assign(makeCatalog(), { resolveSlug: async () => site, launchAt: () => site }), route: makeRoute({ model: child.manifest.model, validTime: child.manifest.frames[1]!.validTime }) });
+    await flushEffects();
+    await vi.dynamicImportSettled();
+    await flushEffects();
+    expect(mocks.sample).toHaveBeenCalledWith(icon, expect.objectContaining({ frames: ['f006'] }));
+    expect(edge()).toBe(false);
+    mocks.sample.mockClear();
+    const strip = host.querySelector<HTMLElement>('.point-day')!;
+    strip.getBoundingClientRect = () => new win.DOMRect(0, 0, 160, 20) as DOMRect;
+    const pointer = async (type: string, lead = 15, pointerId = 7) => {
+      // f006 is 07:00 NZDT. The first cell is 06:00.
+      strip.dispatchEvent(new win.PointerEvent(type, { pointerId, clientX: (lead + 1 - 6) * 10 + 5, bubbles: true }) as unknown as PointerEvent);
+      await vi.advanceTimersByTimeAsync(35);
+    };
+    return { pointer, strip, icon };
+  }
+
+  it.each(['pointerup', 'pointercancel', 'lostpointercapture'])('reads only the final hour on %s, including a cached repeat', async end => {
+    const { pointer, strip, icon } = await openStrip();
+    const slow = deferred<{ frames: typeof gust[] }>();
+    mocks.sample.mockReturnValueOnce(slow.promise);
+    await pointer('pointerdown', 9);
+    expect(edge()).toBe(true);
+    await pointer('pointermove', 12);
+    await pointer('pointermove', 15);
+    expect(strip.getAttribute('aria-valuetext')).toBe('16:00');
+    expect(mocks.sample).not.toHaveBeenCalled();
+    await pointer(end);
+    await vi.advanceTimersByTimeAsync(70);
+    expect(mocks.sample).toHaveBeenCalledExactlyOnceWith(icon, expect.objectContaining({ frames: ['f015'] }));
+    expect(edge()).toBe(true);
+    slow.resolve({ frames: [{ ...gust, id: 'f015' }] });
+    await flushEffects();
+    expect(badge()).toContain('ICON');
+    expect(edge()).toBe(true);
+    const warning = badge();
+    await pointer('pointerdown', 6);
+    await vi.advanceTimersByTimeAsync(80);
+    expect(edge()).toBe(false);
+    expect(badge()).toBeUndefined();
+    await pointer('pointermove', 15);
+    await vi.advanceTimersByTimeAsync(80);
+    expect(badge()).toBe(warning);
+    await pointer('pointerup');
+    await flushEffects();
+    expect(mocks.sample).toHaveBeenCalledOnce();
+  });
+
+  it('ignores a second pointer and checks a keyboard step or tap immediately', async () => {
+    const { pointer, strip, icon } = await openStrip();
+    await pointer('pointerdown', 9);
+    await pointer('pointerdown', 15, 8);
+    await pointer('pointerup', 15, 8);
+    expect(strip.getAttribute('aria-valuetext')).toBe('10:00');
+    expect(mocks.sample).not.toHaveBeenCalled();
+    strip.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }) as unknown as KeyboardEvent);
+    await vi.advanceTimersByTimeAsync(120);
+    expect(mocks.sample).toHaveBeenCalledExactlyOnceWith(icon, expect.objectContaining({ frames: ['f012'] }));
+    await pointer('pointerup', 9);
+    await pointer('pointerdown', 15);
+    await pointer('pointerup', 15);
+    await vi.advanceTimersByTimeAsync(70);
+    expect(mocks.sample).toHaveBeenLastCalledWith(icon, expect.objectContaining({ frames: ['f015'] }));
+    expect(mocks.sample).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not restart a slow check when releasing on the held hour', async () => {
+    const { pointer } = await openStrip();
+    const slow = deferred<{ frames: typeof clear[] }>();
+    mocks.sample.mockReturnValueOnce(slow.promise);
+    await pointer('pointerdown', 9);
+    await flushEffects();
+    expect(mocks.sample).toHaveBeenCalledOnce();
+    await pointer('pointerup', 9);
+    await flushEffects();
+    expect(mocks.sample).toHaveBeenCalledOnce();
+    expect(mocks.sample.mock.calls[0]![1].signal.aborted).toBe(false);
+    slow.resolve({ frames: [{ ...clear, id: 'f009' }] });
+    await flushEffects();
+    expect(edge()).toBe(false);
+  });
+
+  it('keeps the warning after a held hour returns late and compares an unknown hour on the keyboard', async () => {
+    const { pointer, strip } = await openStrip();
+    const slow = deferred<{ frames: typeof clear[] }>();
+    mocks.sample.mockReturnValueOnce(slow.promise).mockResolvedValueOnce({ frames: [{ ...gust, id: 'f012' }] }).mockResolvedValueOnce({ frames: [] });
+    await pointer('pointerdown', 9);
+    await flushEffects();
+    expect(mocks.sample).toHaveBeenCalledOnce();
+    const { signal } = mocks.sample.mock.calls[0]![1];
+    await pointer('pointermove', 12);
+    await pointer('pointerup', 12);
+    await flushEffects();
+    expect(signal.aborted).toBe(true);
+    const warning = badge();
+    expect(warning).toContain('ICON');
+    slow.resolve({ frames: [{ ...clear, id: 'f009' }] });
+    await flushEffects();
+    expect(badge()).toBe(warning);
+    expect(edge()).toBe(true);
+    strip.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }) as unknown as KeyboardEvent);
+    await vi.advanceTimersByTimeAsync(120);
+    expect(mocks.sample).toHaveBeenCalledTimes(3);
+    expect(host.querySelector('.parent-check')?.textContent).toContain('?');
+    expect(edge()).toBe(true);
+  });
+});
 
 function copyButton(): HTMLButtonElement {
   return host.querySelector<HTMLButtonElement>('button[aria-label="Copy link"], button[aria-label="Link copied"], button[aria-label="Forecast expired"]')!;

@@ -51,10 +51,17 @@ export class CoverTexels {
    */
   readers(cover: CloudCover, kind: string, width: number, height: number, withLow = true): readonly [CoverReader, CoverReader?] {
     const tables = new Map<string, Int32Array | null>();
+    // A first paint has no table. Low and total often share the same cell, so project that pixel just once.
+    const paired = withLow && cover.layout() && cover.layout() === cover.layout(true);
+    let lastPixel = -1, lastIndex = -1;
     const reader = (low: boolean): CoverReader => {
       const layout = cover.layout(low), key = `${kind}:${width}x${height}:${layout}`;
       if (layout && !tables.has(key)) tables.set(key, this.table(key, layout, width * height));
       const table = layout ? tables.get(key) : null;
+      if (!table && paired) return (pixel, lat, lon) => {
+        if (pixel !== lastPixel) { lastPixel = pixel; lastIndex = cover.texel(lat, lon); }
+        return cover.at(lastIndex, low);
+      };
       if (!table) return (_pixel, lat, lon) => cover.sample(lat, lon, low);
       return (pixel, lat, lon) => {
         let index = table[pixel]!;
