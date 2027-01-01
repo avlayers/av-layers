@@ -168,6 +168,21 @@ describe('the time bar', () => {
       expect([S.t, S.message], name).toEqual([NOON, null]);
     }
   });
+  it('cancels the hour without undoing another window’s saved places or a new map setting', async () => {
+    await open('open:elfer');
+    const spot = S.site!;
+    const bar = find('[data-slide="bar:main"]');
+    const t = S.t;
+    pointer(bar, 'pointerdown', 385, 820);
+    pointer(bar, 'pointermove', 370, 820);
+    expect(S.t).not.toBe(t);
+    S.saved = [spot];
+    const opacity = 0.37;
+    S.map.opacity = opacity;
+    pointer(bar, 'pointercancel', 365, 820);
+    await settle();
+    expect([S.t, S.saved, S.map.opacity]).toEqual([t, [spot], opacity]);
+  });
   it('stops the film with a touch, also one that the system cancels', async () => {
     await open('play');
     await pass(1500);

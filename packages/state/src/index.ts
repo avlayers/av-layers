@@ -218,7 +218,6 @@ export {
   ownSpeed,
   pickupPlan,
   positionNow,
-  remembered,
   reset,
   ROUTE_PAGES,
   S,

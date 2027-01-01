@@ -444,20 +444,6 @@ export const S: State = initial();
 export const assign = <T extends object>(target: T, values: Partial<T>): void => {
   Object.assign(target, values);
 };
-/** Remembers the state. The returned function puts it back, after a touch that the system has cancelled. */
-export function remembered(): () => void {
-  const { map, glide, route, xc } = S;
-  const before = { all: { ...S }, map: { ...map }, glide: { ...glide }, route: { ...route }, xc: { ...xc } };
-  return () => {
-    /* the film has stopped, and a message may be over by now */
-    const { play, message } = S;
-    assign(S, { ...before.all, play, message, xc: before.xc });
-    /* these are changed in place */
-    assign(S.map, before.map);
-    assign(S.glide, before.glide);
-    assign(S.route, before.route);
-  };
-}
 /** Puts everything back to how a first visit starts, then applies `change`. @internal */
 export function reset(change: Partial<State> = {}): void {
   /* the map on the page reads this object, so it is not replaced */

@@ -1,5 +1,6 @@
 /** The route on the map: its line in the colours of its verdicts, turnpoints to drag, and drawing by hand. */
 import { valueOf } from '@av/feed';
+import { remember } from './history.ts';
 import { trace, type MapDrag, type Stage } from '@av/map';
 import { between, isRoughAt, passingAt, simplified, wayReason, xNear, type Pos } from '@av/pilot';
 import { faiOverlay } from '@av/pilot/fai';
@@ -18,7 +19,6 @@ import {
   hasSelection,
   inViewRoute,
   pull,
-  remember,
   settle,
   snapped,
   xcSpot

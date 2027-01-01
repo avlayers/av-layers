@@ -2,6 +2,7 @@
 import { clamp } from '@av/air/math';
 import {
   DAYS,
+  S,
   endScrub,
   firstBarDay,
   holdDays,
@@ -12,7 +13,7 @@ import {
   startScrub,
   stopPlay
 } from '@av/state';
-import { explain, slider, type Touch } from '../dom/touch.ts';
+import { explain, rollback, slider, type Touch } from '../dom/touch.ts';
 import { GAP, HIGH, measuresOf, TOP } from './weekmeasures.ts';
 import { dayWords, hourWords } from './words.ts';
 
@@ -28,6 +29,7 @@ const isName = (y: number): boolean => y * HIGH < TOP - 3;
 let isOnNames = false;
 const pull = (touch: Touch): void => (isOnNames ? pickDay(touch.x) : scrubTo(...timeAt(touch.x, Number(touch.arg))));
 slider('weekline', {
+  snapshot: () => rollback(S, 't'),
   start(touch) {
     isOnNames = isName(touch.y);
     if (isOnNames) {

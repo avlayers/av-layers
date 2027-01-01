@@ -4,7 +4,7 @@ import { metresTo, type Pos } from '@av/pilot';
 import { clamp } from '@av/air/math';
 import { beat, film, isIn3d, isInView, render, S, stopPlay, type Pane } from '@av/state';
 import { WING_MARK } from '@av/charts';
-import { slider, type Touch } from '../dom/touch.ts';
+import { rollback, slider, type Touch } from '../dom/touch.ts';
 import { flyTo, isFlying } from './camera.ts';
 import { mapHour, type Extra } from './tools.ts';
 
@@ -30,6 +30,7 @@ export function rides(pane: Pane, ride: Ride): Ride {
     if (all !== null) move(under(x * w, w, all));
   };
   slider(pane, {
+    snapshot: () => (pane === 'route' ? rollback(S.route, 'along', 'selected') : rollback(S.glide, 'along')),
     sideways: true,
     start(touch) {
       stopPlay();

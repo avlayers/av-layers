@@ -63,13 +63,14 @@ import {
   type RouteStep,
   type SavedRoute
 } from '@av/state';
-import { DIAL_PX, inSteps, slider } from '../dom/touch.ts';
+import { DIAL_PX, inSteps, rollback, slider } from '../dom/touch.ts';
 import { flyTo, inSight, isFlying } from '../map/camera.ts';
 import { launchesInView, readLaunches } from '../map/launches.ts';
 import { nameOfLine } from '../map/near.ts';
 import { hidesMap } from '../parts/pane/index.ts';
 import { requestPlace } from '../places/open.ts';
 import { forgetDays } from './days.ts';
+import { remember, restore, UNDO } from './history.ts';
 import { reliefOf, routeSpeedNow, selectedPlace, wingNow } from './flight.ts';
 import { moveWing } from './wing.ts';
 
@@ -174,15 +175,6 @@ function lay(points: readonly Pos[], { points: prev, along }: Pick<RouteStep, 'p
     along !== null && points.length > 1 ? metresTo(points, placeOn(prev, along), { metres: along, within: 0 }) : null;
   assign(S.route, { points, controlled: undefined, along: wing, given: S.route.given && points.length === 1 });
 }
-const MAX_UNDO = 30;
-/** The undo of a message about a route. */
-const UNDO = 'route-undo';
-/** Stores the current route for undo. A message that offers to undo the step before it goes. */
-export function remember(extra?: Pick<RouteStep, 'removed' | 't'>): void {
-  if (S.message?.undo === UNDO) S.message = null;
-  const { selected: _s, drawing: _d, isDragged: _i, includeControlled: _ic, history, ...base } = S.route;
-  S.route.history = [...history, { ...base, ...extra }].slice(-MAX_UNDO);
-}
 function checkSendable(line: readonly Pos[]): boolean {
   if (isSendable(line)) return true;
   toast('route', `At most ${MAX_POINTS} turnpoints, ${format().distance(MAX_LENGTH_M)}`);
@@ -193,17 +185,6 @@ export function beginTask(points: readonly Pos[]): boolean {
   remember({ t: S.t });
   forgetDays();
   return true;
-}
-/** Takes the last step back. */
-function restore(): RouteStep | undefined {
-  const { history } = S.route;
-  const before = history.at(-1);
-  if (before) {
-    const { removed: _r, t, ...base } = before;
-    assign(S.route, { ...base, history: history.slice(0, -1), selected: null });
-    if (t !== undefined) S.t = t;
-  }
-  return before;
 }
 const hasLinked = (): boolean => !!(S.route.legSpeeds || S.route.suggestedMode);
 function detachNow() {
@@ -427,6 +408,19 @@ define({
 });
 /** A tap changes the kind of the speed, a drag sideways the speed. */
 slider('route-speed', {
+  snapshot: () =>
+    rollback(
+      S.route,
+      'speed',
+      'overGround',
+      'history',
+      'legSpeeds',
+      'launchDwellS',
+      'scheduledStartMs',
+      'scheduledRun',
+      'scheduledPolar',
+      'suggestedMode'
+    ),
   sideways: true,
   pullOnly: true,
   ...inSteps(DIAL_PX, steps => {

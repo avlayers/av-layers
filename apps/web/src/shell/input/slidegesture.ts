@@ -1,6 +1,6 @@
 /** A touch or the mouse on a slider. */
 import { TAP_PX } from '@av/map';
-import { remembered, render } from '@av/state';
+import { render } from '@av/state';
 import { sliderOf, type Slider, type Touch } from '../../dom/touch.ts';
 import type { Gesture } from './gesture.ts';
 import { cancelHold, isHeld } from './hold.ts';
@@ -13,7 +13,7 @@ export class SlideGesture implements Gesture {
   private readonly arg: string;
   private readonly from: PointerEvent;
   private last: PointerEvent;
-  private readonly restore = remembered();
+  private readonly restore: (() => void) | undefined;
 
   /** `from` is the start of the touch, if it moved before the slider took over. Returns null if the element has no slider. */
   static start(el: HTMLElement, event: PointerEvent, from = event): SlideGesture | null {
@@ -22,6 +22,7 @@ export class SlideGesture implements Gesture {
   }
   private constructor(el: HTMLElement, found: readonly [Slider, string], event: PointerEvent, from: PointerEvent) {
     [this.slider, this.arg] = found;
+    this.restore = this.slider.snapshot?.(this.arg);
     this.id = event.pointerId;
     this.el = el;
     this.from = from;
@@ -76,7 +77,7 @@ export class SlideGesture implements Gesture {
   end(event: PointerEvent | null): void {
     /* Android cancels the touch when it becomes a back swipe */
     if (event?.type === 'pointercancel') {
-      this.restore();
+      this.restore?.();
       render();
     }
     const isTap = event?.type === 'pointerup' && !this.isDrag && !isHeld();

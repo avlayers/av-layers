@@ -3,7 +3,7 @@ import type { Spot } from '@av/pilot';
 import { clamp } from '@av/air/math';
 import { beat, cursorOver, dayOf, format, hourOf, S, splitCommand, wholeHour } from '@av/state';
 import { explainedAt, touchedAt, type View } from '@av/charts';
-import { explain, slider } from '../dom/touch.ts';
+import { explain, rollback, slider } from '../dom/touch.ts';
 import { viewOf } from '../paint/view.ts';
 
 /** The height at a position in the picture, 0 to 1. */
@@ -14,6 +14,7 @@ export const heightRange = (view: View, h: number): readonly [number, number] =>
 ];
 /* a drag up or down moves the height of the values above the picture */
 slider('column', {
+  snapshot: () => rollback(S, 'probe'),
   step(by, arg) {
     if (S.site)
       S.probe = clamp(cursorOver(S.site) + by * format().turns.height, ...heightRange(viewOf(S.site), Number(arg)));
