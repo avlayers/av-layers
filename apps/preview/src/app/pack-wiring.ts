@@ -171,20 +171,27 @@ export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progres
     // `start` returns the download's promise, so this stays raised until that pass finishes.
     void ready().then(packs => (deps.signal.aborted ? undefined : start(packs))).catch(() => {}).finally(() => { passes--; });
   };
-  const runSync = (awake = false) => { begin(packs => packs.sync(awake)); };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  // A full pass covers the delayed check; an awake pass syncs only the route pack, so the check stays due.
+  const runSync = (awake = false) => { if (!awake) clearTimeout(timer); begin(packs => packs.sync(awake)); };
   // A download the panel started does not raise `passes`. Its progress does, and either one means a new check would abort it.
   const quiet = () => passes === 0 && packsProgress.peek() === null;
+  const armSync = () => {
+    clearTimeout(timer);
+    timer = setTimeout(autoSync, SYNC_DELAY_MS);
+  };
+  // A busy check comes back every `SYNC_DELAY_MS` until the running download ends, unless the link turns metered or offline.
   const autoSync = (): boolean => {
-    if (!quiet() || !follows() || !online.peek()) return false;
+    if (!follows() || !online.peek()) return false;
+    if (!quiet()) { armSync(); return false; }
     runSync();
     return true;
   };
-  let timer: ReturnType<typeof setTimeout> | undefined;
   if (tracked()) void (deps.whenReady ? deps.whenReady(deps.signal) : whenPresented(deps.signal, PRESENTED_WAIT_MS)).then(() => {
     if (deps.signal.aborted) return;
     // A device that holds packs draws its outlines, scrim and per-pack states right after first paint, including offline.
     if (hasPacks()) void ready().catch(() => {});
-    if (follows() && online.peek()) timer = setTimeout(autoSync, SYNC_DELAY_MS);
+    if (follows() && online.peek()) armSync();
   });
   // Back at the front: a download the phone's lock or another app cut short goes on at once; new runs are checked for after `REFRESH_MS`.
   // When `autoSync()` does not start a network pass (offline, metered, or busy), `session.resume()` still refreshes local expiry state.
