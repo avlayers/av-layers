@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { createLiveFeed } from '@av/feed/live';
 import { valueOf } from '@av/feed';
 import { PACK_CHANNEL } from '@av/packs/reply';
-import { buildCache, openPackStore } from '@av/packs/store';
+import { buildCache, openPackStore, sweepPackStore } from '@av/packs/store';
 import { createHeldResponder } from '@av/packs/worker';
 import { fixtureLatest, fixtureManifestV5, FIXTURE_BUILD_ID } from './forecast-fixture';
 import { waitFor } from './wait-for.js';
@@ -32,6 +32,9 @@ it.each([
   { mode: 'cold', source: 'network', replacement: false },
   { mode: 'cold without marker', source: 'network', replacement: false },
   { mode: 'cold without marker', source: 'network', replacement: true },
+  { mode: 'cold before worker control', source: 'network', replacement: false },
+  { mode: 'cold after last area deleted', source: 'network', replacement: false },
+  { mode: 'cold transient probe', source: 'network', replacement: false },
   { mode: 'cold transient read', source: 'network', replacement: false }
 ])('withdraws $source runs on $mode (replacement: $replacement)', async ({ mode, source, replacement }) => {
   let networkList = source === 'mixed', lagging = source === 'network';
@@ -102,10 +105,16 @@ it.each([
       feed.dispose();
       lagging = true;
       // A tab with the marker also checks the registry before the worker takes control.
-      if (mode === 'cold transient read') vi.spyOn(indexedDB, 'open').mockImplementationOnce(() => {
+      if (mode.startsWith('cold transient')) vi.spyOn(indexedDB, 'open').mockImplementationOnce(() => {
         throw new DOMException('Transient failure', 'UnknownError');
       });
-      feed = start(mode === 'cold without marker' ? fetchImpl : network);
+      if (mode === 'cold after last area deleted') {
+        await db.delete('packs', 'p0');
+        await sweepPackStore(db, { keys: async () => [], delete: async () => true }, now());
+        await worker.refresh();
+      }
+      const controlled = mode === 'cold without marker' || mode === 'cold after last area deleted';
+      feed = start(controlled ? fetchImpl : network);
       const seen = new Set<string>();
       await waitFor(() => {
         const result = feed.runs({ lat: 47.3, lon: 11.4 });
@@ -144,4 +153,25 @@ it.each(['empty', 'blocked'])('renews a clean profile without opening storage wh
     await waitFor(() => expect(fetch).toHaveBeenCalled());
     expect(open).not.toHaveBeenCalled();
   } finally { feed.dispose(); }
+});
+
+it('starts discovery alongside the network and bounds the wait for a blocked registry', async () => {
+  vi.spyOn(indexedDB, 'databases').mockReturnValue(new Promise(() => {}));
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ models: [row] })).mockResolvedValueOnce(Response.json(builds[0]));
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const feed = createLiveFeed({ api, fetch, now: () => Date.parse(builds[0]!.manifest.createdAt) });
+  const read = () => feed.runs({ lat: 47.3, lon: 11.4 });
+  try {
+    read();
+    await vi.advanceTimersByTimeAsync(0);
+    read();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(read().state).toBe('loading');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(valueOf(read())?.[0]?.buildId).toBe(a);
+  } finally {
+    feed.dispose();
+    vi.useRealTimers();
+  }
 });

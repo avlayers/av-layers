@@ -1,7 +1,11 @@
 /** A worker or another tab can learn of a withdrawal even if this tab never reaches the server. */
 import type { ApiClient, PinnedBuild } from '@av/client';
-import { hasPackRegistry, PACK_CHANNEL } from '@av/packs/reply';
+import { hasSavedWithdrawals, PACK_CHANNEL } from '@av/packs/reply';
 import { PACKS_KEY } from '@av/versions';
+import { waitMs } from '../../retry.ts';
+
+/** A blocked registry gets at most one retry interval before the network can answer. */
+const DISCOVERY_MS = 1000;
 
 export function watchWithdrawals(api: ApiClient, now: () => number, isListStored: () => boolean, signal?: AbortSignal) {
   if (!signal || !('indexedDB' in globalThis)) return;
@@ -26,13 +30,16 @@ export function watchWithdrawals(api: ApiClient, now: () => number, isListStored
   // A network-only tab can wake after missing both the marker and a broadcast.
   // Check in parallel so a blocked database listing cannot stall network renewal.
   const discover = async () => {
-    if ((await hasPackRegistry()) && !signal.aborted) snapshot ??= read();
+    const found = await hasSavedWithdrawals()
+      .catch(hasSavedWithdrawals)
+      .catch(() => false);
+    if (found && !signal.aborted) snapshot ??= read();
   };
   const check = (build?: PinnedBuild) => {
     if (build && snapshot) return snapshot;
     if (snapshot || build?.fromDevice || isListStored() || marked()) snapshot = read();
     else if (!build) void discover();
-    return snapshot;
+    return snapshot ?? (build && initial);
   };
   try {
     const channel = new BroadcastChannel(PACK_CHANNEL);
@@ -46,5 +53,6 @@ export function watchWithdrawals(api: ApiClient, now: () => number, isListStored
   // Start alongside the first network requests. A lagging server can still name
   // the run withdrawn before this tab opened, so wait before publishing any run.
   if (marked()) snapshot = read();
+  const initial = snapshot ?? Promise.race([discover(), waitMs(DISCOVERY_MS)]).then(() => snapshot);
   return check;
 }
