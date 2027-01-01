@@ -140,9 +140,9 @@ export function isBeyond(goal: Pos, inAir?: { readonly t: number; readonly air: 
   const calm = calmNow();
   if (!calm) return false;
   if (isPastGround(calm, goal)) return true;
+  /* a goal past the largest search is so far that the range was searched over the ground beyond */
   const wind = inAir && windAlong(inAir.air, inAir.t);
-  const relief = wind && valueOf(reliefAround(calm.at));
-  return !!relief && leavesGround({ ...calm, relief, wind }, goal);
+  return !!wind && leavesGround({ ...calm, wind }, goal);
 }
 
 /* ---- the goal ---- */

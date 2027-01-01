@@ -240,15 +240,18 @@ export function bestGlide(
 /**
  * Whether the straight line to a goal past the ground of the largest search leaves that ground high enough, in the wind of the start: then,
  * as for a range that reaches its edge, nothing tells if the goal is in reach. One line, so that every hour can ask; a way around that the
- * line cannot fly is not looked for.
+ * line cannot fly is not looked for. The grid is that of a fine search: a rough one has the same edge, in cells twice as large.
  */
 export function leavesGround(start: GlideStart, goal: Pos): boolean {
   const cell = CELL * MAX_SCALE;
   if (!isPastGrid({ ...start, cell, side: SIDE }, goal)) return false;
   const [[x, y], [gx, gy]] = [start.at, goal];
-  const share = (SIDE * cell) / Math.max(Math.abs(gx - x), Math.abs(gy - y));
+  /* to the middle of the last cell, whose ground is read */
+  const share = ((SIDE - 0.5) * cell) / Math.max(Math.abs(gx - x), Math.abs(gy - y));
   const edge: Pos = [x + (gx - x) * share, y + (gy - y) * share];
-  return flyAlong(start, [start.at, edge], false).arrivalHeight >= start.goalHeight;
+  /* the flight goes on through ground it touches */
+  const flown = flyAlong(start, [start.at, edge], false);
+  return !flown.contact && flown.arrivalHeight >= start.goalHeight;
 }
 /** Whether the straight line to a goal ends high enough in a wind, over any ground. If not, a way around is worth a search only in another wind. */
 export const isInRange = (calm: GlideMap, goal: Pos, wind: AreaWind): boolean =>
