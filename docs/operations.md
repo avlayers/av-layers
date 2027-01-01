@@ -155,7 +155,11 @@ deploys, unless production already serves its commit or a later one.
 3. The built app and the live app are checked in Chromium against the API that is live. If the
    live app already fails there, the deploy warns and skips the later checks of the old app.
 4. The API deploys and has to serve every model that it served before. After a failed check
-   it tries once more, then rolls back.
+   it tries once more, then rolls back. When the live Worker already runs the same bundle,
+   config and airspace (its `AV_API_CODE`) and is the newest upload, it stays, so its Workers Cache stays warm (#2529),
+   and only the Pages checks run. `/healthz` and the catalog then name the release that last
+   changed the API; forecast builds and this supersede check also read the site's marker. A
+   dashboard edit of the Worker lasts until the next release that changes the API.
 5. The live app is checked against the new API when it passed step 3.
 6. The upload is staged to the `prewarm` preview branch and checked (`/`, `/launches`, `/v2/`
    and every chunk their modules reference) so all content-hashed files exist at the edge before
@@ -212,10 +216,11 @@ then deploy the same code as a new version, with `CLOUDFLARE_API_TOKEN` and `CLO
 cd apps/api && date +%s | pnpm exec wrangler secret put AV_CACHE_FLUSH --env production
 ```
 
-The API never reads `AV_CACHE_FLUSH`. If Wrangler says the latest version is not deployed (after
-a rolled-back deploy), run `deploy.yml` instead. A `wrangler rollback` returns to a version whose
-cache can still hold the build. A `rollback` of the pointer needs no flush: the build stays
-retained, and open tabs move to the new pointer.
+The API never reads `AV_CACHE_FLUSH`. If Wrangler says the latest version is not deployed, the last
+deploy was rolled back: deploying a fix makes the new version. A `wrangler rollback` returns to a
+version whose cache can still hold the build; the next deploy makes a new version, because a Worker
+rolled back past a newer upload is never kept. A `rollback` of the pointer needs no flush: the build
+stays retained, and open tabs move to the new pointer.
 
 ## Check a failure
 
