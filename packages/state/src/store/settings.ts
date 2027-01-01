@@ -6,7 +6,7 @@ import { isLayer } from '../link/index.ts';
 import { assign, DRAWINGS, OPACITY, OVERLAYS, S, type GlideSettings, type State } from '../state.ts';
 import { ownValue } from './borrowed.ts';
 import { each, flag, within, type Reader } from './readers.ts';
-import { fieldsIn, fieldsOf, type Entry } from './storage.ts';
+import { fieldsIn, fieldsOf, mergeFields, type Entry } from './storage.ts';
 
 const limits = each<Omit<Limits, 'step'>>({
   wind: within(LIMIT_RANGES.wind),
@@ -71,6 +71,7 @@ export const SETTINGS: readonly Entry[] = [
     isShared: true,
     isUserData: true,
     write: () => textOf(pilotNow()),
+    merge: (before, own, latest) => JSON.stringify(mergeFields(fieldsIn(before), fieldsIn(own), fieldsIn(latest))),
     read(text) {
       const fields = fieldsIn(text);
       assign(S, pilotReader(fields, S));

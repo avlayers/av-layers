@@ -11,13 +11,15 @@ export function localStore(): Store | null {
     return null;
   }
 }
-export function read(store: Store | null, key: string): string | null {
+/** Missing is null. Inaccessible is undefined, so a failed sync never clears good data. */
+export function tryRead(store: Store | null, key: string): string | null | undefined {
   try {
     return store?.getItem(key) ?? null;
   } catch {
-    return null;
+    return undefined;
   }
 }
+export const read = (store: Store | null, key: string): string | null => tryRead(store, key) ?? null;
 /** Null removes the entry. Returns false if the browser did not store it. */
 export function write(store: Store | null, key: string, value: string | null): boolean {
   if (!store) return value === null;
@@ -42,6 +44,20 @@ function parsed(text: string | null): unknown {
 }
 /** Parses an object. Any other text counts as empty. */
 export const fieldsIn = (text: string | null): Fields => fieldsOf(parsed(text));
+function list(text: string | null): readonly unknown[] {
+  const rows = parsed(text);
+  return Array.isArray(rows) ? rows : [];
+}
+/** Keep unrelated edits from other windows, including fields only the other version knows. */
+export function mergeFields(base: unknown, own: unknown, latest: unknown): Fields {
+  const before = fieldsOf(base);
+  const local = fieldsOf(own);
+  const merged = { ...fieldsOf(latest) };
+  for (const key of Object.keys({ ...before, ...local })) {
+    if (JSON.stringify(before[key]) !== JSON.stringify(local[key])) merged[key] = local[key];
+  }
+  return merged;
+}
 /** A stored list. Rows in an unknown format are written back unchanged. */
 export class Rows<T> {
   private readonly rowIn: (row: unknown) => T | null;
@@ -51,12 +67,10 @@ export class Rows<T> {
     this.rowIn = rowIn;
   }
   read(text: string | null): readonly T[] {
-    const list = parsed(text);
-    const all: readonly unknown[] = Array.isArray(list) ? list : [];
     this.isStored = text !== null;
     const rows: T[] = [];
     const unknown: unknown[] = [];
-    for (const row of all) {
+    for (const row of list(text)) {
       const value = this.rowIn(row);
       if (value === null) unknown.push(row);
       else rows.push(value);
@@ -70,18 +84,19 @@ export class Rows<T> {
       const value = this.rowIn(row);
       return value === null ? undefined : id(value);
     };
-    function list(text: string | null): readonly unknown[] {
-      const rows = parsed(text);
-      return Array.isArray(rows) ? rows : [];
-    }
+    const byId = (text: string | null) => new Map(list(text).map(row => [key(row), row]));
     return (before, own, latest) => {
-      const base = new Map(list(before).map(row => [key(row), JSON.stringify(row)]));
-      const local = new Map(list(own).map(row => [key(row), row]));
-      const changed = new Map([...local].filter(([k, row]) => k !== undefined && base.get(k) !== JSON.stringify(row)));
-      const rest = list(latest).filter(row => {
+      const base = byId(before);
+      const local = byId(own);
+      const changed = new Map(
+        [...local].filter(([k, row]) => k !== undefined && JSON.stringify(base.get(k)) !== JSON.stringify(row))
+      );
+      const rest: unknown[] = [];
+      for (const row of list(latest)) {
         const k = key(row);
-        return k === undefined || (!changed.has(k) && (!base.has(k) || local.has(k)));
-      });
+        if (k !== undefined && changed.has(k)) changed.set(k, mergeFields(base.get(k), changed.get(k), row));
+        else if (k === undefined || !base.has(k) || local.has(k)) rest.push(row);
+      }
       return JSON.stringify([...changed.values(), ...rest]);
     };
   }

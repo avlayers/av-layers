@@ -154,6 +154,30 @@ describe('two windows', () => {
     expect(S.saved.map(spot => spot.name)).toEqual(['Mine', 'Renamed', 'New']);
     expect(syncWindows(store)).toBe(false);
   });
+  it('keep a newer wind setting when renaming the same place', () => {
+    const a = { name: 'A', lat: 47, lon: 11, own: true, wind: 300 };
+    const { store, json } = phoneWith({ [PLACES]: JSON.stringify([a]) });
+    open(store);
+    S.saved = [pin('Mine')];
+    elsewhere(store, PLACES, [{ ...a, wind: 762 }]);
+    expect(save(store)).toBe(true);
+    expect(json(PLACES)).toEqual([{ ...a, name: 'Mine', wind: 762 }]);
+  });
+  it('never interpret a failed read as a removal', () => {
+    const { store } = phoneWith({ [PLACES]: JSON.stringify([{ name: 'A', lat: 47, lon: 11 }]) });
+    open(store);
+    const blocked = {
+      ...store,
+      getItem() {
+        throw new Error('blocked');
+      }
+    };
+    expect(syncWindows(blocked)).toBe(false);
+    expect(S.saved[0]?.name).toBe('A');
+    S.saved = [pin('Mine')];
+    expect(save(blocked)).toBe(false);
+    expect(save(store)).toBe(true);
+  });
   it('retain both saved routes on retry after a failed concurrent write', () => {
     const { store, json } = phoneWith();
     open(store);
@@ -173,6 +197,16 @@ describe('two windows', () => {
     expect(save(store)).toBe(true);
     expect(json(ROUTES)).toEqual([{ ...other, name: 'Mine', id: 'a' }, other]);
     expect(S.routes.map(route => route.id)).toEqual(['a', 'b']);
+  });
+  it('preserve each window’s changes to different pilot settings', () => {
+    const { store, json } = phoneWith();
+    open(store);
+    S.hasNoLetterKeys = true;
+    const other = { words: true, limits: STRICT, hasLimits: true };
+    elsewhere(store, PILOT, other);
+    expect(save(store)).toBe(true);
+    expect(json(PILOT)).toEqual({ ...other, hasNoLetterKeys: true });
+    expect([S.words, S.limits, S.hasLimits]).toEqual([true, STRICT, true]);
   });
   it('share limits but not the map', () => {
     const { store, json } = phoneWith();
