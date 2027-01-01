@@ -2,14 +2,15 @@
 import type { ApiClient, PinnedBuild } from '@av/client';
 import { PACK_CHANNEL } from '@av/packs/reply';
 import { PACKS_KEY } from '@av/versions';
-export const loadAreaEngine = () => import('./index.ts');
+export const loadAreaEngine = () =>
+  import('./index.ts').then(({ createLiveAreas, mergeWithdrawals }) => ({ createLiveAreas, mergeWithdrawals }));
 
 export function watchWithdrawals(api: ApiClient, now: () => number, isListStored: () => boolean, signal?: AbortSignal) {
   if (!signal || !('indexedDB' in globalThis)) return;
   const read = async (): Promise<void> => {
     try {
-      const areas = await loadAreaEngine();
-      await areas.mergeWithdrawals(api, now, signal);
+      const { mergeWithdrawals } = await loadAreaEngine();
+      await mergeWithdrawals(api, now, signal);
     } catch {
       /* Blocked storage must not prevent reading the live catalogue. */
     }

@@ -23,7 +23,7 @@ import { Phone } from './Phone.tsx';
 import { isDarkPage } from '../paint/look.ts';
 
 /** The wide layout is loaded only on wide screens. */
-const wide = part(async () => (await import('./wide/Wide.tsx')).Wide);
+const wide = part(() => import('./wide/Wide.tsx').then(m => m.Wide));
 function WideLayout() {
   const Wide = usePart(wide);
   return Wide && <Wide />;

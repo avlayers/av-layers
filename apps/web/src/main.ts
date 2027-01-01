@@ -41,7 +41,7 @@ function run(root: HTMLElement): void {
       airspace: import.meta.env.VITE_AIRSPACE ?? '',
       memory,
       landAfter: settled,
-      offline: async () => (await import('./shell/offline.ts')).host,
+      offline: () => import('./shell/offline.ts').then(m => m.host),
       isMoving: isMapMoving
     })
   );
@@ -63,7 +63,7 @@ function run(root: HTMLElement): void {
     },
     async ground(look) {
       await settled;
-      return (await loadWithRetry(async () => (await import('./map/land.ts')).land))(look);
+      return (await loadWithRetry(() => import('./map/land.ts').then(m => m.land)))(look);
     },
     settled
   });

@@ -111,7 +111,7 @@ export default defineConfig(({ command, mode }) => ({
         chunkFileNames: chunkNames('w'),
         entryFileNames: 'assets/w-[hash].js',
         // Combine tiny shared chunks while keeping XC overlays separate.
-        experimentalMinChunkSize: 1200,
+        experimentalMinChunkSize: 1024,
         hoistTransitiveImports: false,
         onlyExplicitManualChunks: true,
         manualChunks: id => (MAPLIBRE.test(id.replaceAll('\\', '/')) ? 'maplibre' : undefined)

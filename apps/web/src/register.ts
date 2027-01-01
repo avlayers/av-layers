@@ -4,30 +4,31 @@ import type { ComponentType } from 'preact';
 import type { MorePage } from './pages/more/index.ts';
 import { registerViews, type Views } from './parts/panes.ts';
 import { part } from './parts/lazy.ts';
+import { onDemand } from './map/overlay.ts';
 import { xcFinder } from './route/finder.ts';
 
 export const panes: Views['panes'] = {
-  launch: part(() => import('./launch/Launch.tsx').then(({ launchPane }) => launchPane)),
-  board: part(() => import('./board/Board.tsx').then(({ boardPane }) => boardPane)),
-  layers: part(() => import('./layers/Layers.tsx').then(({ layersPane }) => layersPane)),
-  glide: part(() => import('./glide/Glide.tsx').then(({ glidePane }) => glidePane)),
-  route: part(() => import('./route/Route.tsx').then(({ routePane }) => routePane)),
-  zone: part(() => import('./zone/Zone.tsx').then(({ zonePane }) => zonePane)),
-  frame: part(() => import('./offline/Frame.tsx').then(({ framePane }) => framePane))
+  launch: part(() => import('./launch/Launch.tsx').then(m => m.launchPane)),
+  board: part(() => import('./board/Board.tsx').then(m => m.boardPane)),
+  layers: part(() => import('./layers/Layers.tsx').then(m => m.layersPane)),
+  glide: part(() => import('./glide/Glide.tsx').then(m => m.glidePane)),
+  route: part(() => import('./route/Route.tsx').then(m => m.routePane)),
+  zone: part(() => import('./zone/Zone.tsx').then(m => m.zonePane)),
+  frame: part(() => import('./offline/Offline.tsx').then(m => m.framePane))
 };
-export const relief: Views['relief'] = part(() => import('./relief/Relief.tsx').then(({ reliefParts }) => reliefParts));
-const more = (id: MorePage) => () => import('./pages/more/index.ts').then(({ PAGES }) => PAGES[id]);
+export const relief: Views['relief'] = part(() => import('./relief/Relief.tsx').then(m => m.reliefParts));
+const more = (id: MorePage) => () => import('./pages/more/index.ts').then(m => m.PAGES[id]);
 function page(name: string, load: () => Promise<ComponentType>) {
   return { name, view: part(load) };
 }
 export const pages: Views['pages'] = {
-  search: page('Search', () => import('./pages/search/Search.tsx').then(({ Search }) => Search)),
-  offline: page('Offline areas', () => import('./offline/Offline.tsx').then(({ Offline }) => Offline)),
-  share: page('Share', () => import('./share/Share.tsx').then(({ Share }) => Share)),
-  pickup: page('Pickup', () => import('./share/Pickup.tsx').then(({ Pickup }) => Pickup)),
-  shared: page('Shared forecast', () => import('./share/Shared.tsx').then(({ Shared }) => Shared)),
-  guide: page('Guide', () => import('./guide/Guide.tsx').then(({ Guide }) => Guide)),
-  settings: page('Settings', () => import('./pages/settings/Settings.tsx').then(({ Settings }) => Settings)),
+  search: page('Search', () => import('./pages/search/Search.tsx').then(m => m.Search)),
+  offline: page('Offline areas', () => import('./offline/Offline.tsx').then(m => m.Offline)),
+  share: page('Share', () => import('./share/Share.tsx').then(m => m.Share)),
+  pickup: page('Pickup', () => import('./share/Pickup.tsx').then(m => m.Pickup)),
+  shared: page('Shared forecast', () => import('./share/Shared.tsx').then(m => m.Shared)),
+  guide: page('Guide', () => import('./guide/Guide.tsx').then(m => m.Guide)),
+  settings: page('Settings', () => import('./pages/settings/Settings.tsx').then(m => m.Settings)),
   keys: page('Keyboard shortcuts', more('keys')),
   sources: page('Data sources', more('sources')),
   privacy: page('Privacy', more('privacy')),
@@ -50,7 +51,6 @@ defineLazy(['wipe'], () => import('./shell/wipe.ts'));
 
 /** Loads one after the other while the app is idle, so they open at once and work offline. */
 export async function warmUp(): Promise<void> {
-  for (const view of [...Object.values(panes), ...Object.values(pages).map(entry => entry.view), relief])
+  for (const view of [...Object.values(panes), ...Object.values(pages).map(entry => entry.view), relief, onDemand])
     await view.load().catch(() => {});
-  await import('./map/ondemand.ts').catch(() => {});
 }

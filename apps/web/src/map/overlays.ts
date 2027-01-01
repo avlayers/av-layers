@@ -1,10 +1,11 @@
 /** Overlays of the map: name, icon and data source, for the picker and for the sign of missing data. */
-import { lackOf, worstLack, type Reading } from '@av/feed';
+import { LOADING, lackOf, worstLack, type Reading } from '@av/feed';
 import { isIn3d, OVERLAYS, S, viewBox, viewFeed, type Overlay } from '@av/state';
 import type { IconName } from '@av/tokens/icons';
 import { isMapHidden } from '../parts/pane/index.ts';
 import { fieldAt, linesReading, windReading } from './fields.ts';
 import { launchReadings } from './launches.ts';
+import { onDemand } from './overlay.ts';
 import { mapHour } from './tools.ts';
 
 interface OverlayInfo {
@@ -36,7 +37,10 @@ export const OVERLAY_INFO: Readonly<Record<Overlay, OverlayInfo>> = {
     name: 'Airspace',
     label: 'Airspace',
     icon: 'air',
-    from: () => [viewFeed().airspace(viewBox())],
+    from: () => {
+      const zones = viewFeed().airspace(viewBox());
+      return isIn3d() || onDemand.value ? [zones] : [zones, LOADING];
+    },
     hint: 'Zoom in for airspace'
   },
   meeting: {

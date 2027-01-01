@@ -23,9 +23,10 @@ import { coversNow } from './covers.ts';
 import { layerAt, sampleStep, xcHour } from './fields.ts';
 import { drawSmallLaunches, placeLaunches } from './launchmarks.ts';
 import { updateLaunches, type Shown } from './launches.ts';
-import { drawAirspace, drawConvergence } from './lines.ts';
+import { drawConvergence } from './convergence.ts';
 import { Marks, type PlacedExtra } from './Marks.tsx';
-import { isFlatMapVisible, isScreenLoading, overlay, playWind, weatherOverlay } from './loading.ts';
+import { isFlatMapVisible, isScreenLoading, playWind, weatherOverlay } from './loading.ts';
+import { onDemand, overlay } from './overlay.ts';
 import { drawNoData } from './nodata.ts';
 import { isDarkMap, landNow } from '../paint/look.ts';
 import { drawShade } from './shade.ts';
@@ -40,8 +41,7 @@ const RIM = 10;
 
 const square = (x: number, y: number, half: number): Rect => [x - half, y - half, x + half, y + half];
 
-const onDemand = overlay(() => import('./ondemand.ts').then(({ ON_DEMAND }) => ON_DEMAND));
-const xcOverlays = overlay(() => import('./xc.ts').then(({ XC_OVERLAYS }) => XC_OVERLAYS));
+const xcOverlays = overlay(() => import('./xc.ts').then(m => m.XC_OVERLAYS));
 /* nothing loads ahead before the screen has, so the start does not wait for it; a failure is tried again a minute later */
 let ahead: (() => void) | undefined;
 let loadingAhead = false;
@@ -50,8 +50,8 @@ function lookAhead(): void {
   if (loadingAhead || isSavingData() || isScreenLoading()) return;
   loadingAhead = true;
   import('./ahead.ts').then(
-    ({ lookAhead: look }) => {
-      ahead = look;
+    m => {
+      ahead = m.lookAhead;
       render();
     },
     () =>
@@ -80,7 +80,7 @@ function paintSheets(stage: Stage): void {
   const xcField = layer === 'xc' ? valueOf(layerAt('xc', xcHour())) : null;
   const xc = xcOverlays.prepare(!!xcField);
   if (xcField) xc?.drawXcHazard(stage, xcField, onLand);
-  drawAirspace(stage);
+  drawingsIf(S.map.airspace)?.drawAirspace(stage);
   for (const tool of [...toolsBelow(), openTool()]) tool?.under?.(stage);
   drawConvergence(stage);
   weather?.drawWeather(stage, onColours);
