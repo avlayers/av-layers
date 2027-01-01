@@ -46,7 +46,7 @@ of stylesheets for months.
 - If the build of v2 fails during a deploy, v1 deploys without it.
 - A change of a link parameter, storage key or API field has to pass the
   comparison with v1.
-- Only v1 can save offline areas. Its service worker serves them to both apps.
+- Both apps save offline areas with `@av/packs`; one service worker serves them.
 
 ## Revisit when
 

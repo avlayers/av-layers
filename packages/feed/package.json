@@ -18,6 +18,7 @@
     "@av/pilot": "workspace:*",
     "@av/soaring": "workspace:*",
     "@av/thermodynamics": "workspace:*",
+    "@av/versions": "workspace:*",
     "@mapbox/vector-tile": "3.0.0",
     "pbf": "5.1.2"
   },

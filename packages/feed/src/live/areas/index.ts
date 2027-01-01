@@ -1,0 +1,361 @@
+/**
+ * Offline areas of the live feed, from `@av/packs`: the engine that v1 runs too, over the same database and service worker. Its own chunk,
+ * which only a page that reads the areas loads.
+ */
+import type { GeographicBounds } from '@av/contracts/geometry';
+import { browserEnvironment, packFetch } from '@av/packs/browser';
+import { readPolicy } from '@av/packs/policy';
+import { ROUTE_PACK } from '@av/packs/ids';
+import { packRouteDays } from '@av/packs/route';
+import { createPacks as createAreaPacks, followsSaved, type Packs, type PacksState } from '@av/packs/session';
+import { hasRoom } from '@av/packs/sizing';
+import { covering, fallbackCycle, listOrder, packStatus, type Kept } from '@av/packs/status';
+import { keptUntil, packAsOf, packCoverage, packMap, packRetained, servedBuilds, type Pack } from '@av/packs/store';
+import { POLICY_KEY } from '@av/versions';
+import { MINUTE_MS } from '@av/air/math';
+import { xy, type Box, type Pos } from '@av/pilot';
+import type { Areas, Extent, SavedArea, Weight } from '../../areas.ts';
+import { boundsOf } from '../../bounds.ts';
+import { blank, LOADING, ready, type Reading } from '../../reading.ts';
+
+/** What the app gives the engine: its service worker, its settings and its link. */
+export interface OfflineHost {
+  /** Registers the worker and lets it claim the page, or removes it and what it stored. */
+  worker(wanted: boolean): Promise<void>;
+  /** Whether a worker serves the page. */
+  serving(): boolean;
+  /** Calls `listen` whenever another worker starts to serve the page; null stops. */
+  watchServing(listen: (() => void) | null): void;
+  readonly settings: { read(key: string): string | null; write(key: string, value: string | null): void };
+  /** Whether the browser tells a Wi-Fi link from a cellular one. */
+  readonly knowsWifi: boolean;
+  /** Whether a download runs, so that a new version does not reload the page under it. */
+  holdReloads(busy: boolean): void;
+  /** Takes what stops every download and closes the database, which a wipe awaits before it deletes them. */
+  stopWith(stop: () => Promise<void>): void;
+}
+interface AreaOptions {
+  readonly api: string;
+  readonly airspaceTag: string;
+  readonly host: OfflineHost;
+  /** Whether the screen waits for a forecast: downloads wait for it. */
+  readonly foreground: () => boolean;
+  readonly isOnline: () => boolean;
+  readonly onChange: () => void;
+  readonly now?: () => number;
+  /** The session to read, for tests. */
+  readonly packs?: Packs;
+}
+/** Longest wait for an estimate, ms. */
+const ESTIMATE_MS = 60_000;
+/** Longest wait for a stopped download to end, ms. */
+const STOP_MS = 5000;
+
+const boxOf = ([west, south, east, north]: GeographicBounds): Box =>
+  [...xy(north, west), ...xy(south, east < west ? east + 360 : east)] as Box;
+const FOLLOWS = { route: 'route', site: 'launch' } as const;
+const followOf = (pack: Pack): SavedArea['follows'] =>
+  followsSaved(pack) ? FOLLOWS[pack.id === ROUTE_PACK ? 'route' : 'site'] : null;
+
+/** A frame that was kept and does not list yet: it waits. */
+const pendingPack = (id: string, name: string, bounds: GeographicBounds, now: number): Pack => ({
+  id,
+  name,
+  bounds,
+  detail: [],
+  createdAt: now,
+  builds: []
+});
+
+/** What every area of one read is measured against. */
+interface Moment {
+  readonly state: PacksState;
+  readonly at: number;
+  readonly served: ReadonlyMap<string, string>;
+  readonly serving: boolean;
+  readonly airspaceTag: string;
+  readonly pending: Pack | null;
+  /** Deleted, and listed no more. */
+  readonly dropped: ReadonlySet<string>;
+  readonly progress: number | null;
+}
+const statusIn = (pack: Pack, m: Moment) =>
+  pack === m.pending ? 'waiting' : packStatus(pack, m.state, m.at, m.served, m.serving, m.airspaceTag);
+function areaOf(pack: Pack, m: Moment): SavedArea {
+  const { at, served, serving } = m;
+  const status = statusIn(pack, m);
+  const held = pack.builds.filter(build => build.held);
+  const days = pack.line ? packRouteDays(pack, at, served) : undefined;
+  const line = pack.line?.map(({ lat, lon }): Pos => xy(lat, lon));
+  return {
+    id: pack.id,
+    name: pack.name,
+    extent: line ? { line } : { box: boxOf(pack.bounds) },
+    status,
+    progress: status === 'active' ? m.progress : null,
+    heldFor(model) {
+      const box = serving ? packCoverage(pack, served, at, model) : null;
+      return box && { box: boxOf(box) };
+    },
+    made: packAsOf(pack),
+    until: held.length ? Math.max(...held.map(keptUntil)) : null,
+    cycle: fallbackCycle(pack, m.state.packs, at, served),
+    retained: packRetained(pack),
+    map: packMap(pack),
+    windgrams: pack.points?.length ?? 0,
+    routeDays: pack.line ? { held: days?.held ?? 0, total: days?.total ?? 0 } : null,
+    follows: followOf(pack)
+  };
+}
+const inside = ([x0, y0, x1, y1]: Box, [x, y]: Pos): boolean => x >= x0 && x <= x1 && y >= y0 && y <= y1;
+
+/** The list, the storage and what covers a frame, at one moment. */
+function areasIn(m: Moment, kept: Kept | null, host: OfflineHost): Omit<Areas, 'weigh' | keyof Commands> {
+  const { state, at, served, serving, airspaceTag, pending } = m;
+  /* a deleted area neither lists nor covers a frame */
+  const stored = m.dropped.size ? state.packs.filter(pack => !m.dropped.has(pack.id)) : state.packs;
+  const held = stored === state.packs ? state : { ...state, packs: stored };
+  const listed = pending ? [pending, ...stored] : stored;
+  return {
+    list: listOrder(listed, pack => statusIn(pack, m)).map(pack => areaOf(pack, m)),
+    room: state.quota,
+    used: state.usage,
+    persisted: state.persisted,
+    full: state.failed === 'full',
+    busy: state.busy || pending !== null,
+    policy: readPolicy(host.settings.read),
+    knowsWifi: host.knowsWifi,
+    covering: extent =>
+      'box' in extent
+        ? (covering(held, boundsOf(extent.box), kept, at, served, serving, airspaceTag)?.status ?? null)
+        : null,
+    forLaunch(point) {
+      const pack = stored.find(one => followOf(one) === 'launch' && inside(boxOf(one.bounds), point));
+      return pack ? areaOf(pack, m) : null;
+    }
+  };
+}
+type Commands = Pick<Areas, 'keep' | 'refresh' | 'stop' | 'retry' | 'drop' | 'choose'>;
+
+/** Rejects when `signal` aborts, also while the estimate waits on a run that ignores it. */
+const until = <T>(work: Promise<T>, signal: AbortSignal): Promise<T> =>
+  Promise.race([
+    work,
+    new Promise<never>((_, fail) => signal.addEventListener('abort', () => fail(signal.reason), { once: true }))
+  ]);
+
+/**
+ * The size of the last frame, until the list or the storage changes, or the link comes back after a failure. A new
+ * frame stops the estimate of the one before.
+ */
+function createWeights(packs: Packs, isOnline: () => boolean, changed: () => void) {
+  let last: { key: string; size: Reading<Weight>; online: boolean; stop: AbortController } | null = null;
+  /* a download reports its storage every 2 s */
+  const facts = ({ packs: list, usage, quota, busy }: PacksState): readonly unknown[] =>
+    busy ? [list] : [list, usage, quota];
+  let seen = facts(packs.state());
+  const forget = (): void => {
+    last?.stop.abort();
+    last = null;
+  };
+  return {
+    forget,
+    /** Forgets the size when the list or the storage changes, not on each progress step. */
+    seen(state: PacksState): void {
+      const now = facts(state);
+      if (now.some((value, i) => value !== seen[i])) forget();
+      seen = now;
+    },
+    weigh(extent: Extent, { usage, quota }: PacksState): Reading<Weight> {
+      if (!('box' in extent)) return blank('failed');
+      const bounds = boundsOf(extent.box);
+      const key = bounds.join();
+      if (last?.key === key && (last.size.state !== 'blank' || last.online === isOnline())) return last.size;
+      forget();
+      const stop = new AbortController();
+      const mine = { key, size: LOADING as Reading<Weight>, online: isOnline(), stop };
+      last = mine;
+      const settle = (size: Reading<Weight>): void => {
+        if (last !== mine) return;
+        mine.size = size;
+        mine.online = isOnline();
+        changed();
+      };
+      until(packs.estimate(bounds, stop.signal), AbortSignal.any([stop.signal, AbortSignal.timeout(ESTIMATE_MS)])).then(
+        size => settle(ready({ bytes: size.map + size.weather, fits: hasRoom(size, usage, quota) })),
+        () => settle(blank(isOnline() ? 'failed' : 'offline'))
+      );
+      return LOADING;
+    }
+  };
+}
+
+/** A kept frame, listed as waiting from the press until its area lists, and what covers it after. */
+function createKeeping(packs: Packs, now: () => number, changed: () => void) {
+  let pending: Pack | null = null;
+  let kept: Kept | null = null;
+  /** Deleted before they listed: removed once they list. */
+  const waiting = new Set<string>();
+  /** Deleted and not yet gone. */
+  const dropped = new Set<string>();
+  /* listed no more from the press; the id is forgotten once the area is gone */
+  const drop = (id: string): void => {
+    waiting.delete(id);
+    dropped.add(id);
+    void packs
+      .remove(id)
+      .catch(() => {})
+      .finally(() => {
+        dropped.delete(id);
+        changed();
+      });
+  };
+  return {
+    pending: () => pending,
+    dropped: () => dropped as ReadonlySet<string>,
+    kept: () => kept,
+    listed(state: PacksState): void {
+      if (pending && state.packs.some(({ id }) => id === pending!.id)) pending = null;
+      for (const id of waiting) if (state.packs.some(pack => pack.id === id)) drop(id);
+    },
+    /** Deletes an area, also one pressed that has not listed yet: it goes once it lists. */
+    drop(id: string): void {
+      if (kept?.id === id) kept = null;
+      if (pending?.id === id) {
+        pending = null;
+        waiting.add(id);
+        dropped.add(id);
+        changed();
+        return;
+      }
+      drop(id);
+      changed();
+    },
+    keep(name: string, extent: Extent): void {
+      if (!('box' in extent)) return;
+      const bounds = boundsOf(extent.box);
+      const id = crypto.randomUUID();
+      kept = { frame: bounds.join(), id };
+      pending = pendingPack(id, name, bounds, now());
+      const settled = (): void => {
+        if (pending?.id === id) pending = null;
+        if (kept?.id === id && !packs.state().packs.some(pack => pack.id === id)) kept = null;
+        if (waiting.has(id)) drop(id);
+        changed();
+      };
+      /* no saved places before the scheduler passes them: an empty list would delete the launch packs of v1 */
+      void packs.add({ id, name, bounds }).then(settled, settled);
+      changed();
+    }
+  };
+}
+
+/** Stops every download, waits for the running one to end, and closes the database. */
+async function stopAll(packs: Packs): Promise<void> {
+  packs.cancel();
+  const idle = new Promise<void>(done => packs.subscribe(state => !state.busy && done()));
+  if (packs.state().busy) await Promise.race([idle, new Promise(done => setTimeout(done, STOP_MS))]);
+  packs.dispose();
+}
+
+/** What a pilot does to the areas. Nothing passes saved places before the scheduler does (C3). */
+function commandsOf(
+  packs: Packs,
+  keeping: ReturnType<typeof createKeeping>,
+  host: OfflineHost,
+  changed: () => void
+): Commands {
+  return {
+    keep: keeping.keep,
+    refresh: id => void packs.sync(undefined, true, id).catch(() => {}),
+    stop: () => packs.cancel(),
+    retry: () => void packs.sync(undefined, true).catch(() => {}),
+    drop(id) {
+      if (!followsSaved({ id })) keeping.drop(id);
+    },
+    choose(policy) {
+      host.settings.write(POLICY_KEY, policy);
+      changed();
+    }
+  };
+}
+
+/** The areas, read again after each change and each minute. */
+export function createLiveAreas({
+  api,
+  airspaceTag,
+  host,
+  foreground,
+  isOnline,
+  onChange,
+  now = Date.now,
+  packs: given
+}: AreaOptions) {
+  let made: Areas | null = null;
+  let madeIn = NaN;
+  const changed = (): void => {
+    made = null;
+    onChange();
+  };
+  let serving = host.serving();
+  /* a worker that starts to serve the page turns its areas whole */
+  const servingChanged = (): void => {
+    serving = host.serving();
+    changed();
+  };
+  host.watchServing(servingChanged);
+  const packs =
+    given ??
+    createAreaPacks(
+      browserEnvironment({
+        api,
+        airspaceTag,
+        fetch: packFetch(foreground),
+        settings: host.settings,
+        worker: host.worker,
+        changed: servingChanged
+      })
+    );
+  const keeping = createKeeping(packs, now, changed);
+  const weights = createWeights(packs, isOnline, changed);
+  packs.subscribe(state => {
+    keeping.listed(state);
+    host.holdReloads(state.busy);
+    weights.seen(state);
+    changed();
+  });
+  const commands = commandsOf(packs, keeping, host, changed);
+  function read(): Areas {
+    const at = now();
+    if (made && Math.floor(at / MINUTE_MS) === madeIn) return made;
+    const state = packs.state();
+    const m = {
+      state,
+      at,
+      served: servedBuilds(state.packs, at),
+      serving,
+      airspaceTag,
+      pending: keeping.pending(),
+      dropped: keeping.dropped(),
+      progress: packs.progress()
+    };
+    madeIn = Math.floor(at / MINUTE_MS);
+    made = {
+      ...areasIn(m, keeping.kept(), host),
+      weigh: extent => weights.weigh(extent, state),
+      ...commands
+    };
+    return made;
+  }
+  host.stopWith(() => stopAll(packs));
+  return {
+    read,
+    dispose(): void {
+      weights.forget();
+      host.holdReloads(false);
+      host.watchServing(null);
+      host.stopWith(async () => {});
+      packs.dispose();
+    }
+  };
+}

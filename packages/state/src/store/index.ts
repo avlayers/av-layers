@@ -16,7 +16,7 @@ import { defaultUnits, UNIT_ENTRIES, useDefaultUnits } from './units.ts';
 
 export { choose, ownValue } from './borrowed.ts';
 export { PLACES } from './places.ts';
-export { localStore, write, type Store } from './storage.ts';
+export { localStore, read, write, type Store } from './storage.ts';
 
 /** Whether the device stores offline areas: v1 and v2 set `PACKS_KEY` with the first one. */
 export const keepsPacks = (): boolean => read(localStore(), PACKS_KEY) === '1';

@@ -167,7 +167,7 @@ export default tseslint.config(
   {
     // Features request URLs; only the service worker and the packs know where bytes are stored (docs/decisions/0006-service-worker.md).
     files: ['packages/**/*.{ts,tsx}', 'apps/{preview,web}/src/**/*.{ts,tsx}'],
-    ignores: ['packages/packs/src/**', 'apps/preview/src/sw/**', 'apps/preview/src/features/packs/**', 'apps/web/src/shell/{wipe,worker}.ts'],
+    ignores: ['packages/packs/src/**', 'apps/preview/src/sw/**', 'apps/preview/src/features/packs/**', 'apps/web/src/shell/{offline,wipe,worker}.ts'],
     rules: {
       'no-restricted-globals': ['error', ...OFFLINE_STORAGE],
       'no-restricted-properties': ['error', ...DEVICE_PROPERTIES]

@@ -43,6 +43,9 @@ async function clearCaches(): Promise<void> {
   await all(names.filter(name => !name.startsWith(SHELL_PREFIX)).map(name => caches.delete(name)));
 }
 async function wipe(): Promise<void> {
+  /* a running download would write the database and the caches again */
+  /* a page that cannot load the host never ran the engine either */
+  await import('./offline.ts').then(({ stopAreas }) => stopAreas()).catch(() => {});
   stopSaving();
   try {
     /* Stop the workers before deleting the caches they fill. */

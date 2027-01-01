@@ -41,6 +41,7 @@ function run(root: HTMLElement): void {
       airspace: import.meta.env.VITE_AIRSPACE ?? '',
       memory,
       landAfter: settled,
+      offline: async () => (await import('./shell/offline.ts')).host,
       isMoving: isMapMoving
     })
   );

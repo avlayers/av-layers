@@ -34,7 +34,7 @@ export { lazyUntilLoaded, loaded } from './lazy.ts';
 export { limitsNow, limitsOf, verdictAtLaunch } from './limits.ts';
 export { isStill } from './motion.ts';
 export { hasRouteBelow, isReliefLast } from './navigation.ts';
-export { isSavingData } from './net.ts';
+export { isSavingData, knowsWifi } from './net.ts';
 export { isSamePlace, launchAt, siteNow } from './placeat.ts';
 export { reasonWithValue } from './reasons.ts';
 export { CLEARANCE, isSameLine, keptRoute } from './routes.ts';

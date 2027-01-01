@@ -6,6 +6,7 @@ import { readLink } from '@av/state/link';
 import { borrowSettings, restore, type Store } from '@av/state/store';
 import { WIPE_KEY } from '@av/versions';
 import { follow } from '../src/places/follow.ts';
+import { host as offline } from '../src/shell/offline.ts';
 import { writeBack } from '../src/shell/writeback.ts';
 import { changed, feed, find, findAll, go, open, pass, press, root, said, settle, tap, textsOf, use } from './app.ts';
 import { pointer } from './hand.ts';
@@ -266,6 +267,14 @@ describe('deleting all data', () => {
       const deleted: string[] = [];
       const unregister = vi.fn(async () => true);
       const reopen = vi.spyOn(location, 'replace').mockImplementation(() => {});
+      /* a running download would write the database and the caches again */
+      let stopped = (): void => {};
+      offline.stopWith(
+        () =>
+          new Promise(resolve => {
+            stopped = resolve;
+          })
+      );
       vi.stubGlobal('caches', {
         keys: async () => ['av-shell-v1', 'av-forecast'],
         delete: async (name: string) => deleted.push(name)
@@ -283,6 +292,9 @@ describe('deleting all data', () => {
       localStorage.setItem('av.install', 'from v1');
       await open('open:elfer', 'save', 'close', 'wipe');
       await pass(REST_MS);
+      expect([deleted, localStorage.getItem('av.install')]).toEqual([[], 'from v1']);
+      stopped();
+      await pass(REST_MS);
       dispatchEvent(new Event('pagehide'));
       expect(reopen).toHaveBeenCalledWith(location.pathname);
       expect([localStorage.length, places()]).toEqual([2, '[]']);
@@ -290,5 +302,6 @@ describe('deleting all data', () => {
       expect(new Set(deleted)).toEqual(new Set(['av-forecast', expected]));
       expect(unregister).toHaveBeenCalledOnce();
     }
+    offline.stopWith(async () => {});
   });
 });
