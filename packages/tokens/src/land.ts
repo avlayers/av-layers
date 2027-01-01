@@ -1,6 +1,7 @@
 /** The styles of the land: colours by height, and colours of water, roads, borders and hill shading. */
 import { fade } from './color.ts';
 import { paint } from './palette.ts';
+import { classicStyle, type MapStyle } from './map.ts';
 
 /** Colours at heights in metres above sea level, blended in between. */
 type HeightRamp = readonly (readonly [height: number, color: string])[];
@@ -28,6 +29,8 @@ export interface LandTheme {
   readonly shading: number;
   /** Swatch in the picker. */
   readonly swatch: string;
+  /** The canvas styles on it, in place of the light or dark ones. Wind over a layer keeps the dark ones. */
+  readonly ink?: MapStyle;
 }
 
 const STONE_HEIGHTS: HeightRamp = [
@@ -104,18 +107,33 @@ const LANDS = {
     accent: '#695f50',
     swatch: '#ece0c8'
   },
+  /** The classic soaring look of v1: its relief and names. The top of the lift has the published colours (`./classic.ts`). */
   classic: {
     ...stone,
     heights: [
-      [500, '#cfe3be'],
-      [900, '#e9ebc0'],
-      [1400, '#f0dda8'],
-      [2000, '#e2be8c'],
-      [2600, '#d8b49e'],
-      [3300, '#f7f4f2']
+      [0, '#cadbb8'],
+      [350, '#d4dfc0'],
+      [900, '#e1dcb9'],
+      [1700, '#dfd0ae'],
+      [2600, '#d4bf9b'],
+      [3600, '#cab292'],
+      [4800, '#ddd6cc'],
+      [6000, '#f2efe9']
     ],
-    shading: 0.5,
-    swatch: '#c3d69b'
+    back: '#cadbb8',
+    water: '#a8c8df',
+    shore: '#7fafcb',
+    river: '#94c1e1',
+    road: '#f7f7f7',
+    roadEdge: '#dedede',
+    border: '#666666',
+    shadow: '#3f443b',
+    highlight: '#fffef9',
+    accent: '#4b5045',
+    shading: 0.56,
+    /* four colours of the published top-of-lift palette */
+    swatch: 'linear-gradient(135deg, #62cbff 0%, #35cd34 35%, #fefa02 68%, #f92d2d 100%)',
+    ink: classicStyle
   },
   sat: {
     pages: 'light',

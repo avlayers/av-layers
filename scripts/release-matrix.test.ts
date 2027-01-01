@@ -63,6 +63,14 @@ it('keeps the route weather v3 reader while a build from before v4 is retained (
   expect(row([at('20270101T000000Z-b', '2027-01-03T00:00:00.000Z')])).toMatchObject({ builds: 0, until: null });
 });
 
+it('keeps the coverage descriptor v2 reader while a build from before v3 is retained (#2113)', () => {
+  const at = (buildId: string, expiresAt: string) => ({ model: 'gfs', buildId, writer: 'w', expiresAt, packsUntil: expiresAt, stormLevel: true, star: 'v19' });
+  const row = (builds: ReturnType<typeof at>[]) => matrix(builds, 6).find(r => r.id === 'coverage descriptor v2');
+  expect(row([at('20270101T082228Z-a', '2027-01-03T08:22:28.000Z'), at('20270101T101500Z-b', '2027-01-03T10:15:00.000Z')]))
+    .toMatchObject({ builds: 1, device: false, until: '2027-01-03T08:22:28.000Z' });
+  expect(row([at('20270101T101500Z-b', '2027-01-03T10:15:00.000Z')])).toMatchObject({ builds: 0, until: null });
+});
+
 it('dates device code by the later of expiry and offline packs', () => {
   const rows = (packsUntil: string) => matrix([build('gfs', '2', {}), build('gfs', '1', { stormLevel: false, packsUntil })], 6);
   expect(rows('2026-12-20T00:00:00.000Z').find(row => row.id === 'no storm level')).toMatchObject({ builds: 1, device: true, until: '2026-12-20T00:00:00.000Z' });

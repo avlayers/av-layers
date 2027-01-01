@@ -1,6 +1,6 @@
 /**
  * Colours, line widths in px and fonts for the canvases of the map, which cannot use stylesheets.
- * `light` is for pale land, `dark` for dark land, satellite pictures and coloured layers.
+ * `light` is for pale land, `dark` for dark land, satellite pictures and wind over coloured layers, `classicStyle` for the classic style.
  */
 import { fade } from './color.ts';
 import { fontFamily, drawnScale, weights, type DrawnSize } from './sizes.ts';
@@ -38,6 +38,7 @@ const PALE = fade(WHITE, 0.87);
 const DEEP = fade(MIDNIGHT, 0.75);
 /** Lines on a coloured layer have a thinner edge. */
 const DEEP_SOFT = fade(NAVY, 0.6);
+const BLACK = '#000000';
 
 const barb = (color: string, halo: string) => ({ color, width: 1.6, halo, haloWidth: 4 });
 /** Wind trails, and thinner ones behind barbs or numbers. */
@@ -110,7 +111,13 @@ export const mapStyle = {
     } satisfies Hatching
   }
 } as const;
-export type MapStyle = (typeof mapStyle)['light' | 'dark'];
+/** Of the classic style: black names on white, as on the classic soaring maps, also over a layer. */
+export const classicStyle = {
+  ...mapStyle.light,
+  names: lettering(BLACK, fade(WHITE, 0.92), '#0a5a00'),
+  ...isobar('#0f172a', WHITE)
+} as const;
+export type MapStyle = (typeof mapStyle)['light' | 'dark'] | typeof classicStyle;
 
 /** Fonts for measuring names and values beside marks. They match the stylesheet of the marks. */
 export const markFonts = {
