@@ -79,6 +79,19 @@ it('asks for none of the cells that a place dragged over a still map passed', as
   }
   await vi.advanceTimersByTimeAsync(SETTLE_MS * 2);
   expect(sample).toHaveBeenCalledTimes(runs.length);
+  for (const [, { lat }] of sample.mock.calls) expect(lat).toBeGreaterThan(47.9);
+});
+
+it('waits a whole wait after the map is first still, so the draw after the stop comes first', async () => {
+  moving = true;
+  frame(45);
+  requests.endDraw();
+  await vi.advanceTimersByTimeAsync(SETTLE_MS - 1);
+  moving = false;
+  await vi.advanceTimersByTimeAsync(1 + FRAME_MS);
+  render(48);
+  await vi.advanceTimersByTimeAsync(SETTLE_MS * 3);
+  expect(sample.mock.calls.map(([, { lat }]) => lat)).toEqual([48, 48]);
 });
 
 it('waits again if the map moves during the wait after a stop', async () => {
