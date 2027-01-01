@@ -64,11 +64,6 @@ function routeEnd(): End | null {
   if (t === null) return { at, t: null };
   return { at, t, source: flown.stretches.every(({ wind }) => wind) ? FORECAST : NO_WIND, rough: flown.rough.at(-1)! };
 }
-/** The stated arrival goes on with the link, which only this page sends. read.ts reads it. */
-function arrivalPart(): string {
-  const arrival = statedArrival();
-  return arrival === null ? '' : `&routeArrive=${new Date(arrival).toISOString().slice(0, 16)}Z`;
-}
 /** Only for a goal that the glide reaches. */
 function glideEnd(): End | null {
   const now = S.pane === 'glide' ? glideNow() : null;
@@ -125,7 +120,7 @@ define({
     const time = roughText(timeText(inTens(end.t)), !!end.rough) + (zone && ` ${zone}`);
     const mark = end.source === NO_WIND ? ', without wind' : '';
     return sendLink(
-      linkTo({ toDriver: true }) + arrivalPart(),
+      linkTo({ toDriver: true, arrival: statedArrival() }),
       async () => `Pickup at ${nameOfTurn(end.at)}, ${time}${mark}`
     );
   }

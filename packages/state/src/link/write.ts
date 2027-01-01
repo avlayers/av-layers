@@ -14,6 +14,7 @@ import { viewParts } from './zoom.ts';
 /** Parameters in the order of the link. Undefined ones are left out. */
 type Parts = Readonly<Record<string, string | undefined>>;
 const timeText = (ms: number): string => new Date(ms).toISOString().replace('.000Z', 'Z');
+const minuteText = (ms: number): string => `${new Date(ms).toISOString().slice(0, 16)}Z`;
 /** The nearest full UTC hour, the later one at half past in time zones with half hours. Forecasts have full UTC hours. */
 const hourText = (clock: Clock, t: number): string =>
   timeText(Math.round(clock.ms(nearestHour(t)) / HOUR_MS) * HOUR_MS);
@@ -103,7 +104,7 @@ function limitParts(state: State, sent: number | undefined): Parts {
     /* Rounding the converted limit can move a warning boundary by a whole mph. */
     limits: `${toKmh(wind)},${toKmh(gust)}`,
     limitUnit: unit === METRIC.wind ? undefined : unit,
-    sent: sent === undefined ? undefined : `${new Date(sent).toISOString().slice(0, 16)}Z`
+    sent: sent === undefined ? undefined : minuteText(sent)
   };
 }
 
@@ -112,10 +113,12 @@ export interface Sending {
   readonly sent?: number;
   /** Opens the page for the driver. */
   readonly toDriver?: boolean;
+  /** The arrival that the driver was told, epoch ms, on a driver link. read.ts reads it. */
+  readonly arrival?: number | null;
   /** Active forecast run at the route start, used to check whether an XC schedule is still fresh. */
   readonly run?: Pick<Run, 'model' | 'cycle' | 'buildId'> | null;
 }
-export function writeLink(state: State, clock: Clock, { sent, toDriver = false, run }: Sending = {}): string {
+export function writeLink(state: State, clock: Clock, { sent, toDriver = false, run, arrival }: Sending = {}): string {
   const parts: Parts = {
     ...viewParts(state.map),
     t: hourText(clock, state.t),
@@ -123,7 +126,8 @@ export function writeLink(state: State, clock: Clock, { sent, toDriver = false, 
     ...windParts(state),
     ...(routeParts(state, clock, run) ?? glideParts(state) ?? placeParts(state)),
     ...limitParts(state, sent),
-    driver: flag(toDriver)
+    driver: flag(toDriver),
+    routeArrive: arrival == null ? undefined : minuteText(arrival)
   };
   const query = new URLSearchParams(
     Object.entries(parts).flatMap(([name, value]) => (value === undefined ? [] : [[name, value]]))

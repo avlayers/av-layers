@@ -1,13 +1,17 @@
 /** Writes the view to the address and to the storage once it rests, and reads what other windows have stored. */
+import { loadWithRetry } from '@av/feed';
 import { beforeDraw, clockNow, invalidate, isMapMoving, render, reset, routeRun, S, toast, watch } from '@av/state';
-import { writeLink } from '@av/state/link';
 import { save, stopSaving, syncWindows, type Store } from '@av/state/store';
 import { WIPE_KEY } from '@av/versions';
 
 const REST_MS = 260;
+type WriteLink = typeof import('@av/state/link/write').writeLink;
 export function writeBack(root: HTMLElement, store: Store | null): void {
   let waiting: ReturnType<typeof setTimeout> | undefined;
   let pending = false;
+  /* no first paint writes a link: the writer loads with the first change, and the address keeps the opened link until then */
+  let writeLink: WriteLink | undefined;
+  let loading: Promise<void> | undefined;
   const write = (): void => {
     waiting = undefined;
     if (!save(store)) toast('save', 'Saving failed on this device');
@@ -15,10 +19,15 @@ export function writeBack(root: HTMLElement, store: Store | null): void {
     if (S.full === 'shared' || S.full === 'pickup') return;
     const run = routeRun();
     pending = run === undefined;
-    if (!pending) history.replaceState(history.state, '', `${location.pathname}${writeLink(S, clockNow(), { run })}`);
+    if (pending) return;
+    if (writeLink) history.replaceState(history.state, '', `${location.pathname}${writeLink(S, clockNow(), { run })}`);
+    else void loading!.then(soon);
   };
   function soon(): void {
     clearTimeout(waiting);
+    loading ??= loadWithRetry(async () => (await import('@av/state/link/write')).writeLink).then(loaded => {
+      writeLink = loaded;
+    });
     /* until the map has come to rest, after a throw or on its way back */
     waiting = setTimeout(() => (isMapMoving() ? soon : write)(), REST_MS);
   }
