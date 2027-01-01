@@ -64,11 +64,12 @@ export async function parentLookup(api: ParentReader, child: PinnedBuild, signal
   signal.throwIfAborted();
   const offline = isOffline();
   const withdrawn = (id: string) => !!(blocked?.has(id) || api.isWithdrawn?.(parent.modelId, id));
+  const eligible = (build: PinnedBuild) => build.expiresAtMs > now() && !withdrawn(build.manifest.buildId);
   const io = route?.io ?? signal, priority: RequestPriority = route ? 'foreground' : 'background';
   const wait = route?.wait ?? (<T>(request: Promise<T>) => request.catch(() => null));
   let builds = pinned.get(child);
   if (offline) builds ??= [];
-  else if (!builds?.every(b => b.expiresAtMs > now() && !withdrawn(b.manifest.buildId))) {
+  else if (!builds?.every(eligible)) {
     if (mode === 'held') return null;
     builds = await wait(parents(api, child, parent.modelId, forcing, io, withdrawn, priority, now)) ?? [];
     signal.throwIfAborted();
@@ -82,13 +83,13 @@ export async function parentLookup(api: ParentReader, child: PinnedBuild, signal
     for (const { build, frames, wanted } of runs) {
       if (pinnedTo && pinnedTo !== build) continue;
       const frame = frames.get(validMs);
-      if (build.expiresAtMs <= now() || withdrawn(build.manifest.buildId) || !frame || !wanted.length || !withinGeographicBounds(lat, lon, build.manifest.descriptors.bounds)) continue;
+      if (!eligible(build) || !frame || !wanted.length || !withinGeographicBounds(lat, lon, build.manifest.descriptors.bounds)) continue;
       const saved = held.get(build) ?? new Map<string, ParentReading>();
       const reading = saved.get(key);
       if (reading || offline) return { reading: reading ?? unknown, cached: build };
       held.set(build, saved);
       const accept = (hit?: FrameSample): ParentReading => {
-        if (!hit || hit.id !== frame || io.aborted || build.expiresAtMs <= now() || withdrawn(build.manifest.buildId)) return unknown;
+        if (!hit || hit.id !== frame || io.aborted || !eligible(build)) return unknown;
         const result = parentReading(unknown, build, hit);
         lruSet(saved, key, result, MAX_SAMPLE_POINTS * 4);
         return result;
