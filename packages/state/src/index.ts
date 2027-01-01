@@ -140,6 +140,7 @@ export {
   unfoldPages,
   type Opening
 } from './navigation.ts';
+export { isMeteredLink } from './metered.ts';
 export { isOnWifi, isSavingData } from './net.ts';
 export {
   completeAt,

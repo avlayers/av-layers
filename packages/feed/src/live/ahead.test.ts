@@ -1,0 +1,115 @@
+/** Answers read ahead of the screen (`RequestCache.ahead`). */
+import { beforeEach, expect, it, vi } from 'vitest';
+import { LOADING, ready } from '../reading.ts';
+import { RequestCache, type Load } from './requests.ts';
+
+let requests: RequestCache;
+let now = 0;
+let told: ReturnType<typeof vi.fn<() => void>>;
+beforeEach(() => {
+  vi.useFakeTimers();
+  now = 0;
+  requests = new RequestCache(
+    () => true,
+    () => now
+  );
+  told = vi.fn<() => void>();
+  requests.subscribe(told);
+  return () => vi.useRealTimers();
+});
+const settle = () => vi.advanceTimersByTimeAsync(20);
+function draw<T>(read: () => T): T {
+  requests.beginDraw();
+  const answer = read();
+  requests.endDraw();
+  return answer;
+}
+/** Loads that the test answers, with how each was started. */
+function byHand() {
+  const calls: {
+    done(value: number): void;
+    fail(): void;
+    readonly signal: AbortSignal;
+    readonly isVisible: boolean;
+  }[] = [];
+  const load: Load<number> = (signal, _publish, _before, isVisible) =>
+    new Promise((done, fail) => {
+      calls.push({ done, fail: () => fail(new Error('500')), signal, isVisible });
+    });
+  return { calls, load };
+}
+
+it('loads behind the screen, without its pause, and keeps the answer through the draws of its pass', async () => {
+  const { calls, load } = byHand();
+  requests.ahead(() => requests.read('field', 'h1', load, { wait: 90 }), 1);
+  await settle();
+  expect(calls.map(({ isVisible }) => isVisible)).toEqual([false]);
+  draw(() => null);
+  expect(calls[0]!.signal.aborted).toBe(false);
+  calls[0]!.done(5);
+  await settle();
+  /* hidden answers redraw the screen later, together */
+  expect(told).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(250);
+  expect(told).toHaveBeenCalledTimes(1);
+  expect(requests.ahead(() => requests.read('field', 'h1', load), 1)).toEqual(ready(5));
+});
+it('cancels what still loads for an earlier pass, and trims complete answers only 30 s after their last pass', async () => {
+  const { calls, load } = byHand();
+  requests.ahead(() => requests.read('field', 'h1', load, { max: 1 }), 1);
+  requests.ahead(() => requests.read('field', 'h2', load, { max: 1 }), 1);
+  await settle();
+  calls[0]!.done(1);
+  await settle();
+  requests.ahead(() => requests.read('field', 'h3', load, { max: 1 }), 2);
+  await settle();
+  draw(() => null);
+  expect(calls.map(({ signal }) => signal.aborted)).toEqual([false, true, false]);
+  calls[2]!.done(3);
+  await settle();
+  draw(() => null);
+  expect(requests.held('field').map(([key]) => key)).toEqual(['h1', 'h3']);
+  expect(requests.aheadLost).toEqual({ any: 0, room: 0 });
+  now = 30_000;
+  requests.ahead(() => null, 3);
+  draw(() => null);
+  expect(requests.held('field')).toHaveLength(1);
+  expect(requests.aheadLost.any).toBe(1);
+});
+it('is not repeated for a newer run, and counts what the screen takes for its room', async () => {
+  const { calls, load } = byHand();
+  requests.ahead(() => requests.read('field', 'h1', load, { repeat: () => requests.read('field', 'h1+', load) }), 1);
+  await settle();
+  calls[0]!.done(1);
+  await settle();
+  draw(() => requests.read('field', 'shown', async () => 2));
+  await settle();
+  expect(await requests.prefetch(read => read())).toBe(true);
+  expect(calls).toHaveLength(1);
+  requests.clearHidden(['field']);
+  expect(requests.aheadLost).toEqual({ any: 1, room: 1 });
+});
+it('does not start a failed answer again, and the screen starts it at once', async () => {
+  const { calls, load } = byHand();
+  requests.ahead(() => requests.read('field', 'h1', load), 1);
+  await settle();
+  calls[0]!.fail();
+  await settle();
+  expect(requests.ahead(() => requests.read('field', 'h1', load), 1).state).toBe('blank');
+  await settle();
+  expect(calls).toHaveLength(1);
+  expect(draw(() => requests.read('field', 'h1', load))).toEqual(LOADING);
+  await settle();
+  expect(calls.map(({ isVisible }) => isVisible)).toEqual([false, true]);
+});
+it('starts a load again in front once the screen needs it', async () => {
+  const { calls, load } = byHand();
+  requests.ahead(() => requests.read('field', 'h1', load), 1);
+  await settle();
+  draw(() => requests.read('field', 'h1', load));
+  await settle();
+  expect(calls.map(({ signal, isVisible }) => [signal.aborted, isVisible])).toEqual([
+    [true, false],
+    [false, true]
+  ]);
+});

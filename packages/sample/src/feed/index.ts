@@ -6,6 +6,7 @@ import {
   blank,
   choiceKey,
   LOADING,
+  LOADS_NOTHING,
   mapReading,
   ready,
   unserved,
@@ -109,8 +110,7 @@ export function createSampleFeed({ assets, now = SAMPLE_NOW, ...conditions }: Sa
     invented: true,
     subscribe: listener => outside.subscribe(listener),
     /* it has everything */
-    beginDraw() {},
-    endDraw() {},
+    ...LOADS_NOTHING,
     retry: () => set({ net: 'on' }),
     set,
     get online() {

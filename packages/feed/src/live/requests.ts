@@ -5,78 +5,34 @@
  */
 import { blank, isBlank, LOADING, ready, type Blank, type Reading } from '../reading.ts';
 import { waitMs as pause } from '../retry.ts';
-import { Limiter } from './limiter.ts';
+import {
+  beginLoad,
+  inFront,
+  isDropped,
+  isDue,
+  kindOf,
+  refreshAt,
+  unread,
+  wasAhead,
+  type Entry,
+  type Kind,
+  type Load,
+  type ReadOptions
+} from './entry.ts';
 import { isNoResponse, isUnsent } from './network.ts';
 
-/**
- * Returns a value, or a blank with the reason. `publish` publishes a partial result while the rest is loading. `before` is the partial
- * result of an earlier attempt that failed: the load continues from it, or releases it once it has a better one.
- */
-export type Load<T> = (signal: AbortSignal, publish: (value: T) => void, before: T | null) => Promise<T | Blank>;
-interface ReadOptions<T> {
-  /** Greatest number of cached answers of this kind. Visible ones are always kept. */
-  readonly max?: number;
-  /** Greatest number of simultaneous requests of this kind. */
-  readonly atOnce?: number;
-  /** A successful `undefined` means still pending. Recheck after this many ms, only on the next online read. */
-  readonly refreshPendingAfter?: number;
-  /** Releases the resources of an answer when it is removed. */
-  readonly release?: (value: T) => void;
-  /**
-   * Delay before the request, ms, if an earlier draw has asked for another answer of this kind less than this ago. It is not sent if nobody
-   * needs it any more, so scrubbing loads only the first and the last hour.
-   */
-  readonly wait?: number;
-  /** Reads the same data from a newer run, which has another key. */
-  readonly repeat?: () => unknown;
-}
-interface Entry {
-  /** The latest version of the request. */
-  load: Load<unknown>;
-  options: ReadOptions<unknown>;
-  readonly controller: AbortController;
-  reading: Reading<unknown>;
-  /** Time of the last read, ms. */
-  lastRead: number;
-  /** The running request. */
-  running: Promise<void> | null;
-  /** Number of failures in a row. */
-  failures: number;
-  /** Time of the next retry or refresh, ms. Infinity for a final answer. */
-  retryAt: number;
-}
-const unread = (): Omit<Entry, 'load' | 'options'> => ({
-  lastRead: -Infinity,
-  controller: new AbortController(),
-  reading: LOADING,
-  running: null,
-  failures: 0,
-  retryAt: Infinity
-});
-const isDue = (held: Entry | undefined, now: number, online: () => boolean): boolean =>
-  !held || (now >= held.retryAt && (held.failures > 0 || online()));
-/** Pending data can have a usable fallback, so leave prefetch and the failure timer alone. */
-const refreshAt = (value: unknown, options: ReadOptions<unknown>, clock: () => number): number =>
-  value === undefined && options.refreshPendingAfter ? clock() + options.refreshPendingAfter : Infinity;
-
-interface Kind {
-  /** Ordered by the last read. */
-  readonly entries: Map<string, Entry>;
-  readonly max: number;
-  readonly limiter: Limiter | null;
-  /** The last draw with new requests that can wait: its time, ms, and whether it came soon after the one before. */
-  lastAsked: { readonly at: number; readonly isSoon: boolean };
-}
+export type { Load } from './entry.ts';
 
 /** Delay before a request while the time is dragged, for `wait`, ms. */
 export const DELAY_MS = 90;
-const MAX = 40;
 /** Pauses before a failed request is repeated, ms. */
 const PAUSES = [2000, 5000, 15_000, 30_000, 60_000] as const;
 /** Retry interval for async post-publish artifacts (`preparing`), ms. */
 const PREPARING_RETRY_MS = 30_000;
 /** Pause before a request for which the client had no room, ms. */
 const FULL_MS = 200;
+/** Answers loaded ahead redraw the screen at most this often, ms: they are not on it. */
+const AHEAD_NOTIFY_MS = 250;
 
 /** A programming error, as opposed to a failed request. */
 const isProgrammingError = (error: unknown): boolean =>
@@ -114,6 +70,12 @@ export class RequestCache {
   /** Non-null during `peek`: the online state used when an entry is absent, without starting requests. */
   #peeking: boolean | null = null;
   readonly #pinned = new Set<Entry>();
+  /** Non-null during `ahead`. */
+  #aheadPass: number | null = null;
+  /** The latest pass of `ahead`. */
+  #pass = NaN;
+  #aheadTimer: ReturnType<typeof setTimeout> | undefined;
+  readonly #lost = { any: 0, room: 0 };
   /** `clock` counts ms and never goes back, also if the clock of the device is changed. */
   constructor(isOnline = (): boolean => true, clock = (): number => performance.now()) {
     this.#isOnline = isOnline;
@@ -133,6 +95,33 @@ export class RequestCache {
       this.#notifyTimer = undefined;
       for (const listener of this.#listeners) listener();
     });
+  }
+
+  /**
+   * Reads answers ahead of the screen for a `pass` of loading ahead. They are hidden: a prefetch does not repeat them, and they make no room for
+   * themselves. Their loads come after those of the screen, and a new pass cancels them. Once loaded they are kept for 30 s after their last pass,
+   * and during the pass. A failed one is not started again here: the screen starts it when it shows it.
+   */
+  ahead<T>(read: () => T, pass: number): T {
+    const before = this.#aheadPass;
+    this.#pass = pass;
+    this.#aheadPass = pass;
+    try {
+      return read();
+    } finally {
+      this.#aheadPass = before;
+    }
+  }
+  /** Answers loaded ahead that were removed once complete: all of them, and those removed to make room. */
+  get aheadLost(): { readonly any: number; readonly room: number } {
+    return { ...this.#lost };
+  }
+  #notifyAhead(): void {
+    if (this.#disposed || this.#aheadTimer) return;
+    this.#aheadTimer = setTimeout(() => {
+      this.#aheadTimer = undefined;
+      this.notify();
+    }, AHEAD_NOTIFY_MS);
   }
 
   /**
@@ -162,9 +151,9 @@ export class RequestCache {
     this.#seriesStart = null;
     this.#drawnAt = this.#readTime();
   }
-  /** Peeks and prefetches do not mark answers visible. */
+  /** Peeks, prefetches and reads ahead do not mark answers visible. */
   get isVisible(): boolean {
-    return !this.#prefetched && this.#peeking === null;
+    return !this.#prefetched && this.#peeking === null && this.#aheadPass === null;
   }
   /** A visible read needs space. Wait for all other parts of this draw before evicting hidden answers. */
   afterDraw(check: () => void): void {
@@ -173,9 +162,10 @@ export class RequestCache {
   /** Ends it, once everything on the screen has been read. What it has not read is no longer needed. */
   endDraw(): void {
     this.#completeAt = this.#drawnAt;
+    const now = this.#clock();
     for (const { entries, max } of this.#kinds.values())
       for (const [key, entry] of [...entries])
-        if (!this.#isNeeded(entry) && (entry.running || entries.size > max)) this.#remove(entries, key);
+        if (!this.#isNeeded(entry) && isDropped(entry, entries.size > max, this.#pass, now)) this.#remove(entries, key);
     this.#after?.forEach(check => check());
     this.#after = undefined;
   }
@@ -183,37 +173,37 @@ export class RequestCache {
     if (this.#peeking !== null) return this.known<T>(name, key) ?? (this.#peeking ? LOADING : blank('offline'));
     const now = this.#readTime();
     let kind = this.#kinds.get(name);
-    if (!kind) {
-      kind = {
-        entries: new Map<string, Entry>(),
-        max: options.max ?? MAX,
-        limiter: options.atOnce ? new Limiter(options.atOnce) : null,
-        lastAsked: { at: -Infinity, isSoon: false }
-      };
-      this.#kinds.set(name, kind);
-    }
+    if (!kind) this.#kinds.set(name, (kind = kindOf(options as ReadOptions<unknown>)));
     const { entries } = kind;
-    const held = entries.get(key);
+    const pass = this.#aheadPass;
+    const isAhead = pass !== null;
+    const found = entries.get(key);
     /* all launches of a wide view read the same runs in one draw */
-    if (held?.lastRead === now && !held.failures && !this.#prefetched) return held.reading as Reading<T>;
-    /* the reads of `prefetch` do not count, because its answers are not visible */
+    if (found?.lastRead === now && !found.failures && !this.#prefetched && !isAhead) return found.reading as Reading<T>;
+    const held = found && !isAhead ? inFront(found) : found;
+    /* the reads of `prefetch` and `ahead` do not count, because their answers are not visible */
     const entry: Entry = Object.assign(held ?? unread(), {
       load: load as Load<unknown>,
       options: options as ReadOptions<unknown>
     });
-    if (!this.#prefetched) entry.lastRead = now;
+    if (isAhead) [entry.keptAt, entry.keptPass] = [this.#clock(), pass];
+    else if (!this.#prefetched) entry.lastRead = now;
     entries.delete(key);
     entries.set(key, entry);
     this.#prefetched?.add(entry);
-    if (!entry.running && !this.#disposed && isDue(held, now, this.#isOnline)) {
-      if (!entry.failures && entry.reading.state === 'ready') entry.reading = ready(entry.reading.value, LOADING);
-      entry.running = this.#load(kind, key, entry).finally(() => {
-        entry.running = null;
-      });
-    }
+    this.#start(kind, key, entry, isDue(held, now, this.#isOnline));
     return entry.reading as Reading<T>;
   }
 
+  /** Starts a load that is due. A failure is not tried again ahead: the screen does that when it shows it. */
+  #start(kind: Kind, key: string, entry: Entry, due: boolean): void {
+    const isAhead = this.#aheadPass !== null;
+    if (entry.running || this.#disposed || (isAhead && entry.failures) || !due) return;
+    beginLoad(entry, isAhead);
+    entry.running = this.#load(kind, key, entry).finally(() => {
+      entry.running = null;
+    });
+  }
   /** The latest answer whose key starts with this text, to show until the exact one has loaded. */
   latestLike<T>(name: string, start: string): { readonly value: T } | null {
     const found = this.held<T>(name).findLast(([key]) => key.startsWith(start));
@@ -269,7 +259,11 @@ export class RequestCache {
     const hidden = groups.some(entries => [...entries.values()].some(entry => !this.#isNeeded(entry)));
     const since = hidden ? this.#completeAt : this.#drawnAt;
     for (const entries of groups)
-      for (const [key, entry] of entries) if (!this.#isNeeded(entry, since)) this.#remove(entries, key);
+      for (const [key, entry] of entries) {
+        if (this.#isNeeded(entry, since)) continue;
+        if (wasAhead(entry)) this.#lost.room++;
+        this.#remove(entries, key);
+      }
   }
   /** Repeats all failed requests at their next read. */
   retry(): void {
@@ -333,6 +327,8 @@ export class RequestCache {
     this.#notifyTimer = undefined;
     clearTimeout(this.#retryTimer);
     this.#retryTimer = undefined;
+    clearTimeout(this.#aheadTimer);
+    this.#aheadTimer = undefined;
     this.#listeners.clear();
     for (const { controller, reading, options } of this.#allEntries()) {
       controller.abort();
@@ -361,6 +357,7 @@ export class RequestCache {
     return this.#pinned.has(entry) || entry.lastRead >= since;
   }
   #remove(entries: Kind['entries'], key: string): void {
+    if (wasAhead(entries.get(key)!)) this.#lost.any++;
     const { controller, reading, options } = entries.get(key)!;
     entries.delete(key);
     controller.abort();
@@ -372,7 +369,7 @@ export class RequestCache {
     const { options } = entry;
     let releaseSlot: (() => void) | undefined;
     try {
-      const wait = options.wait ?? 0;
+      const wait = entry.isAhead ? 0 : (options.wait ?? 0);
       const at = wait ? this.#readTime() : 0;
       if (wait && at !== kind.lastAsked.at) kind.lastAsked = { at, isSoon: at - kind.lastAsked.at < wait };
       if (wait && kind.lastAsked.isSoon) {
@@ -388,12 +385,13 @@ export class RequestCache {
           return;
         }
         entry.reading = reading;
-        this.notify();
+        if (this.#isNeeded(entry)) this.notify();
+        else this.#notifyAhead();
       };
       releaseSlot = await kind.limiter?.take(signal, () => entry.lastRead);
       const value = await onceSent(signal, () => {
         const before = entry.reading.state === 'ready' ? entry.reading.value : null;
-        return entry.load(signal, part => apply(ready(part, LOADING)), before);
+        return entry.load(signal, part => apply(ready(part, LOADING)), before, !entry.isAhead);
       });
       if (isBlank(value) && (value.why === 'failed' || value.why === 'offline')) this.#fail(entry, value);
       else {
@@ -420,10 +418,16 @@ export class RequestCache {
       this.notify();
       return;
     }
-    const waitMs = problem.preparing ? PREPARING_RETRY_MS : PAUSES[Math.min(entry.failures, PAUSES.length - 1)]!;
-    entry.retryAt = this.#clock() + waitMs;
     entry.failures++;
     entry.reading = entry.reading.state === 'ready' ? ready(entry.reading.value, problem) : problem;
+    /* a failure off the screen waits for nothing: the screen starts it again when it shows it */
+    if (entry.isAhead && !this.#isNeeded(entry)) {
+      entry.retryAt = 0;
+      this.#notifyAhead();
+      return;
+    }
+    const waitMs = problem.preparing ? PREPARING_RETRY_MS : PAUSES[Math.min(entry.failures - 1, PAUSES.length - 1)]!;
+    entry.retryAt = this.#clock() + waitMs;
     this.notify();
     this.#scheduleRetry();
   }

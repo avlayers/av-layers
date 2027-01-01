@@ -14,11 +14,22 @@ import {
   type Stage
 } from '@av/map';
 import { xNear, type Pos } from '@av/pilot';
-import { endDraw, format, isMapCovered, isWide, lazyUntilLoaded, loaded, S, setView, shownLayer } from '@av/state';
+import {
+  endDraw,
+  format,
+  isMapCovered,
+  isWide,
+  lazy,
+  lazyUntilLoaded,
+  loaded,
+  render,
+  S,
+  setView,
+  shownLayer
+} from '@av/state';
 import { mapStyle, markFonts, type MapStyle } from '@av/tokens';
 import { keepFocus } from '../parts/keepFocus.ts';
 import { barHeight, isMapHidden } from '../parts/pane/index.ts';
-import { lookAhead } from './ahead.ts';
 import { isFlying } from './camera.ts';
 import { drawColours } from './colours.ts';
 import { coversNow } from './covers.ts';
@@ -28,6 +39,7 @@ import { drawSmallLaunches, placeLaunches } from './launchmarks.ts';
 import { updateLaunches, type Shown } from './launches.ts';
 import { drawAirspace, drawConvergence } from './lines.ts';
 import { Marks, type PlacedExtra } from './Marks.tsx';
+import { isScreenLoading } from './loading.ts';
 import { drawNoData } from './nodata.ts';
 import { isDarkMap, landNow } from '../paint/look.ts';
 import { drawShade } from './shade.ts';
@@ -45,6 +57,22 @@ const square = (x: number, y: number, half: number): Rect => [x - half, y - half
 
 const onDemand = lazyUntilLoaded(() => import('./ondemand.ts').then(({ ON_DEMAND }) => ON_DEMAND));
 const xcOverlays = lazyUntilLoaded(() => import('./xc.ts').then(({ XC_OVERLAYS }) => XC_OVERLAYS));
+/* nothing loads ahead before the screen has, so the start does not wait for it; a failure is tried again with the next drawing */
+const ahead = lazy(() => import('./ahead.ts').then(part => part.lookAhead));
+function lookAhead(): void {
+  if (ahead.value) return ahead.value();
+  if (ahead.isLoading || isScreenLoading()) return;
+  ahead.isLoading = true;
+  ahead.load().then(
+    look => {
+      ahead.value = look;
+      render();
+    },
+    () => {
+      ahead.isLoading = false;
+    }
+  );
+}
 const drawingsIf = (isWanted: boolean) => (isWanted ? loaded(onDemand) : null);
 
 /** Styles for what is on the land, and for what is on the coloured layer. */

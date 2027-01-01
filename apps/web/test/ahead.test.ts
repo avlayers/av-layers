@@ -1,0 +1,78 @@
+/** The hours of the map that load in advance (map/ahead.ts). */
+import { describe, expect, it } from 'vitest';
+import { blank, LOADING, type Feed } from '@av/feed';
+import { clockNow, S } from '@av/state';
+import { FREE_REACH, hoursAround, SETTLE_MS } from '../src/map/ahead.ts';
+import { changed, feed, NOON, open, pass, settle, use } from './app.ts';
+
+/** The hours at which the field of the layer is read, in the clock of the app, while `loads` holds each hour it returns loading for. */
+async function asked(
+  loads: (t: number) => boolean,
+  fails: (t: number) => boolean = () => false
+): Promise<() => number[]> {
+  const hours = new Set<number>();
+  const field: Feed['field'] = (id, ms, ...how) => {
+    const t = clockNow().t(ms);
+    if (t !== NOON) hours.add(t);
+    if (fails(t)) return blank('failed');
+    /* the hours on the screen load */
+    return loads(t) && t !== NOON && t !== NOON - 1 ? LOADING : feed.field(id, ms, ...how);
+  };
+  await open('layer:climb');
+  use(changed({ field }));
+  S.t = NOON;
+  await settle();
+  S.t = NOON - 1;
+  await settle();
+  hours.clear();
+  S.t = NOON;
+  await settle();
+  return () => [...hours].toSorted((a, b) => a - b);
+}
+describe('the hours ahead', () => {
+  it('take turns nearest first: forward, back, the same hour on another day', async () => {
+    await open();
+    const order = hoursAround(NOON, 1, FREE_REACH.days);
+    expect(order.slice(0, 6)).toEqual([
+      ['forward', NOON + 1],
+      ['back', NOON - 1],
+      ['days', NOON + 24],
+      ['forward', NOON + 2],
+      ['back', NOON - 2],
+      ['days', NOON + 48]
+    ]);
+    expect(hoursAround(NOON + 24, -1, 2).filter(([queue]) => queue === 'days')).toEqual([
+      ['days', NOON],
+      ['days', NOON + 48]
+    ]);
+  });
+  it('load only the next hour until time and the map are still, then two at a time', async () => {
+    const hours = await asked(() => true);
+    expect(hours()).toEqual([NOON + 1]);
+    await pass(SETTLE_MS);
+    await settle();
+    expect(hours()).toEqual([NOON - 1, NOON + 1, NOON + 24]);
+  });
+  it('count only hours that have to load', async () => {
+    const hours = await asked(t => t === NOON + 1);
+    await pass(SETTLE_MS);
+    await settle();
+    expect(hours().length).toBeGreaterThan(FREE_REACH.forward + FREE_REACH.back + FREE_REACH.days);
+  });
+  it('end at a failure until the hour or the map changes', async () => {
+    const hours = await asked(
+      () => false,
+      t => t === NOON + 1
+    );
+    await pass(SETTLE_MS);
+    await settle();
+    expect(hours()).toEqual([NOON + 1]);
+  });
+  it('are one at a time on a mobile link', async () => {
+    Object.assign(navigator, { connection: { type: 'cellular' } });
+    const hours = await asked(() => true);
+    await pass(SETTLE_MS);
+    await settle();
+    expect(hours()).toEqual([NOON + 1]);
+  });
+});
