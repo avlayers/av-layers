@@ -1,5 +1,7 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import * as geometry from '@av/contracts/geometry';
 import { getProduct } from '@av/contracts/models';
+import * as view from './client-view.js';
 import { outlineMeetsView } from './client-view.js';
 import { coverageParallels, seamLabel, seamLines, syncCoverageSeam, SEAM_HALO_ID, SEAM_LABEL_ID, SEAM_LINE_ID, SEAM_SOURCE_ID, type SeamMap } from './client-seam.js';
 import { fixtureBuild } from '~tests/forecast-fixture.js';
@@ -39,6 +41,64 @@ it('installs the dashed seam with a glyph label and removes the source when the 
   syncCoverageSeam(map, build, 'usable-lift-msl', true);
   expect(map.sources.has(SEAM_SOURCE_ID)).toBe(false);
   expect(map.layers.size).toBe(0);
+});
+
+it('projects RRFS once for four pans and checks each camera once across Auto refreshes', () => {
+  const build = fixtureBuild({ model: 'rrfs' }), rewrapped = structuredClone(build);
+  const map = fakeMap({ west: -112, south: 40, east: -111, north: 41 });
+  const project = vi.spyOn(geometry, 'gridOutline'), meets = vi.spyOn(view, 'outlineMeetsView');
+  for (const west of [-112, -112.2, -112, -112.2]) {
+    map.bounds.west = west;
+    syncCoverageSeam(map, build, 'usable-lift-agl', true);
+    syncCoverageSeam(map, rewrapped, 'usable-lift-agl', true);
+    expect(map.sources.size).toBe(0);
+  }
+  expect(project).toHaveBeenCalledTimes(1);
+  expect(meets).toHaveBeenCalledTimes(4);
+  syncCoverageSeam(map, build, 'precip-rate', true);
+  syncCoverageSeam(map, build, 'usable-lift-agl', true);
+  expect(project).toHaveBeenCalledTimes(3);
+  syncCoverageSeam(map, null, null, false);
+  syncCoverageSeam(map, build, 'usable-lift-agl', true);
+  expect(project).toHaveBeenCalledTimes(4);
+});
+
+it('restores the current style and label and replaces a changed projected ring at the same camera', () => {
+  const build = fixtureBuild({ model: 'rrfs' });
+  const map = fakeMap({ west: -100, south: 51, east: -95, north: 54 });
+  syncCoverageSeam(map, build, 'usable-lift-msl', true);
+  const first = map.sources.get(SEAM_SOURCE_ID)!.data;
+  map.sources.clear(); map.layers.clear();
+  syncCoverageSeam(map, build, 'usable-lift-msl', false);
+  expect(map.sources.get(SEAM_SOURCE_ID)!.data).toEqual(first);
+  expect(map.layers.has(SEAM_LINE_ID)).toBe(true);
+  expect(map.layers.has(SEAM_LABEL_ID)).toBe(false);
+
+  const grid = build.manifest.surfaces.find(surface => surface.kind === 'fine')!.grid;
+  if (grid.kind !== 'lambert-conformal') throw new Error('RRFS grid');
+  grid.x0M += grid.dxM;
+  const fresh = fakeMap(map.bounds);
+  syncCoverageSeam(fresh, build, 'usable-lift-msl', true);
+  syncCoverageSeam(map, build, 'usable-lift-msl', true);
+  expect(map.sources.get(SEAM_SOURCE_ID)!.data).not.toEqual(first);
+  expect(map.sources).toEqual(fresh.sources);
+  expect(map.layers).toEqual(fresh.layers);
+});
+
+it('follows new coverage parallels across the dateline and clears missing layers', () => {
+  const build = fixtureBuild({ model: 'gfs' });
+  const map = fakeMap({ west: 179, south: 64, east: -179, north: 66 });
+  build.manifest.descriptors.bounds = [-180, -55, 180, 65];
+  syncCoverageSeam(map, build, 'usable-lift-msl', true);
+  expect(map.sources.has(SEAM_SOURCE_ID)).toBe(true);
+  build.manifest.descriptors.bounds = [-180, -55, 180, 60];
+  syncCoverageSeam(map, build, 'usable-lift-msl', true);
+  expect(map.sources.size).toBe(0);
+  map.bounds.south = 60;
+  syncCoverageSeam(map, build, 'usable-lift-msl', true);
+  expect(map.sources.has(SEAM_SOURCE_ID)).toBe(true);
+  syncCoverageSeam(map, build, null, true);
+  expect(map.sources.size + map.layers.size).toBe(0);
 });
 
 function haloHasDash(map: ReturnType<typeof fakeMap>): boolean {
