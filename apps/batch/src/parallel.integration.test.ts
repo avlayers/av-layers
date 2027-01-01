@@ -140,7 +140,7 @@ describe('forecast hour-group builds', () => {
     };
     const regionalMask: CoverageMask = {
       grid: regional.grid, bounds: regional.bounds, maxZoom: 0,
-      output: Uint8Array.of(255, 1), halo: new Uint8Array(2), tiles: Uint8Array.of(1)
+      output: Uint8Array.of(255, 1), halo: new Uint8Array(2)
     };
     const acquire = vi.fn();
     const provider = syntheticProvider(regional.grid, { id: regional.source.configurationId, intervalHours: regional.intervalHours, modelLevels: true, edit(frame, hour) {

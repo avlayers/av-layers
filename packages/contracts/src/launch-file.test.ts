@@ -19,6 +19,11 @@ it('reads back a tile, and finds it in the file', async () => {
   expect(await decodeLaunchTile(file.slice(row.offset, row.offset + row.bytes))).toEqual(tile);
 });
 
+it('keeps no part of the inflated tile beyond its own arrays (#2084)', async () => {
+  const { latE5, lonE5, groundM, aloftMps, aloftFromDeg, values, states, marks } = await decodeLaunchTile(deflateRawSync(encodeLaunchTile(tile)));
+  for (const array of [latE5, lonE5, groundM, aloftMps, aloftFromDeg, ...values, ...states, ...marks]) expect(array.buffer.byteLength).toBe(array.byteLength);
+});
+
 it('owns only the launch directory copied from an offset view', () => {
   const tiles = [stored(133, Uint8Array.of(1, 2)), stored(134, Uint8Array.of(3))];
   const file = encodeLaunchFile(header, tiles);

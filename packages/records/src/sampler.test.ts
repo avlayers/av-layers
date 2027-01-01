@@ -20,7 +20,7 @@ describe('scalar sampling', () => {
     const coverage = sparseCoverageFromDense({ ...grid, gridHash: 'a'.repeat(64), output: mask.output, halo: mask.halo });
     const field = { values: Float32Array.of(100, 300, 200, 400), flags: Uint8Array.of(5, 0, 1, 0),
       ...(mode.startsWith('packed') ? { coverage } : {}) };
-    const samplingMask = mode.startsWith('packed') ? { grid, coverage, tiles: mask.tiles, maxZoom: 0 } : mask;
+    const samplingMask = mode.startsWith('packed') ? { grid, coverage, maxZoom: 0 } : mask;
     const sample = (lat: number, lon: number, layer: 'usable-lift-msl' | 'usable-lift-agl' = 'usable-lift-msl', retain = true) =>
       sampleGrid(grid, field, lat, lon, layer, samplingMask, retain);
     expect(sample(1, 0)).toEqual({ value: 100, status: STATUS_NO_LIFT, support: 4, interpolated: false });
@@ -145,7 +145,7 @@ describe('scalar sampling', () => {
 describe('point sampling', () => {
   const coverage = (target: Grid): CoverageMask => {
     const bytes = Math.ceil(target.width * target.height / 8);
-    return { grid: target, output: new Uint8Array(bytes).fill(255), halo: new Uint8Array(bytes), tiles: Uint8Array.of(1), maxZoom: 0 };
+    return { grid: target, output: new Uint8Array(bytes).fill(255), halo: new Uint8Array(bytes), maxZoom: 0 };
   };
   const lambert8 = (): LambertConformalGrid => ({ kind: 'lambert-conformal', earthRadiusM: 6371229, width: 8, height: 8, centralMeridianDeg: 10,
     latitudeOfOriginDeg: 40, standardParallel1Deg: 38, standardParallel2Deg: 42, x0M: 0, y0M: 0, dxM: 1000, dyM: -1000, wrapLongitude: false });
@@ -172,7 +172,7 @@ describe('point sampling', () => {
     const dense = coverage(lambert);
     const output = new Uint8Array(dense.output.length), halo = new Uint8Array(dense.halo.length);
     setBit(output, 27); setBit(halo, 26);
-    const sparse = { grid: lambert, tiles: dense.tiles, maxZoom: 0,
+    const sparse = { grid: lambert, maxZoom: 0,
       coverage: sparseCoverageFromDense({ ...lambert, gridHash: 'a'.repeat(64), output, halo }) };
 
     expect(planSample(lambert, lat, lon)?.contributors.map(cell => cell.index)).toEqual([27]);
@@ -190,7 +190,7 @@ describe('point sampling', () => {
   it('checks sparse coverage at column zero and chooses the first output donor on a wrapped tie', () => {
     const grid = latlon({ width: 4, height: 2, lon0: -180, lat0: 10, dx: 90, dy: -10, wrapLongitude: true });
     const mask = (output: number, halo = 0) => ({
-      grid, tiles: Uint8Array.of(1), maxZoom: 0,
+      grid, maxZoom: 0,
       coverage: sparseCoverageFromDense({ ...grid, gridHash: 'a'.repeat(64), output: Uint8Array.of(output), halo: Uint8Array.of(halo) })
     });
     const donor = profileDonor(mask(255), 5, 135)!;

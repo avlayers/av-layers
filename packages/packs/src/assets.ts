@@ -4,6 +4,7 @@ import { hasSiteTile } from '@av/client/site-inventory';
 import { SITE_ZOOM, siteTileKey } from '@av/client/sites';
 import { SITE_TILES } from '@av/client/site-version';
 import { tileKey as airspaceTileKey, TILE_ZOOM as AIRSPACE_ZOOM } from '@av/contracts/airspace';
+import { LAUNCH_ZOOM } from '@av/contracts/launch-file';
 import { assetKey } from './store';
 
 /** Basemap vector tiles stop here in a pack; the map overzooms them. Zoom 14 would triple the tile count. */
@@ -63,10 +64,14 @@ export interface PackSite {
   readonly airspaceTag: string;
 }
 
-const siteUrl = (origin: string, key: number | 'index') => `${origin}/sites/${SITE_TILES.version}/${key}.json`;
+export const siteUrl = (origin: string, key: number | 'index') => `${origin}/sites/${SITE_TILES.version}/${key}.json`;
 const zoneUrl = ({ origin, airspaceTag }: PackSite, tile: readonly number[]) => `${origin}/airspace/${airspaceTag}/${tile.join('/')}.pbf`;
-const siteKeys = (bounds: GeographicBounds): number[] =>
+/** The z6 site tiles of `bounds` that hold launches. */
+export const siteKeys = (bounds: GeographicBounds): number[] =>
   tilesIn(bounds, SITE_ZOOM).map(([, x, y]) => siteTileKey(x, y)).filter(hasSiteTile);
+/** The z8 launch tiles of `bounds` that can hold launches: those under a z6 site tile with some, 4 x 4 to each. */
+export const launchTilesIn = (bounds: GeographicBounds): Array<[z: number, x: number, y: number]> =>
+  tilesIn(bounds, LAUNCH_ZOOM).filter(([, x, y]) => hasSiteTile(siteTileKey(x >> 2, y >> 2)));
 const airspaceTileList = (bounds: GeographicBounds, { airspaceTag }: PackSite, airspaceTiles?: ReadonlySet<number>): Array<[number, number, number]> =>
   airspaceTag ? tilesIn(bounds, AIRSPACE_ZOOM).filter(([, x, y]) => !airspaceTiles || airspaceTiles.has(airspaceTileKey(x, y))) : [];
 const glyphUrls = (): string[] =>

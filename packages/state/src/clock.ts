@@ -23,11 +23,11 @@ export const tick = (): void => {
 };
 /** The clock at the last `syncClock`, which `S.t` belongs to. */
 export const clockNow = (): Clock => cached?.clock ?? feed().clock(clockPlace());
-/** A pickup stays on the departure clock across time zones, including edits to the departure. */
+/** A pickup stays on the departure clock across time zones, including edits to the departure, which drop the stated arrival. */
 function pickupOrigin(): LatLon | null {
   const { linked } = S;
   if (!linked?.pickup || linked.pickup !== pickupPlan()) return null;
-  if (linked.t !== S.t) S.linked = { ...linked, t: S.t, ms: msOf(S.t) };
+  if (linked.t !== S.t) S.linked = { ...linked, t: S.t, ms: msOf(S.t), arrival: null };
   return linked.place;
 }
 /**

@@ -8,19 +8,20 @@ uv run --python 3.12 --with shapely==2.1.2 --with pyproj==3.7.2 \
 from __future__ import annotations
 
 import argparse
+import functools
 import hashlib
 import json
 import math
 import os
 import platform
 import shlex
+import subprocess
 import sys
 import tempfile
 import urllib.request
 import zipfile
 from importlib.metadata import PackageNotFoundError, version as distribution_version
 from pathlib import Path
-from tile_pyramid import build_tiles as build_cell_tiles, max_native_zoom
 
 try:
     import shapefile  # type: ignore
@@ -32,6 +33,16 @@ from shapely import affinity, geos_version_string, intersects, make_valid, prepa
 from shapely.geometry import MultiPolygon, Point, Polygon, box, shape
 from shapely.ops import transform
 from shapely.strtree import STRtree
+
+
+@functools.cache
+def max_native_zoom():
+    value = subprocess.run(
+        ['node', '--import', 'tsx', '--input-type=module', '-e',
+         "import { MAX_NATIVE_ZOOM } from './packages/contracts/src/format.ts'; process.stdout.write(String(MAX_NATIVE_ZOOM));"],
+        cwd=Path(__file__).resolve().parents[2], text=True, capture_output=True, check=True)
+    return int(value.stdout)
+
 
 SOURCE_URL = (
     "https://naturalearth.s3.amazonaws.com/50m_cultural/"
@@ -435,23 +446,18 @@ def write_projected_masks(settings, args):
         tests.append({'name': name, 'lat': lat, 'lon': lon, 'expectedOutput': expected, 'observedOutput': observed, 'withinFootprint': inside})
     if any(test['expectedOutput'] != test['observedOutput'] for test in tests):
         raise SystemExit('Projected coverage test failures: ' + ', '.join(test['name'] for test in tests if test['expectedOutput'] != test['observedOutput']))
-    payloads = {'output': output, 'halo': halo, 'tiles': result['tilesBytes']}
-    descriptor = {'version': 1, 'id': coverage['id'], 'grid': grid, 'bounds': list(bounds), 'policy': coverage['description'],
+    payloads = {'output': output, 'halo': halo}
+    descriptor = {'version': 2, 'id': coverage['id'], 'grid': grid, 'bounds': list(bounds), 'policy': coverage['description'],
                   'maxZoom': coverage['maxNativeZoom'], 'supportHaloCells': 1,
                   'sampleLayout': {'format': 'cell-major-blocks-v1', 'blockSize': 16},
                   'files': {name: {'bytes': len(data), 'sha256': sha256_bytes(data)} for name, data in payloads.items()}}
-    tile_counts, offset = {}, 0
-    for zoom in range(coverage['maxNativeZoom'] + 1):
-        tile_counts[str(zoom)] = sum(bool(payloads['tiles'][index >> 3] & (1 << (index & 7))) for index in range(offset, offset + 4**zoom))
-        offset += 4**zoom
     receipt = {'source': result['source'], 'grid': grid,
                'output': {**descriptor['files']['output'], 'counts': {'activeCells': sum(byte.bit_count() for byte in output)}},
                'halo': {**descriptor['files']['halo'], 'counts': {'haloOnlyCells': sum(byte.bit_count() for byte in halo)}},
-               'tiles': {**descriptor['files']['tiles'], 'countsByZoom': tile_counts}, 'tests': {'cases': tests},
+               'tests': {'cases': tests},
                'regeneration': {'command': regeneration_command(args), 'toolingSha256': sha256_file(Path(__file__)),
                                 'rasterizerSha256': sha256_file(Path(__file__).with_name('build_fine_masks.py')),
                                 'geometrySha256': sha256_file(Path(__file__).with_name('grid_geometry.py')),
-                                'tilesSha256': sha256_file(Path(__file__).with_name('tile_pyramid.py')),
                                 'GEOS': geos_version_string, 'PROJ': proj_version_str}}
     args.output.mkdir(parents=True, exist_ok=True)
     for name, data in payloads.items():
@@ -459,7 +465,7 @@ def write_projected_masks(settings, args):
     write_atomic(args.output / 'manifest.json', json.dumps(descriptor, separators=(',', ':')).encode())
     write_atomic(args.output / 'source.json', json.dumps(receipt, indent=2).encode())
     print(json.dumps({'output': str(args.output), 'activeCells': receipt['output']['counts']['activeCells'],
-                      'haloOnlyCells': receipt['halo']['counts']['haloOnlyCells'], 'tileCounts': tile_counts,
+                      'haloOnlyCells': receipt['halo']['counts']['haloOnlyCells'],
                       'files': descriptor['files']}, indent=2))
 
 
@@ -500,8 +506,6 @@ def main() -> None:
         grid["lon0"] != -180 or not math.isclose(grid["width"] * grid["dx"], 360)
     ):
         raise SystemExit("This generator requires wrapping grids to start at -180 and cover 360 degrees")
-    if coverage["maxNativeZoom"] < 2:
-        raise SystemExit("Coverage regression probes require zoom 2")
 
     policy_id = coverage["id"]
     lon_min_bound, lon_max_bound = coverage["west"], coverage["east"]
@@ -518,13 +522,6 @@ def main() -> None:
     cell_half = abs(dx) / 2
     cell_count = width * height
     cell_bytes = (cell_count + 7) // 8
-    tile_zooms = tuple(range(coverage["maxNativeZoom"] + 1))
-    tile_offsets: dict[str, int] = {}
-    running = 0
-    for z in tile_zooms:
-        tile_offsets[str(z)] = running
-        running += 4**z
-    tile_total_bits = running
 
     row_min = max(0, int(round((lat0 - lat_max) / -dy)))
     row_max = min(height - 1, int(round((lat0 - lat_min) / -dy)))
@@ -658,29 +655,6 @@ def main() -> None:
                         halo[k] = 1
         return halo
 
-    def build_tiles(active: bytearray):
-        blocks = {}
-        columns = (width + 15) // 16
-        for idx, is_active in enumerate(active):
-            if not is_active:
-                continue
-            row, col = divmod(idx, width)
-            bid = (row // 16) * columns + col // 16
-            mask = blocks.setdefault(bid, bytearray(32))
-            local = (row % 16) * 16 + col % 16
-            mask[local >> 3] |= 1 << (local & 7)
-        bits = build_cell_tiles(blocks, grid, (lon_min_bound, lat_min, lon_max_bound, lat_max), tile_zooms[-1])
-        counts = {}
-        active_tiles = []
-        for z in tile_zooms:
-            n = 2**z
-            offset = tile_offsets[str(z)]
-            covered = lambda index: bits[index >> 3] & (1 << (index & 7))
-            counts[str(z)] = sum(bool(covered(offset + index)) for index in range(n * n))
-            if z == 5:
-                active_tiles = [f"{z}/{x}/{y}" for x in range(n) for y in range(n) if covered(offset + y * n + x)]
-        return bits, counts, active_tiles
-
     def nearest_cell(lat: float, lon: float) -> tuple[int, int, float, float]:
         row = int(math.floor((lat0 - lat) / -dy + 0.5))
         if wrap_longitude:
@@ -690,7 +664,7 @@ def main() -> None:
         row = max(0, min(height - 1, row))
         return row, col, lat0 + row * dy, lon0 + col * dx
 
-    def run_tests(output_bits: bytes, halo_bits: bytes, tile_bits: bytes):
+    def run_tests(output_bits: bytes, halo_bits: bytes):
         cases = coverage["probes"]
         results = []
         for name, lat, lon, expected in cases:
@@ -720,13 +694,7 @@ def main() -> None:
         ]
         if failures:
             raise SystemExit(f"coverage test failures: {', '.join(failures)}")
-
-        _, lat, lon, _ = next(case for case in cases if case[3])
-        z2x = max(0, min(3, int((lon + 180) / 360 * 4)))
-        z2y = max(0, min(3, int((1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * 4)))
-        tile_index = tile_offsets["2"] + z2y * 4 + z2x
-        tile_observed = bool(tile_bits[tile_index >> 3] & (1 << (tile_index & 7)))
-        return results, tile_observed, f"2/{z2x}/{z2y}"
+        return results
 
     args.output.mkdir(parents=True, exist_ok=True)
 
@@ -771,15 +739,10 @@ def main() -> None:
 
         output_bytes = pack_bits(active)
         halo_bytes = pack_bits(halo)
-        tile_bytes, tile_counts, active_z5_tiles = build_tiles(active)
-
-        tests, tile_test_observed, tile_test_name = run_tests(
-            output_bytes, halo_bytes, tile_bytes
-        )
+        tests = run_tests(output_bytes, halo_bytes)
 
         output_sha = sha256_bytes(output_bytes)
         halo_sha = sha256_bytes(halo_bytes)
-        tile_sha = sha256_bytes(tile_bytes)
 
         script_path = Path(__file__).resolve()
         script_sha = sha256_file(script_path)
@@ -795,7 +758,7 @@ def main() -> None:
             "schemaVersion": 1,
             "id": policy_id,
             "kind": "coverage-mask",
-            "maxZoom": tile_zooms[-1],
+            "maxZoom": coverage["maxNativeZoom"],
             "crs": "EPSG:4326",
             "source": {
                 "dataset": SOURCE_DATASET,
@@ -835,11 +798,6 @@ def main() -> None:
                     f"latitude center +/-{cell_half}deg, clipped to bounds "
                     f"[{lon_min_bound}, {lat_min}, {lon_max_bound}, {lat_max}]."
                 ),
-                "tileRule": (
-                    f"A z0-{tile_zooms[-1]} XYZ bit is set iff the tile's exact EPSG:4326 "
-                    "Web-Mercator lon/lat bounding box intersects at least one active "
-                    "cell footprint; tile centers are not tested."
-                ),
                 "outputDomain": (
                     "union of admitted nearest-cell footprints clipped to the coverage bounds"
                 ),
@@ -865,7 +823,6 @@ def main() -> None:
             "files": {
                 "output": "output.bin",
                 "halo": "halo.bin",
-                "tiles": "tiles.bin",
             },
             "output": {
                 "file": "output.bin",
@@ -896,18 +853,6 @@ def main() -> None:
                 },
                 "sha256": halo_sha,
             },
-            "tiles": {
-                "file": "tiles.bin",
-                "encoding": "bitpacked-lsb0",
-                "zooms": list(tile_zooms),
-                "offsets": tile_offsets,
-                "tileCounts": {str(z): 4**z for z in tile_zooms},
-                "totalBits": tile_total_bits,
-                "bytes": len(tile_bytes),
-                "countsByZoom": tile_counts,
-                "activeZ5Tiles": active_z5_tiles,
-                "sha256": tile_sha,
-            },
             "approximation": {
                 "cellDiagonalDegrees": round(math.hypot(dx, abs(dy)), 6),
                 "cellDiagonalMetersAtEquator": round(
@@ -934,11 +879,6 @@ def main() -> None:
             "tests": {
                 "cases": tests,
                 "datelineShiftSelfChecks": dateline_checks,
-                "xyzTileProbe": {
-                    "tile": tile_test_name,
-                    "expected": True,
-                    "observed": tile_test_observed,
-                },
             },
             "regional": {},
             "regeneration": {
@@ -959,29 +899,24 @@ def main() -> None:
             },
         }
 
-        if not tile_test_observed:
-            raise SystemExit("xyz tile probe failed")
-
         write_atomic(args.output / "output.bin", output_bytes)
         write_atomic(args.output / "halo.bin", halo_bytes)
-        write_atomic(args.output / "tiles.bin", tile_bytes)
         manifest_bytes = (
             json.dumps(manifest, indent=2, ensure_ascii=True) + "\n"
         ).encode("utf-8")
         write_atomic(args.output / "source.json", manifest_bytes)
         descriptor = {
-            "version": 1,
+            "version": 2,
             "id": policy_id,
             "grid": grid,
             "bounds": [lon_min_bound, lat_min, lon_max_bound, lat_max],
             "policy": coverage["description"],
-            "maxZoom": tile_zooms[-1],
+            "maxZoom": coverage["maxNativeZoom"],
             "supportHaloCells": halo_cells,
             "sampleLayout": {"format": "cell-major-blocks-v1", "blockSize": 16},
             "files": {
                 "output": {"bytes": len(output_bytes), "sha256": output_sha},
                 "halo": {"bytes": len(halo_bytes), "sha256": halo_sha},
-                "tiles": {"bytes": len(tile_bytes), "sha256": tile_sha},
             },
         }
         write_atomic(
@@ -995,10 +930,8 @@ def main() -> None:
                 "output": str(args.output / "output.bin"),
                 "activeCells": active_count,
                 "haloOnlyCells": halo_count,
-                "tileCounts": tile_counts,
                 "outputSha256": output_sha,
                 "haloSha256": halo_sha,
-                "tileSha256": tile_sha,
             },
             indent=2,
         )

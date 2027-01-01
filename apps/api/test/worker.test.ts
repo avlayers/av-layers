@@ -28,7 +28,7 @@ const allFrames = `/v1/models/gfs/runs/${primary}/sample?lat=0&lon=0&frame=all&l
 function publication(id: string, expiry = new Date(now + 60_000).toISOString(), frameCount = 8) {
   const fixture = createV5Fixture({ product: INDEXED_PRODUCT, grid: fixtureGrid, bounds: [-180, -10, 180, 9],
     maxZoom: 5, buildId: id, cycleTime: Date.parse(cycle), frameHours: Array.from({ length: frameCount }, (_, i) => (i + 1) * 3),
-    framePrefix: 'f', coveredTile: true });
+    framePrefix: 'f' });
   fixture.manifest.expiresAt = expiry;
   return { ...fixture, retained: { buildId: id, manifestKey: `builds/gfs/${id}/manifest.json`, cycle, expiresAt: expiry } };
 }
@@ -135,7 +135,7 @@ function relabelCoverage(publication: RealPublication, surface: RealPublication[
   expect(descriptor.policy.startsWith(current)).toBe(true);
   const bytes = encodeJson({ ...descriptor, id, policy: description + descriptor.policy.slice(current.length) }), hash = sha256Hex(bytes), prefix = `coverage/${hash}`;
   publication.objects.set(`${prefix}/manifest.json`, bytes);
-  for (const name of ['sparse.bin', 'tiles.bin']) publication.objects.set(`${prefix}/${name}`, publication.objects.get(`${old}/${name}`));
+  publication.objects.set(`${prefix}/sparse.bin`, publication.objects.get(`${old}/sparse.bin`));
   return { ...surface, coverage: { ...surface.coverage, id, hash, maskKey: `${prefix}/manifest.json` }, samples: { ...surface.samples, coverageHash: hash },
     ...(surface.terrain ? { terrain: { ...surface.terrain, coverageHash: hash } } : {}) };
 }
@@ -1006,7 +1006,7 @@ async function coverageFixture(product: ProductDefinition, native = false) {
       coverageHash: hash, blockCount: layout.blockCount, storedCells: layout.storedCells,
       shards: layout.shards.map((shard, i) => ({ group: 0, firstFrame: 0, frameCount: product.frameHours.length, blockShard: i, firstBlock: shard.firstBlock, blockCount: shard.blockCount, storedCells: shard.byteLength / (channels * 5), bytes: shard.byteLength, key: `shard-${i}`, sha256: 'a'.repeat(64) })) }
   };
-  return { surface, descriptor: description.descriptor, bytes: description.bytes, sparse, tiles: mask.tiles, layout };
+  return { surface, descriptor: description.descriptor, bytes: description.bytes, sparse, layout };
 }
 
 it('retains configured fine and native masks within the cache budget', async () => {
@@ -1015,7 +1015,7 @@ it('retains configured fine and native masks within the cache budget', async () 
   const objects = new Map<string, Uint8Array>();
   for (const item of fixtures) {
     const prefix = `coverage/${item.surface.coverage.hash}`;
-    objects.set(`${prefix}/manifest.json`, item.bytes); objects.set(`${prefix}/sparse.bin`, item.sparse); objects.set(`${prefix}/tiles.bin`, item.tiles);
+    objects.set(`${prefix}/manifest.json`, item.bytes); objects.set(`${prefix}/sparse.bin`, item.sparse);
   }
   let reads = 0;
   const bucket = { get: async (key: string) => { reads++; return r2Object(objects.get(key)); } } as unknown as R2Bucket;
@@ -1051,7 +1051,7 @@ it('bounds rotating retained masks and coalesces leases until delayed reads sett
   const item = await coverageFixture(INDEXED_PRODUCT), objects = new Map<string, Uint8Array>();
   const surfaces = Array.from({ length: 8 }, (_, i) => {
     const bytes = new TextEncoder().encode(JSON.stringify({ ...item.descriptor, policy: `rotation-${i}` })), hash = sha256Hex(bytes), prefix = `coverage/${hash}`;
-    objects.set(`${prefix}/manifest.json`, bytes); objects.set(`${prefix}/sparse.bin`, item.sparse); objects.set(`${prefix}/tiles.bin`, item.tiles);
+    objects.set(`${prefix}/manifest.json`, bytes); objects.set(`${prefix}/sparse.bin`, item.sparse);
     return { ...item.surface, coverage: { ...item.surface.coverage, hash, maskKey: `${prefix}/manifest.json` }, samples: { ...item.surface.samples, coverageHash: hash } };
   });
   const gates: (() => void)[] = [];

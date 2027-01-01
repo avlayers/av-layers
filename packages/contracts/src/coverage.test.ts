@@ -10,7 +10,7 @@ it.each([false, true])('validates exact sparse halo and preserves dense admissio
   const { output, halo } = denseCoverage(grid.width, grid.height, wrapLongitude, [[0, 0], [15, 15], [16, 16], [34, 19], [25, 1]]);
   const input = { ...grid, gridHash: 'a'.repeat(64), output, halo }, coverage = sparseCoverageFromDense(input);
   expect(() => assertSparseCoverageHalo(coverage)).not.toThrow();
-  const dense = { grid, output, halo, tiles: Uint8Array.of(1), maxZoom: 0 }, sparse = { grid, coverage, tiles: dense.tiles, maxZoom: 0 };
+  const dense = { grid, output, halo, maxZoom: 0 }, sparse = { grid, coverage, maxZoom: 0 };
   for (const y of [0, 0.5, 1, 14.5, 15, 15.5, 16, 18.5, 19, 19.5]) {
     for (const x of [0, 0.5, 1, 14.5, 15, 15.5, 16, 24.5, 25, 33.5, 34, 34.5]) {
       const lat = grid.lat0 + y * grid.dy, lon = grid.lon0 + x * grid.dx;
@@ -56,12 +56,12 @@ it('requires every halo-only neighbor block around output edges and corners', ()
   }
 });
 
-it('reads sparse coverage descriptors with and without the tile bitset; builds still write version 2', () => {
+it('reads sparse coverage descriptors with and without the tile bitset; builds write only version 3', () => {
   const sha = 'a'.repeat(64), sparse = { bytes: SPARSE_HEADER_BYTES, sha256: sha }, tiles = { bytes: 1, sha256: sha };
   const common = { id: 'c', grid: INDEXED_GRID, gridHash: sha, bounds: [-10, 0, 10, 20], policy: 'p', maxZoom: 0, supportHaloCells: 1, sampleLayout: { format: 'cell-major-block-shards-v1', blockSize: 16 } };
   const v2 = { ...common, version: 2, files: { sparse, tiles } }, v3 = { ...common, version: 3, files: { sparse } };
   expect([v2, v3].map(value => publishedSparseCoverageDescriptorSchema.safeParse(value).success)).toEqual([true, true]);
-  expect([v2, v3].map(value => sparseCoverageDescriptorSchema.safeParse(value).success)).toEqual([true, false]);
+  expect([v2, v3].map(value => sparseCoverageDescriptorSchema.safeParse(value).success)).toEqual([false, true]);
   for (const wrong of [{ ...v2, files: { sparse } }, { ...v3, files: { sparse, tiles } }, { ...v2, files: { sparse, tiles: { ...tiles, bytes: 2 } } }, { ...v3, bounds: [10, 0, 10, 20] }]) {
     expect(publishedSparseCoverageDescriptorSchema.safeParse(wrong).success).toBe(false);
   }

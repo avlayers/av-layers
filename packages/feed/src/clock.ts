@@ -4,7 +4,7 @@ import { aheadOf } from './zone.ts';
 
 /**
  * Local time at a place. `t` is in hours since the local midnight at the start of today: 26.5 is 02:30 tomorrow, −3 is 21:00 yesterday.
- * Views use `t` and the feed uses epoch ms. Time zones and daylight saving time are handled only here.
+ * Views use `t` and the feed uses epoch ms. Time zones and daylight saving time are handled only here and in `zone-name.ts`.
  */
 export interface Clock {
   readonly zone: string;

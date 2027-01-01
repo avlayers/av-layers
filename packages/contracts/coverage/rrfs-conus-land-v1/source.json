@@ -105,23 +105,6 @@
       "haloOnlyCells": 7011
     }
   },
-  "tiles": {
-    "bytes": 174763,
-    "sha256": "543379abfa2415d0cb6bbeaaf733d033b38afab8c64085a1796a0e3b12d3ee95",
-    "countsByZoom": {
-      "0": 1,
-      "1": 1,
-      "2": 2,
-      "3": 4,
-      "4": 8,
-      "5": 26,
-      "6": 78,
-      "7": 272,
-      "8": 975,
-      "9": 3697,
-      "10": 14315
-    }
-  },
   "tests": {
     "cases": [
       {
@@ -219,8 +202,10 @@
     "toolingSha256": "10c1a1e1ee5ee3d1a068ce141fddd93c845344f0ea150b92d83f7d1ef8a6ac4a",
     "rasterizerSha256": "b635a4fed2dd81a9b8fe62c1908fb8531ab8ef2acb8b28d5bf93c04370d42d06",
     "geometrySha256": "29643301dfdb465f43590341ef31853c0d7bfd0df93b0e2390c612750c1df9b5",
-    "tilesSha256": "1fca1cbf92ef6e3501211af235270e64232b92e86fbd9018f1e58f07147219a4",
     "GEOS": "3.13.1",
     "PROJ": "9.5.1"
-  }
+  },
+  "edits": [
+    "#2113: tiles.bin and every tile entry removed by script after this build; output, halo and sparse bytes are unchanged."
+  ]
 }

@@ -6,6 +6,7 @@ import {
   distance,
   glideMap,
   isInRange,
+  isPastGround,
   latLon,
   windFromColumns,
   type AreaWind,
@@ -125,6 +126,12 @@ export function lineAt(goal: Pos, t: number, air: Along): Glide | null {
     return bestGlide(calm, goal, wind, () => (isWorthwhile() ? search({ ...calm, wind, isRough }) : null));
   };
   return paths.of([keyOf(goal), t, S.glide.still, isRough].join('|'), make, [calm, air]);
+}
+
+/** Whether the still-air range reaches the edge of its ground and the goal lies past it: the same at every hour. */
+export function isBeyond(goal: Pos): boolean {
+  const calm = calmNow();
+  return !!calm && isPastGround(calm, goal);
 }
 
 /* ---- the goal ---- */
