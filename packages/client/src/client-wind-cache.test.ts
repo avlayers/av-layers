@@ -364,3 +364,91 @@ it('cancels a detached retry without stopping the reader of the original span', 
   expect(await wide).toHaveLength(2);
   map.releaseAll();
 });
+
+it.each([200, 400, 404])('packs only missing rows in tile order, then reuses individual tiles (%i)', async status => {
+  const seen: string[] = [];
+  const fetchImpl = fakeFetch(url => {
+    seen.push(url.slice(root.length));
+    if (url.includes('/pack?')) {
+      if (status !== 200) return new Response(null, { status });
+      const data = new Uint8Array(bytes * 3);
+      [0, 1, 9].forEach((tile, i) => { data[i * bytes] = tile; });
+      return bytesResponse(data);
+    }
+    const [start, end = start] = url.split('/').at(-1)!.split('-').map(Number);
+    const data = new Uint8Array(bytes * (end! - start! + 1));
+    for (let tile = start!; tile <= end!; tile++) data[(tile - start!) * bytes] = tile;
+    return bytesResponse(data);
+  });
+  const cache = new WindDataCache(), options = { fetchImpl, coalesceSpans: true, packRows: true };
+  const load = async (tiles: number[]) => {
+    const reader = new WindTransport(cache, undefined, options);
+    const answer = await reader.fetchChunks(root, later(), tiles.map(fine), new AbortController().signal, decode, true, 'rows');
+    expect(answer.map(item => (item.decoded as DataView).getUint8(0))).toEqual(tiles);
+    reader.releaseAll();
+  };
+  await load([8]);
+  await load([9, 8, 1, 0]);
+  await load([0, 1, 8, 9]);
+  expect(seen).toEqual(['/fine/8', '/pack?spans=fine:0-1,fine:9', ...(status === 200 ? [] : ['/fine/0-1', '/fine/9'])]);
+});
+
+it.each(['stored', 'default', 'large', 'many'])('keeps independent spans for %s map reads', async kind => {
+  const count = kind === 'many' ? 33 : 3, size = kind === 'large' ? 192 * 1024 : bytes;
+  const fetchImpl = fakeFetch(() => bytesResponse(new Uint8Array(size)));
+  const reader = new WindTransport(new WindDataCache(), undefined, { fetchImpl, coalesceSpans: true, packRows: kind !== 'default' });
+  const tiles = Array.from({ length: count }, (_, i) => ({ ...fine(i * 4), bytes: size }));
+  await reader.fetchChunks(root, later(), tiles, new AbortController().signal, decode, true, kind !== 'stored' && 'rows');
+  expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual(tiles.map(({ tile }) => root + '/fine/' + tile));
+  reader.releaseAll();
+});
+
+it('cancels an abandoned row pack without retaining unfinished tiles', async () => {
+  const started = deferred(), cancel = new AbortController(), cache = new WindDataCache();
+  const fetchImpl = fakeFetch((_url, init) => { started.resolve(); return untilAbort(init); });
+  const reader = new WindTransport(cache, undefined, { fetchImpl, coalesceSpans: true, packRows: true });
+  const result = reader.fetchChunks(root, later(), [fine(1), fine(9)], cancel.signal, decode, true, 'rows');
+  await started.promise;
+  cancel.abort();
+  await expect(result).rejects.toMatchObject({ name: 'AbortError' });
+  expect(fetchImpl).toHaveBeenCalledOnce();
+  expect(cache.allocatedBytes).toBe(0);
+});
+
+it('retries a borrowed tile without replaying the other packed rows', async () => {
+  const cache = new WindDataCache(), peer = new WindDataCache(), expires = later();
+  cache.shareFineWith(peer);
+  const fetchImpl = fakeFetch(url => {
+    if (url.endsWith('/fine/0-1')) return new Response(null, { status: 503 });
+    return bytesResponse(new Uint8Array(bytes * (url.includes('/pack?') ? 2 : 1)));
+  });
+  const options = { fetchImpl, coalesceSpans: true, packRows: true, retries: 0 }, signal = new AbortController().signal;
+  const map = new WindTransport(cache, undefined, options), wind = new WindTransport(peer, undefined, options);
+  const results = await Promise.allSettled([
+    wind.fetchChunks(root, expires, [fine(0), fine(1)], signal, decode),
+    map.fetchChunks(root, expires, [fine(1), fine(4), fine(9)], signal, decode, true, 'rows')
+  ]);
+  expect(results.map(item => item.status)).toEqual(['rejected', 'fulfilled']);
+  expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual([root + '/fine/0-1', root + '/pack?spans=fine:4,fine:9', root + '/fine/1']);
+  wind.releaseAll(); map.releaseAll();
+});
+
+it('retries a rejected pack as concurrent rows and splits only the row missing a tile', async () => {
+  const release = deferred(), requests: string[] = [];
+  const fetchImpl = fakeFetch(async url => {
+    const path = url.slice(root.length);
+    requests.push(path);
+    if (path.startsWith('/pack?')) return new Response(null, { status: 404 });
+    if (path.includes('-')) await release.promise;
+    if (path === '/fine/8-10' || path === '/fine/9') return new Response(null, { status: 404 });
+    return bytesResponse(new Uint8Array(bytes * (path.includes('-') ? 3 : 1)));
+  });
+  const reader = new WindTransport(new WindDataCache(), undefined, { fetchImpl, coalesceSpans: true, packRows: true });
+  const result = reader.fetchChunks(root, later(), [0, 1, 2, 8, 9, 10, 16, 17, 18].map(fine), new AbortController().signal, decode, true, 'rows');
+  await waitFor(() => expect(requests).toHaveLength(4));
+  expect(requests).toEqual(['/pack?spans=fine:0-2,fine:8-10,fine:16-18', '/fine/0-2', '/fine/8-10', '/fine/16-18']);
+  release.resolve();
+  expect((await result).map(item => item.tile)).toEqual([0, 1, 2, 8, 10, 16, 17, 18]);
+  expect(requests.slice(4)).toEqual(['/fine/8', '/fine/9', '/fine/10']);
+  reader.releaseAll();
+});
