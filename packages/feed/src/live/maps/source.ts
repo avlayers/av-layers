@@ -23,6 +23,8 @@ interface MapRequest<T> {
   readonly view: View;
   /** What is read, where a kind has several, for example a layer or a height. */
   readonly what?: string;
+  /** The map blends these answers between hours. */
+  readonly blend?: boolean;
   /** Keep the displayed neighbour through ordinary cache trimming until this view loads. */
   readonly keepNeighbour?: boolean;
   readonly load: (signal: AbortSignal, hold: Hold, optional: Optional) => Promise<T | Blank>;
@@ -101,6 +103,7 @@ export function createMapSource(options: MapSourceOptions) {
       const own = requests.read(kind, `${key}|${view.key}`, loadOwn, {
         max,
         wait: DELAY_MS,
+        blend: !!request.blend,
         repeat,
         release: ({ release }) => release()
       });

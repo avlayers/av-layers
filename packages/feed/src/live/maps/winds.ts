@@ -207,6 +207,7 @@ export function windAtHeight(
   const isAveraged = grid !== undefined && mayAverage(grid, view, step);
   return maps.read<WindField>({
     kind: 'wind',
+    blend: true,
     frame,
     view,
     keepNeighbour: true,

@@ -182,7 +182,7 @@ export class RequestCache {
     const isAhead = pass !== null;
     const found = entries.get(key);
     const visible = this.isVisible;
-    const admitted = this.#scrub.admit(name, found, visible, now, options);
+    const admitted = this.#scrub.admit(found, visible, now, options);
     if (!admitted) return LOADING;
     /* all launches of a wide view read the same runs in one draw */
     if (found?.lastRead === now && !found.failures && visible) return found.reading as Reading<T>;

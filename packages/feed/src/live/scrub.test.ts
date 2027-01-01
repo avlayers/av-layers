@@ -1,13 +1,16 @@
 /** Map reads during manual timeline drags. */
 import { beforeEach, expect, it, vi } from 'vitest';
+import { evenly, mapSourceWith } from '../../test/mapsource.ts';
 import { LOADING, ready } from '../reading.ts';
+import { fieldAt } from './maps/fields.ts';
+import { windAtHeight, windsOver } from './maps/winds.ts';
 import { DELAY_MS, RequestCache } from './requests.ts';
 
 let online: boolean;
 let requests: RequestCache;
 const told = vi.fn();
 const load = vi.fn(async () => 6);
-const map = (key: string) => requests.read('field', key, load, { wait: DELAY_MS });
+const map = (key: string) => requests.read('field', key, load, { wait: DELAY_MS, blend: true });
 const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 beforeEach(() => {
   vi.useFakeTimers();
@@ -43,7 +46,7 @@ it('keeps warm and in-flight answers while cold map reads wait for a pause at th
   draw(12, () => {
     visible();
     map('b'); /* the blend still needs the previous hour */
-    requests.read('wind', 'c', load);
+    requests.read('wind', 'c', load, { blend: true });
     requests.read('hours', 'c', other);
   });
   await pass(60);
@@ -90,4 +93,25 @@ it('keeps slow steps immediate and warm reversals quiet', async () => {
   expect(draw(10, () => map('a'))).toEqual(ready(6));
   expect(requests.isLoadingVisible()).toBe(false);
   expect(vi.getTimerCount()).toBe(0);
+});
+
+it('loads glide area wind while the map wind and colour layer wait', async () => {
+  const source = mapSourceWith({ ground: 400, wind: () => [4, 0], layers: { 'thermal-velocity': evenly(2) } });
+  const { maps } = source;
+  const box = [195_000, 129_000, 196_000, 130_000] as const;
+  const choice = { model: null };
+  const read = () => [
+    windsOver(maps, 0, box, choice).state,
+    windAtHeight(maps, { kind: 'surface' }, 0, box, choice, 0).state,
+    fieldAt(maps, 'climb', 0, { box, step: 0 }, choice).state
+  ];
+  source.requests.beginDraw(10);
+  source.requests.endDraw();
+  await pass(60);
+  source.requests.beginDraw(11);
+  read();
+  source.requests.endDraw();
+  await pass(10);
+  expect(read()).toEqual(['ready', 'loading', 'loading']);
+  source.requests.dispose();
 });

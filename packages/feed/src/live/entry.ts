@@ -27,6 +27,8 @@ export interface ReadOptions<T> {
    * needs it any more, so scrubbing loads only the first and the last hour.
    */
   readonly wait?: number;
+  /** Reads one side of the map's hourly blend. A rapid scrub can pass it before the blend ends. */
+  readonly blend?: boolean;
   /** Reads the same data from a newer run, which has another key. */
   readonly repeat?: () => unknown;
 }
@@ -113,8 +115,8 @@ export function mapScrub(wait: number, notify: () => void) {
       hour = next;
     },
     /** Only a cold visible map read needs a redraw on a stationary hold. */
-    admit<T>(name: string, found: Entry | undefined, visible: boolean, now: number, options: ReadOptions<T>) {
-      if (found || !visible || (name !== 'wind' && name !== 'field')) return options;
+    admit<T>(found: Entry | undefined, visible: boolean, now: number, options: ReadOptions<T>) {
+      if (found || !visible || !options.blend) return options;
       if (this.released) return { ...options, wait: 0 };
       if (now >= readyAt) return options;
       wake ??= setTimeout(() => {
