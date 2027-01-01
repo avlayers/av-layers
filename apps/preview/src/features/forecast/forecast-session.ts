@@ -70,6 +70,7 @@ interface ForecastSession {
   load(model: ModelId, resolved?: AutoForecastSelection, chosen?: boolean): Promise<boolean>;
   /** Resolves true once settled, false when cancelled. */
   loadAuto(): Promise<boolean>;
+  cancelSwitch(): void;
   cancelAuto(source?: 'clock' | 'camera'): void;
   /**
    * Asks the catalog (at once with none read yet, then at most every few minutes) whether the pinned model has a newer
@@ -578,6 +579,10 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
 
   return {
     load, loadAuto,
+    cancelSwitch() {
+      loadAbort?.abort(); autoAbort?.abort();
+      batch(() => { finishSwitch(false); setPending(null); });
+    },
     cancelAuto(source) {
       // Clock intent can be a tap on the current hour, with no subsequent selection.
       // Keep a pending switch alive until commitFrame actually changes the hour.

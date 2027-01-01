@@ -1023,6 +1023,31 @@ describe('shows a model switch as busy, with its name', () => {
     } finally { render(null, host); globalThis.document = prevDoc; void win.happyDOM.close(); }
   };
 
+  it.each(['gfs', 'auto'] as const)('restores an explicit %s history entry while the opposite choice is staged', async model => {
+    const { app, frames, build, requests, location } = model === 'gfs' ? await onGfs() : await harness();
+    const { view } = app.store, selected = frames[1]!;
+    const manual = deferred<ReturnType<typeof liveBuild>>();
+    if (model === 'auto') vi.spyOn(ApiClient.prototype, 'latest').mockReturnValue(manual.promise);
+    else app.commands.selectFrame(0, 'replace');
+    const choosing = app.commands.selectModel(model === 'gfs' ? 'auto' : 'gfs');
+    if (model === 'gfs') await until(() => expect(requests).toHaveLength(1));
+    location.search = `?model=${model}&wind=0&lat=40&lon=-100&z=6&t=${selected.validTime}`;
+    window.dispatchEvent(new Event('popstate'));
+    if (model === 'auto') {
+      await until(() => expect(requests).toHaveLength(2));
+      requests[1]!.resolve({ build, frame: selected });
+    }
+    await until(() => expect(view.forecast.value.selectedFrame).toBe(selected.id));
+    // Deliver the cancelled response after navigation, even when the transport ignores abort.
+    if (model === 'auto') manual.resolve(build);
+    else requests[0]!.resolve({ build, frame: frames[0] });
+    await choosing;
+    expect(view.intent.value).toMatchObject({ model, requestedTime: selected.validTime });
+    expect(view.forecast.value).toMatchObject({ selectedFrame: selected.id, autoSwitching: null, pendingModel: null });
+    expect(new URLSearchParams(location.search).get('t')).toBe(selected.validTime);
+    expect(new URLSearchParams(location.search).get('model')).toBe(model);
+  });
+
   it('does not let a camera move start Auto over an explicit pending model', async () => {
     const test = await harness();
     const manual = deferred<ReturnType<typeof liveBuild>>();
