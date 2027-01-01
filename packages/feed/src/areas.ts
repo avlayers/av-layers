@@ -1,15 +1,14 @@
 /** Areas that are saved for offline use: the terrain, the forecast and the airspace of an area, or along a route, for a few days. */
 import { nearestOn, type Box, type Pos } from '@av/pilot';
-import type { SyncPolicy } from '@av/packs/policy';
-import type { PackStatus } from '@av/packs/status';
 import { DAY_MS } from '@av/air/math';
 import type { Reading } from './reading.ts';
 
-export type { SyncPolicy };
+/** When saved areas update by themselves: never, on Wi-Fi, or on any link. The values of `@av/packs/policy`, which MCP cannot load. */
+export type SyncPolicy = 'manual' | 'wifi' | 'any';
 
 export type Extent = { readonly box: Box } | { readonly line: readonly Pos[] };
-/** Downloading, waiting its turn, whole in the served run, or stopped short of whole with nothing running. */
-export type AreaStatus = PackStatus;
+/** Downloading, waiting its turn, whole in the served run, or stopped short of whole with nothing running: the values of `@av/packs/status`. */
+export type AreaStatus = 'active' | 'waiting' | 'whole' | 'stopped';
 export interface SavedArea {
   readonly id: string;
   readonly name: string;

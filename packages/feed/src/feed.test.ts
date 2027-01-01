@@ -1,5 +1,5 @@
 import { deflateRawSync } from 'node:zlib';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 import { DEFAULT_XC_POLAR, XC_POLARS, XC_ROUTE_MODES } from '@av/contracts/layers';
 import {
   decodeXcTile,
@@ -11,6 +11,8 @@ import {
   XC_OVERVIEW_ZOOM,
   XC_POLAR_SPEEDS_KMH
 } from '@av/contracts/xc-file';
+import type { SyncPolicy as PackPolicy } from '@av/packs/policy';
+import type { PackStatus } from '@av/packs/status';
 import { xy, type Box } from '@av/pilot';
 import { wingFromSpeedKmh, XC_POLAR_PRESETS } from '@av/xc';
 import {
@@ -28,7 +30,9 @@ import {
   XC_MODES_LIST,
   XC_POLAR_WINGS,
   XC_POLARS_LIST,
-  type SavedArea
+  type AreaStatus,
+  type SavedArea,
+  type SyncPolicy
 } from './index.ts';
 
 describe('a reading', () => {
@@ -40,6 +44,10 @@ describe('a reading', () => {
   });
 });
 describe('a saved area', () => {
+  it('has the statuses and update settings of `@av/packs`', () => {
+    expectTypeOf<AreaStatus>().toEqualTypeOf<PackStatus>();
+    expectTypeOf<SyncPolicy>().toEqualTypeOf<PackPolicy>();
+  });
   const DAY = 86_400_000;
   const area = (extent: SavedArea['extent'], box: Box | null = [0, 0, 1000, 1000], models = ['gfs']): SavedArea => ({
     id: 'a',
