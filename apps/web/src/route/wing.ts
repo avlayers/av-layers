@@ -1,8 +1,8 @@
 /** The wing on the profile, and the values at its place in the line above. */
 import type { Flight } from '@av/pilot';
-import { asSlider } from '@av/sky/svg';
 import { beat, format, S, update } from '@av/state';
 import { followWing, rides } from '../map/ride.ts';
+import { wingPosition } from '../paint/profile.ts';
 import { metresNow, routeNow, timeAt, wingNow } from './flight.ts';
 import { metresUnder } from './profile.ts';
 
@@ -15,12 +15,9 @@ export function moveWing(metres: number): void {
 const alongNow = (): number => metresNow() ?? 0;
 /** The attributes of the profile for the keyboard and screen readers. */
 export function asWing(flown: Flight) {
-  const { clock, distance } = format();
   const metres = alongNow();
   const at = timeAt(flown, metres);
-  const time = at === null ? '–' : clock(at);
-  const range = [0, Math.round(flown.metres)] as const;
-  return asSlider({ label: 'Position', now: Math.round(metres), range, text: `${distance(metres)}, ${time}` });
+  return wingPosition('Position', flown.metres, metres, at === null ? '–' : format().clock(at));
 }
 export const ride = rides('route', {
   length: () => routeNow()?.metres ?? null,

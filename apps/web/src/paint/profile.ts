@@ -1,6 +1,7 @@
 /** A glide or route profile keeps its drawing and controls while the wing moves. */
 import type { Airspace } from '@av/feed';
-import { drawing, type Hits } from '@av/sky/svg';
+import { format } from '@av/state';
+import { asSlider, drawing, type Hits } from '@av/sky/svg';
 
 export interface Scene<Along> {
   readonly hits: Hits;
@@ -22,4 +23,14 @@ export function profile<Paper extends { w: number; h: number }, Along>(
     svg: drawing('', { ...size, label }, paint(paper, zones, hits)),
     wing: along => drawing('wing-over', size, wing(paper, along))
   };
+}
+
+/** Announce the wing position and the extra reading on that profile. */
+export function wingPosition(label: string, length: number, metres: number, reading: string) {
+  return asSlider({
+    label,
+    now: Math.round(metres),
+    range: [0, Math.round(length)],
+    text: `${format().distance(metres)}, ${reading}`
+  });
 }
