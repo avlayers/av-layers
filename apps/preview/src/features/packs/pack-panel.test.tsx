@@ -4,7 +4,7 @@ import { signal } from '@preact/signals';
 import { Window } from 'happy-dom';
 import type { ModelId } from '@av/contracts/publication';
 import type { PackState } from '../../app/pack-wiring';
-import { agoText, heldBoxes, RowState, scrim, shade, StorageStatus, through } from './pack-panel';
+import { heldBoxes, RowState, scrim, shade, StorageStatus, through } from './pack-panel';
 import { KEEP_TEXT } from './ios-keep';
 import { KeepNote } from './keep-note';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
@@ -117,13 +117,6 @@ describe('shade and scrim alignment with served run (#699)', () => {
     expect(contains(scrim(multi, now, null), 10.5, 46.5)).toBe(true);
     expect(contains(shade(multi, now), 10.5, 46.5)).toBe(false);
   });
-});
-
-it.each([
-  [20_000, 'just now'], [60_000, '1 min ago'], [59 * 60_000 + 59_000, '59 min ago'], [3_600_000, '1 h ago'], [47 * 3_600_000, '47 h ago'],
-  [48 * 3_600_000, '2 d ago'], [216 * 3_600_000, '9 d ago'], [-5_000, 'just now']
-])('says an age of %s ms as %s', (ms, text) => {
-  expect(agoText(0, ms)).toBe(text);
 });
 
 describe('RowState', () => {

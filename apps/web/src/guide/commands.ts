@@ -1,7 +1,7 @@
 /** Commands of the guide, and the marker in an open picture. */
 import { clamp } from '@av/air/math';
 import { define, GUIDE_PAGES, isStill, named, openPage, render, S } from '@av/state';
-import { slider } from '../dom/touch.ts';
+import { rollback, slider } from '../dom/touch.ts';
 
 /** The next draw is over after this time, ms. */
 const DRAWN_MS = 40;
@@ -30,6 +30,7 @@ const probeAt = (id: string, u: number, v: number): void => {
   S.guide = { ...S.guide, probe: { id, u: clamp(u), v: clamp(v) } };
 };
 slider('probe', {
+  snapshot: () => rollback(S, 'guide'),
   sideways: true,
   move({ x, y, arg }) {
     probeAt(arg, x, y);

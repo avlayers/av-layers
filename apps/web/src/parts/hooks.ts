@@ -17,13 +17,13 @@ export interface Within {
  * `through` keeps it through both and while a button drags, and null outside the element (a drag holds the pointer past its edge).
  */
 export function useMouse(
-  elementNow: () => HTMLElement | null,
+  element: RefObject<HTMLElement> | HTMLElement,
   isFree?: (target: Element) => boolean,
   through = false
 ): Within | null {
   const [at, setAt] = useState<Within | null>(null);
   useEffect(() => {
-    const el = elementNow();
+    const el = 'current' in element ? element.current : element;
     if (!el) return;
     const gone = new AbortController();
     const { signal } = gone;
@@ -59,6 +59,7 @@ export function useMouse(
     };
     const clear = (): void => {
       cancel();
+      dragBox = null;
       setAt(null);
     };
     const follow = ({ pointerType, buttons, target, clientX, clientY }: PointerEvent): void => {
@@ -72,21 +73,24 @@ export function useMouse(
       if (frame === null) frame = requestAnimationFrame(flush);
     };
     el.addEventListener('pointermove', follow, { signal });
-    if (through)
+    if (through) {
+      window.addEventListener('resize', clear, { signal });
       el.addEventListener(
         'pointerdown',
         ({ target }) => {
+          dragBox = null;
           pressFree = isFree?.(target as Element) ?? true;
         },
         { signal, capture: true }
       );
-    for (const type of through ? ['pointerleave'] : ['pointerdown', 'pointerleave', 'wheel'])
+    }
+    for (const type of through ? ['pointerleave'] : ['pointerdown', 'pointerleave', 'wheel', 'keydown'])
       el.addEventListener(type, clear, { signal, passive: true });
     return () => {
       cancel();
       gone.abort();
     };
-  }, []);
+  }, [element, isFree, through]);
   return at;
 }
 /** Width of an element in whole px; `guess` until it is on the page. */

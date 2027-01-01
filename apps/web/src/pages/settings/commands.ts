@@ -28,7 +28,7 @@ define({
     choose('theme');
   },
   version: path => location.assign(`${path}${writeLink(S, clockNow(), { run: routeRun() })}`),
-  'send-view': () => sendLink(linkTo({}), async () => undefined),
+  'send-view': () => sendLink(linkTo({})),
   words() {
     S.words = !S.words;
   }

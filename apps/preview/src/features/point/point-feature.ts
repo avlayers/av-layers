@@ -27,6 +27,7 @@ export interface PointFeature {
   close(): void;
   syncSelection(): void;
   syncViewMode?(): void;
+  readonly showPanel: PointSession['showPanel'];
   /** Shows the Windgram, loading it now if the idle preload has not. */
   expand(): Promise<void>;
   collapse(): void;
@@ -123,6 +124,7 @@ export function createPointFeature({ root, getWind, publish, onLoadFailed, ...op
     },
     syncSelection() { session?.updateSelection(); syncWind(); },
     syncViewMode() { session?.syncViewMode?.(); },
+    showPanel(view) { return session?.showPanel(view); },
     async expand() {
       if (!await ensure()) { if (!disposed) onLoadFailed?.(); return; }
       await session?.expand();

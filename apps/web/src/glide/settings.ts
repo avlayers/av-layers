@@ -3,7 +3,7 @@ import { compact, GLIDE_RANGES, WING_RANGES, type ValueRange } from '@av/pilot';
 import { clamp, stepped } from '@av/air/math';
 import { define, format, glideWing, named, render, S, type GlideSettings } from '@av/state';
 import type { IconRef } from '@av/tokens/icons';
-import { DIAL_PX, inSteps, slider } from '../dom/touch.ts';
+import { DIAL_PX, inSteps, rollback, slider } from '../dom/touch.ts';
 import { glideStart } from './start.ts';
 import { paneIcons } from '@av/tokens/pane-icons';
 
@@ -104,6 +104,10 @@ export const DIALS: Readonly<Record<DialId, Dial>> = {
 };
 
 slider('dial', {
+  snapshot(id) {
+    if (id === 'startHeight') return rollback(S.glide, 'startHeight');
+    return S.glide.wing ? rollback(S.glide, 'wing') : rollback(S, 'wing');
+  },
   sideways: true,
   pullOnly: true,
   step: (by, id) => DIALS[named(DIAL_IDS, id)].turn(by),
@@ -118,6 +122,7 @@ const PULL = 1.5;
 let from = 0;
 let scale = 1;
 slider('glide-start', {
+  snapshot: () => rollback(S.glide, 'startHeight'),
   start({ el }) {
     from = S.glide.startHeight;
     scale = Number(el.dataset['drop']) / (el.getBoundingClientRect().height || 1);

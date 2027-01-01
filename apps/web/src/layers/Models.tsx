@@ -1,5 +1,5 @@
 /** The forecast models that cover this place, with their hours on the open day. */
-import { modelBars } from '@av/state';
+import { modelBars } from '@av/state/view';
 import { Blank } from '@av/ui';
 import { ModelRows } from '../parts/ModelRows.tsx';
 import { modelsHere } from './picker.ts';

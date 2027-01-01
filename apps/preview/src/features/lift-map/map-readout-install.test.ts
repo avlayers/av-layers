@@ -8,13 +8,13 @@ afterEach(() => { vi.unstubAllGlobals(); document.body.replaceChildren(); });
 
 /** A map of two elements and its listeners, and the readout installed on it. `held` is where the map draws the last picked ground. */
 function world() {
-  const container = document.createElement('div'), canvas = document.createElement('div');
+  const container = document.createElement('div'), canvas = document.createElement('canvas');
   container.append(canvas);
   document.body.append(container);
   const handlers = new Map<string, (event: unknown) => void>();
   const held = { x: 0, y: 10 };
   const isMoving = vi.fn(() => false), unproject = vi.fn<() => { lat: number; lng: number } | undefined>(() => ({ lat: 47, lng: 8 })), project = vi.fn(() => ({ ...held }));
-  const map = { isMoving, unproject, project, getTerrain: () => ({ source: 'mesh' }), getContainer: () => container, getCanvasContainer: () => canvas, on: (type: string, handler: (event: unknown) => void) => handlers.set(type, handler), off: () => {} } as unknown as MapLibre;
+  const map = { isMoving, unproject, project, getTerrain: () => ({ source: 'mesh' }), getContainer: () => container, getCanvasContainer: () => canvas, getCanvas: () => canvas, on: (type: string, handler: (event: unknown) => void) => handlers.set(type, handler), off: () => {} } as unknown as MapLibre;
   // Returns 0, so a later move paints again: the readout takes a pending frame's id as "one is owed".
   vi.stubGlobal('requestAnimationFrame', (paint: () => void) => { paint(); return 0; });
   const read = vi.fn<() => NumericReadout | null>(() => ({}) as NumericReadout);
@@ -22,7 +22,7 @@ function world() {
   const readout = installMapReadout(map, { read, enabled: () => true, html: (reading, lat) => html(reading, lat) });
   // A mouse move carries the ground under it along, as a drag does.
   const move = (x = 10, lat = 46) => { held.x = x; handlers.get('mousemove')!({ lngLat: { lat, lng: 7 }, point: { x, y: 10 } }); };
-  const pointer = (pointerType: string) => canvas.dispatchEvent(Object.assign(new Event('pointermove'), { pointerType }));
+  const pointer = (pointerType: string, buttons = 0) => canvas.dispatchEvent(Object.assign(new Event('pointermove'), { pointerType, buttons, offsetX: held.x, offsetY: held.y }));
   const tile = (sourceId: string) => handlers.get('sourcedata')!({ sourceId, tile: {} });
   const emit = (type: string) => handlers.get(type)!({});
   const markup = (next: typeof html) => { html = next; };
@@ -54,6 +54,22 @@ it('rechecks a stationary mouse once per frame as terrain arrives without hiding
   paint();
   expect(unproject).toHaveBeenCalledOnce();
   expect(read).toHaveBeenLastCalledWith(47, 8);
+});
+
+it('tracks the mouse through a drag and release when MapLibre suppresses mousemove', () => {
+  const { chip, move, pointer, emit, isMoving, held, unproject } = world();
+  Object.defineProperties(chip.parentElement!, { clientWidth: { value: 400 }, clientHeight: { value: 400 } });
+  move(17);
+  isMoving.mockReturnValue(true);
+  held.x = 140;
+  held.y = 80;
+  pointer('mouse', 1);
+  emit('move');
+  expect(chip.style.transform).toBe('translate(154px, 94px)');
+  expect(unproject).not.toHaveBeenCalled();
+  isMoving.mockReturnValue(false);
+  emit('moveend');
+  expect(unproject).toHaveBeenCalledExactlyOnceWith([140, 80]);
 });
 
 it('keeps reading under a still mouse while the camera moves, picking the ground again only when the camera carries it away', () => {

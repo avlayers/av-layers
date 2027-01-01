@@ -1,6 +1,6 @@
 /** The names of the pages of a pane or a full page. */
 import { useLayoutEffect, useRef } from 'preact/hooks';
-import type { Command } from '@av/state';
+import type { Command } from '@av/state/view';
 import { spoken } from '@av/ui';
 
 interface Tab<T extends string> {
@@ -32,6 +32,7 @@ export function Tabs<T extends string>({ of, open, act, inert }: TabsProps<T>) {
           key={id}
           role="tab"
           aria-selected={id === open}
+          tabIndex={id === (open || of[0]?.id) ? 0 : -1}
           aria-label={label && spoken(name, label)}
           data-act={act(id)}
         >

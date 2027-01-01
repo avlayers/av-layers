@@ -2,6 +2,7 @@ import { online } from '../../platform/network';
 import { hasPacks } from '../packs/pack-flag';
 import { baseUnitSystem, type DisplayUnits, type GeoPoint, formatAltitude, formatClimbRate, outsideCoverageLabel, zoneDateKey } from '@av/client';
 import { METRES_PER_FOOT, METRES_PER_MILE } from '@av/contracts/units';
+import { MAX_NAME } from '@av/packs/places';
 import { useComputed } from '@preact/signals';
 import { type ComponentType } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
@@ -9,7 +10,7 @@ import { register } from '../../app/dismiss-stack';
 import { apiBaseUrl } from '../../app/services';
 import { launchPack, packStates, type PackState } from '../../app/pack-wiring';
 import type { PreviewCommands } from '../../app/preview-commands';
-import type { PreviewStore } from '../../stores/app-store';
+import type { PreviewView } from '../../stores/app-store';
 import { Glyph } from '../../ui/glyphs';
 import { LONG_PRESS_MS } from '../../shell/gesture-tokens';
 import { positionTip, TermTip } from '../../ui/term-tip';
@@ -21,11 +22,9 @@ import { RIDGE_EXPERIMENTAL_LABEL, RIDGE_EXPERIMENTAL_NOTE } from '../ridge/ridg
 import { climbSwatch } from './tier-colours';
 import { pointHourFrame, PointSky } from './point-weather';
 import { buildAmbientHorizonSeries, resolveAmbientPlayhead } from './point-wind-model';
-import { aboveLaunch, AirspaceBox, AirspaceNearbyBadge, assessedHourPresentation, cardHour, cardWeekday, EdgeBadge, hazardCue, modelGround, roseLabel, Ceiling, ShearBadge, TierPill as Pill, Verdict, WindRose } from './point-widgets';
+import { aboveLaunch, AirspaceBox, AirspaceNearbyBadge, assessedHourPresentation, cardHour, EdgeBadge, hazardCue, modelGround, Ceiling, ShearBadge, TierPill as Pill, Verdict, WindRose } from './point-widgets';
 import { launchSpotUrl } from '../launches/launch-link';
 const loadHeld = () => import('@av/packs/parent').then(m => m.fromPack(apiBaseUrl));
-
-export { cardHour, cardWeekday, roseLabel, Verdict };
 
 /** A press this long on an icon action names it. */
 const PRESS_MS = LONG_PRESS_MS;
@@ -47,20 +46,10 @@ export function SaveStar({ saved, className = '', id, onToggle, pack, onRetry }:
 }
 
 /** Editable place name for a pilot-saved point; tapping switches to an inline input. */
-export function PlaceName({ name, open, onRename }: { readonly name: string; readonly open: boolean; readonly onRename: (name: string) => void }) {
+function PlaceName({ name, onRename }: { readonly name: string; readonly onRename: (name: string) => void }) {
   const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(name);
   const input = useRef<HTMLInputElement>(null);
   const done = useRef(false);
-
-  const prev = useRef({ name, open });
-
-  useEffect(() => {
-    if (prev.current.name !== name || prev.current.open !== open) {
-      prev.current = { name, open };
-      setEditing(false);
-    }
-  }, [name, open]);
 
   useLayoutEffect(() => {
     if (!editing) return;
@@ -69,10 +58,11 @@ export function PlaceName({ name, open, onRename }: { readonly name: string; rea
   }, [editing]);
 
   const commit = () => {
-    if (done.current) return;
+    const field = input.current;
+    if (done.current || !field) return;
     done.current = true;
     setEditing(false);
-    onRename(draft);
+    onRename(field.value);
   };
 
   if (editing) {
@@ -82,9 +72,8 @@ export function PlaceName({ name, open, onRename }: { readonly name: string; rea
         type="text"
         class="point-place-input"
         aria-label="Place name"
-        maxLength={60}
-        value={draft}
-        onInput={event => setDraft((event.currentTarget as HTMLInputElement).value)}
+        maxLength={MAX_NAME}
+        defaultValue={name}
         onBlur={commit}
         onKeyDown={event => {
           if (event.isComposing) return;
@@ -96,7 +85,7 @@ export function PlaceName({ name, open, onRename }: { readonly name: string; rea
   }
 
   return (
-    <button type="button" class="point-place-edit" title={name} aria-label={`Rename ${name}`} onClick={() => { done.current = false; setDraft(name); setEditing(true); }}>
+    <button type="button" class="point-place-edit" title={name} aria-label={`Rename ${name}`} onClick={() => { done.current = false; setEditing(true); }}>
       <span class="point-summary-place">{name}</span>
     </button>
   );
@@ -104,9 +93,9 @@ export function PlaceName({ name, open, onRename }: { readonly name: string; rea
 
 /** Builds the launch page URL for the open point, preserving its UTC valid time, resolved model, and optional pinned run. */
 export function pointLaunchHref(
-  point: PreviewStore['view']['point']['value'],
-  forecast: PreviewStore['view']['forecast']['value'],
-  intent: PreviewStore['view']['intent']['value']
+  point: PreviewView['point']['value'],
+  forecast: PreviewView['forecast']['value'],
+  intent: PreviewView['intent']['value']
 ): string | null {
   if (!point.site) return null;
   const validTime = point.validMs != null && Number.isFinite(point.validMs)
@@ -149,17 +138,20 @@ function Nearest({ at, model, build, frame, units, open, list }: {
   );
 }
 
-export function PointCard({ store, commands, ribbonMounted, ribbonLoading, onSnowglobe }: {
-  store: PreviewStore;
-  commands: PreviewCommands;
-  ribbonMounted?: boolean;
-  ribbonLoading?: boolean;
-  onSnowglobe?: () => void;
+export function PointCard({ view, commands, ribbonMounted, ribbonLoading, onSnowglobe }: {
+  readonly view: Pick<PreviewView, 'point' | 'forecast' | 'intent' | 'ridgeMps'>;
+  readonly commands: Pick<PreviewCommands,
+    'pointAction' | 'pointElsewhere' | 'togglePointWind' | 'glideFromHere' | 'selectReference' |
+    'closePoint' | 'revealPoint' | 'openSite' | 'shareView' | 'copyPointCoords' | 'hint' |
+    'togglePacks' | 'retryPacks' | 'toggleSaved' | 'renameSaved'>;
+  readonly ribbonMounted?: boolean;
+  readonly ribbonLoading?: boolean;
+  readonly onSnowglobe?: () => void;
 }) {
-  const open = useComputed(() => Boolean(store.view.point.value.open && !store.view.point.value.expanded)).value;
+  const open = useComputed(() => Boolean(view.point.value.open && !view.point.value.expanded)).value;
   const [back, setBack] = useState<{ from: GeoPoint; to: GeoPoint } | null>(null);
   const arrived = useRef(false);
-  const point = open || back ? store.view.point.value : null;
+  const point = open || back ? view.point.value : null;
   const destination = Boolean(back && point?.open && point.at?.lat === back.to.lat && point.at.lon === back.to.lon);
   useLayoutEffect(() => {
     if (arrived.current && !destination) setBack(null);
@@ -174,8 +166,8 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading, onSno
   const [Inspector, setInspector] = useState<ComponentType<AirspaceInspectorProps> | null>(null);
   const press = useRef<{ id: PointActionId; timer: ReturnType<typeof setTimeout>; shown: boolean } | null>(null);
 
-  const forecast = open ? store.view.forecast.value : null;
-  const intent = open ? store.view.intent.value : null;
+  const forecast = open ? view.forecast.value : null;
+  const intent = open ? view.intent.value : null;
   const place = open && point?.site ? point.location : '';
   const validMs = open ? point?.validMs ?? null : null;
   const values = open ? point?.card ?? null : null;
@@ -253,10 +245,10 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading, onSno
 
   const saved = point.saved ?? false;
   const glide = commands.glideFromHere;
-  const canRename = Boolean(point.site?.own), launchM = point.site?.altitude;
+  const canRename = point.site?.own, launchM = point.site?.altitude;
   const approx = modelGround(point), mslOnly = modelGround(point, true);
   const { units, reference, theme } = intent;
-  const ridgeMps = store.view.ridgeMps.value;
+  const ridgeMps = view.ridgeMps.value;
   const ridge = ridgeMps !== null && ridgeMps > 0 ? `Ridge +${formatClimbRate(ridgeMps, units, ridgeMps < 0.05 ? 2 : 1)}` : null;
   const miss = failed && !online.value && hasPacks();
   const model = forecast.build?.manifest.model, frame = forecast.selectedFrame;
@@ -362,7 +354,7 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading, onSno
         <div class="point-summary-title">
           {place ? (
             <span class="point-summary-name">
-              {canRename ? <PlaceName name={place} open={open} onRename={commands.renameSaved} />
+              {canRename ? <PlaceName key={`${point.site.lat}:${point.site.lon}:${place}`} name={place} onRename={commands.renameSaved} />
                 : launchHref ? (
                   <a class="point-place-edit" target="_blank" rel="noopener" href={actionsOff ? undefined : launchHref}
                     role={actionsOff ? 'link' : undefined} tabIndex={actionsOff ? 0 : undefined} aria-disabled={actionsOff ? 'true' : undefined}

@@ -1,4 +1,4 @@
-import { S } from '@av/state';
+import { S } from '@av/state/view';
 import { Blank, Svg } from '@av/ui';
 import { Nothing } from '../../parts/Nothing.tsx';
 import { selectedPlace } from '../flight.ts';

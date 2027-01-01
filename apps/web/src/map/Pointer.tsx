@@ -4,14 +4,14 @@ import { useEffect, useState } from 'preact/hooks';
 import { valueOf } from '@av/feed';
 import type { Pos } from '@av/pilot';
 import { polar } from '@av/air/math';
-import { clockNow, format, isWindShown, S, shownLayer } from '@av/state';
+import { clockNow, format, isWindShown, S, shownLayer } from '@av/state/view';
 import { Mark } from '@av/ui';
 import { WindValue } from '@av/charts';
 import { useBeat, useMouse } from '../parts/hooks.ts';
 import { layerAt, valueReader, windNow, xcHour } from './fields.ts';
 import { LAYERS, withUnit, xcHazardText } from './layers.ts';
-import { mapStage } from './MapView.tsx';
-import { onDrawn } from './scene.tsx';
+import { mapStage } from './stage.ts';
+import { onDrawn } from './scene.ts';
 
 const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
 
@@ -43,15 +43,11 @@ function layerContent(at: Pos): ComponentChildren {
 }
 /** Closer to the upper edge than this the values are below the mouse, px. */
 const ROOM = 60;
+const isFree = (target: Element) => !target.closest('[data-mark]');
 export function Pointer() {
   useBeat();
   const stage = mapStage()!;
-  // Kept through drags and wheel zooms, which hold the ground under the mouse: it reads there as the map moves.
-  const mouse = useMouse(
-    () => stage.el,
-    target => !target.closest('[data-mark]'),
-    true
-  );
+  const mouse = useMouse(stage.el, isFree, true);
   /* a thrown map, a wheel or the keys move the ground under a still mouse */
   const [, redrawn] = useState(0);
   const isOver = mouse !== null;

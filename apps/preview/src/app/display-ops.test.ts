@@ -9,7 +9,7 @@ vi.mock('../platform/network', async () => ({ online: network.online = (await im
 
 import { signal } from '@preact/signals';
 import type { PreviewContext } from './context';
-import { createDisplayOps, installDerivedViews, type PreviewOps } from './display-ops';
+import { createDisplayOps, installDerivedViews } from './display-ops';
 import { resetSnowglobeState, snowglobeOpen } from './snowglobe-state';
 
 /** The link chip `updateTimeUi` hands the Clock for `model`'s build seen at `lat`: `name` and `outlook`, or null. */
@@ -23,7 +23,7 @@ function link(model: string, lat: number, { outlook = true, point = null as { la
     intent: () => ({ requestedTime: null, requestedRun: run, model: auto === undefined ? model : AUTO_MODEL_ID }),
     forecastSession: { outlook: (id: string) => outlook && id === DEFAULT_MODEL, autoNext: (ms: number) => { expect(Number.isFinite(ms)).toBe(true); return auto ?? null; } }
   } as unknown as PreviewContext;
-  createDisplayOps(ctx, {} as PreviewOps).updateTimeUi();
+  createDisplayOps(ctx, vi.fn()).updateTimeUi();
   return update.mock.calls[0]![4] as { name: string; outlook: boolean } | null;
 }
 
@@ -41,7 +41,7 @@ function longMap(fromDevice: boolean, live: object) {
 
 function clockFrames(fromDevice: boolean): [string[], string[], number] {
   const update = vi.fn();
-  createDisplayOps(longMap(fromDevice, { timeline: { update } }), {} as PreviewOps).updateTimeUi();
+  createDisplayOps(longMap(fromDevice, { timeline: { update } }), vi.fn()).updateTimeUi();
   const [shown, , , tail, , hourly] = update.mock.calls[0]! as [{ id: string }[], unknown, unknown, { id: string }[], unknown, number];
   return [shown.map(frame => frame.id), tail.map(frame => frame.id), hourly];
 }
@@ -55,7 +55,7 @@ it('hands the Clock the hourly map\'s length, and offline only the hourly map a 
 it('counts readiness offline over the frames a pack holds only, so the Clock does not wait on the rest (#1546)', () => {
   const total = (fromDevice: boolean) => {
     const setReadiness = vi.fn();
-    createDisplayOps(longMap(fromDevice, { timeline: { setReadiness } }), { fieldLeads: () => false } as unknown as PreviewOps).updatePreparation();
+    createDisplayOps(longMap(fromDevice, { timeline: { setReadiness } }), vi.fn()).updatePreparation();
     return setReadiness.mock.calls[0]!.slice(0, 2);
   };
   expect(total(false)).toEqual([3, 3]);
@@ -143,7 +143,7 @@ it('forwards effective slate theme and raw opacityTheme to channels while Satell
     live: { channels: [{ update: (v: unknown) => updates.push(v), clear() {}, destroy() {} }] },
     intent: () => cur
   } as unknown as PreviewContext;
-  const ops = createDisplayOps(ctx, {} as PreviewOps);
+  const ops = createDisplayOps(ctx, vi.fn());
   ops.syncChannels();
   expect(updates[0]).toMatchObject({ theme: 'slate', opacityTheme: 'stone', satelliteActive: true });
   cur = { ...cur, satelliteActive: false };
@@ -160,7 +160,7 @@ it('pauses wind and marks channels occluded while Snowglobe is open without alte
     live: { channels: [{ update: (v: Record<string, unknown>) => updates.push(v), clear() {}, destroy() {} }] },
     intent: () => cur
   } as unknown as PreviewContext;
-  const ops = createDisplayOps(ctx, {} as PreviewOps);
+  const ops = createDisplayOps(ctx, vi.fn());
   try {
     snowglobeOpen.value = true;
     ops.syncChannels();

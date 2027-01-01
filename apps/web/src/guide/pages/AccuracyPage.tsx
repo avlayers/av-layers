@@ -1,6 +1,6 @@
 /** The models behind the numbers, and their accuracy. */
 import { daysOf } from '@av/feed';
-import { runsAtMiddle } from '@av/state';
+import { runsAtMiddle } from '@av/state/view';
 import { Line, Sign, Text } from '../parts.tsx';
 import { ACCURACY, CLOUDY, NOT_FORECAST } from '../words.ts';
 

@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 import type { GeoPoint } from '@av/client';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
-import type { PreviewStore } from '../../stores/app-store';
+import type { PreviewView } from '../../stores/app-store';
 import { formatModelResolutionKm, modelRegionSubtitle } from './topbar-model';
 import { AirspaceCredit } from '../airspace/airspace-credit';
 
@@ -17,7 +17,7 @@ export interface ReportView {
   readonly point?: GeoPoint | null;
 }
 
-export function reportView({ forecast, point }: Pick<PreviewStore['view'], 'forecast' | 'point'>): ReportView {
+export function reportView({ forecast, point }: Pick<PreviewView, 'forecast' | 'point'>): ReportView {
   const { build, selectedFrame } = forecast.value;
   return {
     model: build?.manifest.model ?? null,

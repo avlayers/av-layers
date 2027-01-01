@@ -1,6 +1,6 @@
 import { launchPack, packStates } from '../../app/pack-wiring';
 import type { PreviewCommands } from '../../app/preview-commands';
-import type { PreviewStore } from '../../stores/app-store';
+import type { PreviewView } from '../../stores/app-store';
 import { Glyph } from '../../ui/glyphs';
 import { modelRunLabel } from '../controls/topbar-model';
 import { formatWind } from '../sites/site-search';
@@ -8,10 +8,15 @@ import { pointLaunchHref, SaveStar } from './point-card';
 import { Ceiling, modelGround } from './point-widgets';
 
 /** The open point's Windgram host (`#point-body`), its status and its details popover. */
-export function PointPanel({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
-  const point = store.view.point.value;
-  const forecast = store.view.forecast.value;
-  const intent = store.view.intent.value;
+export function PointPanel({ view, commands }: {
+  readonly view: Pick<PreviewView, 'point' | 'forecast' | 'intent'>;
+  readonly commands: Pick<PreviewCommands,
+    'collapsePoint' | 'closePoint' | 'shareView' | 'togglePointFull' |
+    'toggleSaved' | 'retryPacks' | 'selectReference' | 'refreshPointDiagnostics'>;
+}) {
+  const point = view.point.value;
+  const forecast = view.forecast.value;
+  const intent = view.intent.value;
   const launchHref = pointLaunchHref(point, forecast, intent);
   const modelRun = point.full ? modelRunLabel(point.seriesBuild ?? (forecast.expired ? null : forecast.build)) : null;
   return (

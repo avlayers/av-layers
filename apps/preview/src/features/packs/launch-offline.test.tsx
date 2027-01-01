@@ -106,8 +106,17 @@ describe('LaunchDownload iOS Safari tab keep warning', () => {
     render(<LaunchDownload site={SITE} slug="interlaken" api="https://api.test" starred={options.starred ?? false} />, host);
     unmount = () => { if (host) render(null, host); };
     await vi.advanceTimersByTimeAsync(100);
-    return { host, state, launch, stored };
+    return { host, state, launch, stored, dispose };
   }
+
+  it('releases the one mounted pack session on unmount', async () => {
+    vi.useFakeTimers();
+    const { dispose } = await mount({ userAgent: IOS_SAFARI, maxTouchPoints: 5, browserDisplayMode: true, hasPacks: false, initialPacks: [], syncPolicy: 'manual' });
+    expect(mocks.launchPacks).toHaveBeenCalledOnce();
+    expect(dispose).not.toHaveBeenCalled();
+    unmount?.();
+    expect(dispose).toHaveBeenCalledOnce();
+  });
 
   it('shows a one-time warn toast on first download in an iOS Safari tab and keeps the persistent note while held > 0', async () => {
     vi.useFakeTimers();

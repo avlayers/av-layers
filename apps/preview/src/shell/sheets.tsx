@@ -1,10 +1,10 @@
 import { resolvedClimbUnit, resolvedWindUnit } from '@av/client';
 import type { AppVersion } from '@av/versions';
-import type { ComponentChildren } from 'preact';
+import type { ComponentChildren, ComponentProps } from 'preact';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { attachSheetDrag } from './sheet-drag';
 import { MODAL_CLOSE_PX } from './gesture-tokens';
-import { register, trapModalFocus } from '../app/dismiss-stack';
+import { coverMap, register, trapModalFocus } from '../app/dismiss-stack';
 import { packsFailed, packsHeld, packsOpen, packsProgress } from '../app/pack-wiring';
 import type { PreviewCommands } from '../app/preview-commands';
 import { fixture } from '../app/services';
@@ -19,17 +19,22 @@ import { controlsDisabled } from '../features/forecast/forecast-model';
 import { packsSupported } from '../features/packs/pack-flag';
 import { RIDGE_EXPERIMENTAL_LABEL } from '../features/ridge/ridge-status';
 import { fieldButton, WEATHER_CHANNELS } from '../layers/channels';
-import type { PreviewStore } from '../stores/app-store';
+import type { PreviewView } from '../stores/app-store';
 import { THEME_OPTIONS } from '../themes/registry';
 import { CHART_THEMES } from '../themes/windgram';
 import { Glyph, type GlyphId } from '../ui/glyphs';
-import { fieldChoice, useFieldIntent } from './field-dock';
+import { fieldChoice, fieldSelection, specialField, useFieldIntent, type FieldCommands, type FieldView } from './field-dock';
 import { Help } from './help';
 import '../features/controls/key.css';
 import '../features/controls/sheet-rows.css';
 import './sheets.css';
 
-interface Props { readonly store: PreviewStore; readonly commands: PreviewCommands; readonly onClose: () => void }
+type LayersCommands = FieldCommands & Pick<PreviewCommands,
+  'setSatellite' | 'setSatelliteSeason' | 'setAirspace' | 'setLaunches' | 'toggleWeatherLayer' | 'setWind' | 'shareView'>;
+type KeyCommands = ComponentProps<typeof LayerKey>['commands'] & Pick<PreviewCommands,
+  'setRidgeHatches' | 'setXcHatches' | 'toggleWeatherLayer' | 'setTerrainWave'>;
+type SettingsCommands = Pick<PreviewCommands,
+  'setUnits' | 'setTheme' | 'setWindgramTheme' | 'togglePacks' | 'clearLocationData' | 'hint'>;
 
 /**
  * A modal sheet over the foot of the map: Escape, its ✕, or a press outside closes it, Tab cycles inside it,
@@ -39,9 +44,10 @@ interface Props { readonly store: PreviewStore; readonly commands: PreviewComman
 function Sheet({ id, title, badge, rail, clear, onLayers, onClose, children }: { id: string; title: string; badge?: string; rail?: boolean; clear?: boolean; onLayers?: () => void; onClose: () => void; children: ComponentChildren }) {
   const sheet = useRef<HTMLElement>(null), scrim = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    const el = sheet.current, opener = document.activeElement as HTMLElement | null;
+    const el = sheet.current, opener = document.activeElement;
     if (!el) return;
     el.focus({ preventScroll: true });
+    const uncover = coverMap(el, 'sheet');
     const off = register(el, onClose, true);
     const offDrag = attachSheetDrag(el, {
       handleSelector: '.sh-grip, .sh-sheet-head',
@@ -60,8 +66,9 @@ function Sheet({ id, title, badge, rail, clear, onLayers, onClose, children }: {
       document.removeEventListener('keydown', onKeyDown);
       offDrag();
       off();
+      uncover();
       const active = document.activeElement;
-      if (opener?.isConnected && (!active || active === document.body || el.contains(active))) opener.focus({ preventScroll: true });
+      if (opener instanceof HTMLElement && opener.isConnected && (!active || active === document.body || el.contains(active))) opener.focus({ preventScroll: true });
     };
   }, [onClose, rail]);
   return (
@@ -114,8 +121,14 @@ const switchRow = (id: string, label: string, glyph: GlyphId | null, on: boolean
 );
 
 /** What draws over the map beside the Field: the expert Fields, the line overlays and the wind's drawing style. */
-export function LayersSheet({ store, commands, onClose, onKey }: Props & { readonly onKey: () => void }) {
-  const intent = store.view.intent.value, forecast = store.view.forecast.value, notices = store.view.notices.value;
+export function LayersSheet({ view, commands, onClose, onKey }: {
+  readonly view: FieldView;
+  readonly commands: LayersCommands;
+  readonly onClose: () => void;
+  readonly onKey: () => void;
+}) {
+  const intent = view.intent.value, forecast = view.forecast.value, notices = view.notices.value;
+  const selection = fieldSelection(view);
   const notes = fieldNotes(intent, forecast.build, fixture, forecast.resolving), disabled = controlsDisabled(forecast);
   const fields = useFieldIntent();
   const linesHere = !notes.convergence ? NO_LINES : notes.linesBlocked ?? null;
@@ -126,7 +139,7 @@ export function LayersSheet({ store, commands, onClose, onKey }: Props & { reado
     <Sheet id="layers-sheet" title="Layers" clear onClose={onClose}>
       <div class="layers-grid" role="group" aria-label="Forecast fields">
         {LAYER_FIELDS.map(field => {
-          const { has, selected, record, fill, note, prepare, choose } = fieldChoice(store, commands, field, notes.field);
+          const { has, selected, record, fill, note, prepare, choose } = fieldChoice(selection, commands, field, notes.field);
           return (
             <button key={field} type="button" class="layers-tile" data-field={field} aria-pressed={selected} data-elsewhere={has ? undefined : ''}
               aria-description={note} aria-keyshortcuts={record.shortcut} title={record.detail(forecast.build)} disabled={disabled}
@@ -166,21 +179,27 @@ export function LayersSheet({ store, commands, onClose, onKey }: Props & { reado
  * The drawn Field's key (what it is, its ramp with numbers, opacity and Ascent only as rows, the keys of the overlays
  * in view, then Convergence's Terrain and wave), or an active overlay's key (its legend and on/off switch).
  */
-export function KeySheet({ store, commands, overlay, onLayers, onClose }: Props & { readonly overlay?: 'clouds' | 'rain'; readonly onLayers?: () => void }) {
-  const intent = store.view.intent.value, forecast = store.view.forecast.value, channel = overlay && WEATHER_CHANNELS[overlay];
-  const special = intent.ridge ? 'ridge' : intent.xcDistance ? 'xc-distance' : null;
+export function KeySheet({ view, commands, overlay, onLayers, onClose }: {
+  readonly view: FieldView;
+  readonly commands: KeyCommands;
+  readonly overlay?: 'clouds' | 'rain';
+  readonly onLayers?: () => void;
+  readonly onClose: () => void;
+}) {
+  const intent = view.intent.value, forecast = view.forecast.value, channel = overlay && WEATHER_CHANNELS[overlay];
+  const special = specialField(intent);
   const activeField = fieldButton(special ?? intent.requestedLayer ?? 'lift');
   const title = channel ? channel.title ?? channel.shortLabel : activeField.title;
   const precluded = overlay === 'clouds' && cloudsPrecluded(intent);
   const on = overlay === 'clouds' ? intent.cloudsVisible && !precluded : intent.rainVisible;
-  const idle = precluded ? CLOUD_COVER_OVERLAY : overlay && on && !intent.peeking && store.view.notices.value.skyStatus[overlay] === 'unavailable' ? unavail(title) : null;
+  const idle = precluded ? CLOUD_COVER_OVERLAY : overlay && on && !intent.peeking && view.notices.value.skyStatus[overlay] === 'unavailable' ? unavail(title) : null;
   const badge = !overlay ? (special === 'xc-distance' && intent.xcWindow !== 'hour' ? 'Day peak' : activeField.experimental ? RIDGE_EXPERIMENTAL_LABEL : undefined) : undefined;
   return (
     <Sheet id="key-sheet" title={title} badge={badge} clear onLayers={!overlay ? onLayers : undefined} onClose={onClose}>
       <div class="sh-key" data-overlay={overlay}>
         {!overlay && special === 'ridge' ? switchRow('toggle-ridge-hatches', 'Hazard hatching', null, intent.ridgeHatches, null, () => commands.setRidgeHatches(!intent.ridgeHatches)) : null}
         {!overlay && special === 'xc-distance' ? switchRow('toggle-xc-hatches', 'Hazard hatching', null, intent.xcHatches !== false, null, () => commands.setXcHatches(intent.xcHatches === false)) : null}
-        <LayerKey store={store} commands={commands} overlay={overlay} note={idle} />
+        <LayerKey view={view} commands={commands} overlay={overlay} note={idle} />
         {channel ? switchRow(`key-${channel.id}`, channel.shortLabel, channel.glyph, on, idle, () => commands.toggleWeatherLayer(overlay))
           : !special && fieldOf(intent.requestedLayer ?? null) === 'bl-convergence' ? switchRow('toggle-all-motion', 'Terrain and wave', null, intent.terrainWave,
             forecast.layers.some(option => option.id === ALL_MOTION_LAYER) ? null : NO_ALL_MOTION, () => commands.setTerrainWave(!intent.terrainWave), commands.hint) : null}
@@ -190,13 +209,21 @@ export function KeySheet({ store, commands, overlay, onLayers, onClose }: Props 
 }
 
 /** What is on the screen, group by group, and the keys that reach it. */
-export function HelpSheet({ onClose, onGuide, guideLoading }: Pick<Props, 'onClose'> & { readonly onGuide?: () => void; readonly guideLoading?: boolean }) {
+export function HelpSheet({ onClose, onGuide, guideLoading }: { readonly onClose: () => void; readonly onGuide?: () => void; readonly guideLoading?: boolean }) {
   return <Sheet id="help-sheet" title="Help" rail onClose={onClose}><Help onGuide={onGuide} guideLoading={guideLoading} /></Sheet>;
 }
 
 /** One home for how the app looks and behaves: units, map and chart themes, offline areas, guide, help, about. */
-export function SettingsSheet({ store, commands, versions, onClose, onGuide, onHelp, guideLoading }: Props & { readonly versions: readonly AppVersion[]; readonly onGuide: () => void; readonly onHelp: () => void; readonly guideLoading?: boolean }) {
-  const intent = store.view.intent.value, u = intent.units;
+export function SettingsSheet({ view, commands, versions, onClose, onGuide, onHelp, guideLoading }: {
+  readonly view: Pick<PreviewView, 'intent' | 'point' | 'forecast'>;
+  readonly commands: SettingsCommands;
+  readonly versions: readonly AppVersion[];
+  readonly onClose: () => void;
+  readonly onGuide: () => void;
+  readonly onHelp: () => void;
+  readonly guideLoading?: boolean;
+}) {
+  const intent = view.intent.value, u = intent.units;
   const [about, setAbout] = useState<typeof import('../features/controls/about') | null>(null);
   const progress = packsProgress.value, failed = packsFailed.value, held = packsHeld.value && progress === null;
   const packState = progress !== null ? `${Math.floor(progress * 100)}%` : failed ? <Glyph id="retry" width={16} height={16} /> : held ? <Glyph id="check" width={16} height={16} /> : null;
@@ -224,10 +251,16 @@ export function SettingsSheet({ store, commands, versions, onClose, onGuide, onH
         if (!details.open) return;
         // Its rows grow below the scrolled sheet: bring them into view once drawn.
         const reveal = () => requestAnimationFrame(() => details.scrollIntoView({ block: 'nearest' }));
-        if (about) reveal(); else void import('../features/controls/about').then(({ About, reportView }) => { setAbout({ About, reportView }); reveal(); }, () => {});
+        if (about) reveal(); else void import('../features/controls/about').then(({ About, reportView }) => {
+          if (details.isConnected) { setAbout({ About, reportView }); reveal(); }
+        }, () => {
+          if (!details.isConnected || !details.open) return;
+          details.open = false;
+          commands.hint("Couldn't load About. Try again");
+        });
       }}>
         <summary class="more-row">{rowLabel('About', 'model')}</summary>
-        {about ? <about.About view={() => about.reportView(store.view)} onClearLocation={commands.clearLocationData} /> : null}
+        {about ? <about.About view={() => about.reportView(view)} onClearLocation={commands.clearLocationData} /> : null}
       </details>
     </Sheet>
   );

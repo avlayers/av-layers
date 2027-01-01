@@ -17,8 +17,9 @@ server. `?full` fills in the data that no server supplies yet. `?net=off`,
 
 ## How it works
 
-The state is one plain object, `S` of [`@av/state`](../../packages/state/README.md).
-Commands, written `name:argument`, change it, and every frame draws the page from it.
+Views read one shared object, `S` from `@av/state/view`. The
+[command handlers](../../packages/state/README.md) change it and request a draw.
+A shared command is written `name:argument`.
 [commands.ts](../../packages/state/src/commands.ts) lists them, and the compiler rejects
 any other.
 Markup, keyboard shortcuts, links and tests use the same commands.
@@ -68,19 +69,24 @@ value that looks fine, a lost place, a link that opens something else.
 
 ## Write a view
 
-A `.tsx` file only draws: it reads values and returns markup. The `.ts` files beside it
-do the rest. [Lint](../../scripts/lint-views.ts) keeps it so, except in `map/MapView` and
-`map/scene`, which hold a canvas. The [glide](src/glide/Glide.tsx) is the example:
+Follow the [frontend conventions](../../AGENTS.md#frontend-conventions).
+Keep local interactions in the component. For example,
+[Privacy](src/pages/more/Privacy.tsx) owns its confirmation step.
+Use a normal JSX handler for it.
 
-| File | Has |
-| --- | --- |
-| `Glide.tsx` | The markup. Gets everything from `glideNow()`, and plain settings from `S` |
-| `model.ts` | `glideNow()`: what is open, from the state and the feed |
-| `commands.ts` | `define` with what a tap does to `S` |
-| `settings.ts` | The dials: what each shows and changes, and their slider |
+Read shared values through [`@av/state/view`](../../packages/state/src/read.ts).
+A pane reads the model and passes values down to the controls it owns.
+A control sends an event back through a callback or a shared command.
+Keep map input and the canvas lifetime in [stage.ts](src/map/stage.ts).
+TypeScript checks nested writes even through aliases. Standard
+[ESLint rules](../../eslint.config.mjs) keep writer imports out of JSX.
 
-- A tap names its command: `act="glide-wind"` on a button of `@av/ui`, `data-act` on a
-  plain element, and no `onClick`. A command for a new setting also needs
+For shared behavior, [Glide](src/glide/Glide.tsx) gets its values from
+`glideNow()` in `model.ts`. Its commands own shared transitions. Its dials
+and their sliders live together in `settings.ts`.
+
+- For a shared command use `act="glide-wind"` on a button of `@av/ui` or
+  `data-act` on a plain element. A new setting also needs
   [a field and a reader](../../packages/state/README.md#add-a-setting).
 - Import `./commands.ts` in the view, so both load together. In a folder with several
   bundles, such as `share`, each page has its own file of commands.

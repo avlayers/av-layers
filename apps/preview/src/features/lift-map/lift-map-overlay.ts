@@ -938,8 +938,7 @@ export class LiftMapOverlay implements LiftSurface {
   /** The mosaic source when it can take a series fill. The selected hour never calls this. */
   private seriesSource(): SeriesWarmTarget | null {
     const source = this.family?.kind.source;
-    // The kind type names load and warm. The series methods are on the same mosaic object.
-    return source && 'seriesTasks' in source ? source as unknown as SeriesWarmTarget : null;
+    return source && 'seriesTasks' in source ? source : null;
   }
 
   /** Loads the series warmer on its own and fills chunk cache for `frames`. Failures leave the frame path. */

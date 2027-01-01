@@ -1,5 +1,5 @@
 /**
- * Touch and mouse input. The markup defines the actions: `data-act` is the command of a tap, `data-slide` a slider, `data-hold` or
+ * Input for local controls. The markup defines the actions: `data-act` is the command of a tap, `data-slide` a slider, `data-hold` or
  * `aria-label` the name for a long press and for the mouse at rest, and `data-type` the command that gets the text of a field. A tap on
  * `data-hold` without a command shows the name at once.
  */
@@ -14,10 +14,9 @@ import {
   type CommandName
 } from '@av/state';
 import { sliderOf } from '../../dom/touch.ts';
-import { onStoryScroll } from '../../parts/pane/index.ts';
 import { isOnMap, isStray, rememberTap } from './doubletap.ts';
 import type { Gesture } from './gesture.ts';
-import { endHold, hideSoon, hover, leaveHold, moveHold, showName, showPart, startHold, wasHold } from './hold.ts';
+import { endHold, hideSoon, hover, leaveHold, moveHold, showName, showPart, startHold, consumeHold } from './hold.ts';
 import { PaneGesture, scrollerOf } from './panegesture.ts';
 import { SlideGesture } from './slidegesture.ts';
 import { WaitGesture } from './waitgesture.ts';
@@ -36,6 +35,7 @@ declare module 'preact' {
 }
 
 let gesture: Gesture | null = null;
+export const isSliding = (): boolean => gesture instanceof SlideGesture;
 /** The last touch was a drag, or the stray half of a double tap. The click after it is ignored, even if it is late. */
 let isIgnored = false;
 /** The touch came down on the map. A long press there brings a pane under the finger, which the click at touch up is not for. */
@@ -76,9 +76,6 @@ function finish(event: PointerEvent | null): void {
 }
 function down(event: PointerEvent): void {
   if (event.button > 0) return;
-  finish(null);
-  isIgnored = isStray(event);
-  isFromMap = isOnMap(event);
   isOnGrip = (event.target as Element).closest('[data-grip]') !== null;
   if (isIgnored) return;
   startHold(event);
@@ -109,14 +106,15 @@ function setBusy(el: HTMLElement | null): void {
 beforeDraw(() => {
   if (busy && !isLoadingCommand()) setBusy(null);
 });
-/** `detail` is 0 for a click made with the keyboard. */
+/** Suppress the pointer's trailing click before local handlers and links see it. Keyboard clicks have detail 0. */
+function guardClick(event: MouseEvent): void {
+  if (event.detail > 0 && (consumeHold() || isIgnored || (isFromMap && !isOnMap(event)))) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+}
 function click(event: MouseEvent): void {
   const isFinger = event.detail > 0;
-  if (isFinger && (wasHold() || isIgnored || (isFromMap && !isOnMap(event)))) {
-    /* also not a link */
-    event.preventDefault();
-    return;
-  }
   const el = (event.target as Element).closest<HTMLElement>('[data-act],[data-key-act],[data-hold]');
   const text = el?.dataset['act'] ?? (isFinger ? undefined : el?.dataset['keyAct']);
   if (!text) {
@@ -155,31 +153,42 @@ function type({ target }: Event): void {
   if (name) actText(`${name}:${value}`);
 }
 
-/** The map has gestures of its own (`Gestures` in @av/map), which do not get the stray half of a double tap. */
-function keepFromMap(event: PointerEvent): void {
-  if (isOnMap(event) && isStray(event)) event.stopPropagation();
+/** Start a fresh pointer sequence even if the target, such as a 3D pin, handles the press itself. */
+function beginPress(event: PointerEvent): void {
+  if (event.button > 0) return;
+  finish(null);
+  consumeHold();
+  isIgnored = isStray(event);
+  isFromMap = isOnMap(event);
+  // The map handles its own gestures and must not receive the stray half of a double tap.
+  if (isFromMap && isIgnored) event.stopPropagation();
 }
 
 export function listen(root: HTMLElement): void {
-  root.addEventListener('pointerdown', keepFromMap, true);
+  root.addEventListener('pointerdown', beginPress, true);
   root.addEventListener('pointerdown', down);
   root.addEventListener('pointerover', hover);
   root.addEventListener('pointerleave', leaveHold);
   addEventListener('pointermove', move);
   addEventListener('pointerup', up);
   addEventListener('pointercancel', up);
+  // Roll back a live edit before writeback flushes the rest of the page.
+  addEventListener(
+    'pagehide',
+    () => {
+      if (gesture instanceof SlideGesture) {
+        gesture.cancel();
+        finish(null);
+      }
+    },
+    true
+  );
   root.addEventListener('touchstart', preventScroll, { passive: true });
+  root.addEventListener('click', guardClick, true);
   root.addEventListener('click', click);
   root.addEventListener('input', type);
   root.addEventListener('contextmenu', event => {
     if (!(event.target as Element).closest('a,input,textarea')) event.preventDefault();
   });
-  root.addEventListener(
-    'scroll',
-    ({ target }) => {
-      if ((target as Element).classList?.contains('story')) onStoryScroll();
-    },
-    true
-  );
   render();
 }

@@ -1,6 +1,6 @@
 /** How to read the windgram: its colours, its lines and everything that it can show, each with an example. */
 import { NAMES, WORDS } from '@av/sky';
-import { format } from '@av/state';
+import { format } from '@av/state/view';
 import { Svg } from '@av/ui';
 import {
   CHART_CLOUDS,

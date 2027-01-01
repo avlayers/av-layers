@@ -79,6 +79,11 @@ export interface ForecastBuildCandidate {
   readonly fromAuto: boolean;
 }
 
+type PreparationFailure = { readonly error: string | null };
+/** Keep staged data private until final validation. Uncommitted loads are aborted on every exit. */
+interface StagedBuild { commit(): 'ok' | PreparationFailure }
+export type PreparedBuild = 'ok' | 'outside' | PreparationFailure | StagedBuild;
+
 export type FallbackAutoResolver = (
   probes: Pick<ForecastClient, 'catalog' | 'latest' | 'sample'>,
   options: { readonly lat: number; readonly lon: number; readonly validTimeMs: number; readonly now: () => number; readonly signal: AbortSignal }
@@ -100,7 +105,7 @@ interface ForecastControllerOptions {
   readonly defaultTime?: ((nowMs: number) => string | null) | undefined;
   readonly fallbackAuto?: FallbackAutoResolver | undefined;
   readonly readWithdrawals?: (() => Promise<Iterable<Decision> | undefined> | undefined) | undefined;
-  readonly prepareBuild?: ((candidate: ForecastBuildCandidate, signal: AbortSignal) => Promise<'ok' | 'outside' | { readonly error: string | null }>) | undefined;
+  readonly prepareBuild?: ((candidate: ForecastBuildCandidate, signal: AbortSignal) => Promise<PreparedBuild>) | undefined;
   readonly lifecycle?: {
     readonly targets?: readonly EventTarget[];
     readonly isHidden?: () => boolean;
@@ -299,6 +304,7 @@ export function createForecastController(options: ForecastControllerOptions): Fo
       return true;
     };
 
+    let staged: StagedBuild | undefined;
     try {
       let nextBuild: PinnedBuild | null = reusedBuild, preferredId: string | null = null;
       if (!nextBuild && model === AUTO_MODEL_ID) {
@@ -353,7 +359,10 @@ export function createForecastController(options: ForecastControllerOptions): Fo
         const prep = await prepareBuild({ model, run, build: nextBuild, frameId: pickedId, requestedTime: nextTime, replacing, fromAuto: model === AUTO_MODEL_ID }, request.signal);
         if (stale()) return false;
         if (prep === 'outside') return failOutside();
-        if (prep !== 'ok') return failLoad(prep.error);
+        if (prep !== 'ok') {
+          if ('error' in prep) return failLoad(prep.error);
+          staged = prep;
+        }
       }
       await readDevice(request.signal);
       if (stale() || !checkCandidate(nextBuild)) return false;
@@ -361,6 +370,11 @@ export function createForecastController(options: ForecastControllerOptions): Fo
       lastFailed = null; activeReplacing = undefined;
       const notice = fallbackModel === nextBuild.manifest.model ? (fallbackModel = null, `Linked ${modelDisplayName(nextBuild.manifest.model)} run expired — showing latest`) : null;
       if (withdrawn.has(nextBuild.manifest.buildId)) { toExpired('withdrawn', false, null, nextBuild, model, run); return false; }
+      if (staged) {
+        const committed = staged.commit();
+        if (committed !== 'ok') return failLoad(committed.error);
+        staged = undefined;
+      }
       setState({ kind: 'ready', model, run, build: nextBuild, frameId: pickedId, requestedTime: nextTime, timeRequested, offer, pending: null, switchError: null, newRun: newRunFor(nextBuild), runFallbackNotice: notice });
       disposeExpiry();
       disposeExpiry = watchBuildExpiry(expiryMs(nextBuild), expire, [...(options.lifecycle?.targets ?? [])], now);
@@ -372,6 +386,7 @@ export function createForecastController(options: ForecastControllerOptions): Fo
       if (!staging && id && withdrawn.has(id)) { syncWithdrawal(); return false; }
       return failLoad(null, isUnreachable(error));
     } finally {
+      if (staged) request.abort();
       if (loadAbort === request) { loadAbort = null; activeReplacing = undefined; }
     }
   }

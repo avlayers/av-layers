@@ -50,10 +50,10 @@ export function formatShareText(subject: ShareSubject, validMs: number | null, t
   }
 }
 
-function copyUrl(url: string, hint: (text: string) => void): void {
-  const clip = typeof navigator !== 'undefined' ? navigator.clipboard : undefined;
-  if (!clip?.writeText) { hint("Couldn't copy link"); return; }
-  void clip.writeText(url).then(() => hint('Link copied'), () => hint("Couldn't copy link"));
+export async function copyText(value: string, hint: (text: string) => void, success: string, failure = "Couldn't copy"): Promise<void> {
+  try { await navigator.clipboard.writeText(value); }
+  catch { hint(failure); return; }
+  hint(success);
 }
 
 /** Returns a concise toast when a shared link's `t=` lies outside `frames`, or null when in range. */
@@ -90,9 +90,9 @@ export function shareLink(options: {
   if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
     void navigator.share({ title, text, url }).catch((error: unknown) => {
       if (error && typeof error === 'object' && (error as { name?: unknown }).name === 'AbortError') return;
-      copyUrl(url, hint);
+      void copyText(url, hint, 'Link copied', "Couldn't copy link");
     });
     return;
   }
-  copyUrl(url, hint);
+  void copyText(url, hint, 'Link copied', "Couldn't copy link");
 }

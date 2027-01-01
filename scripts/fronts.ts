@@ -9,9 +9,8 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { WorkerOptions } from '../apps/preview/vite.config.js';
 import { ON_OPEN } from './browser-bundle.js';
-import { VERSIONS_FILE, type AppVersion } from '../packages/versions/src/index.js';
+import { VERSIONS_FILE, versionsWith, type Front } from '../packages/versions/src/index.js';
 
-type Front = 'v1' | 'v2';
 /** @internal */
 export const FRONT = 'v1' as Front;
 
@@ -52,9 +51,6 @@ function pageForV2(page: string): string {
   if (!page.includes(MANIFEST)) throw new Error(`The page of v2 has no ${MANIFEST}`);
   return page.replace(MANIFEST, 'href="/v2/manifest.webmanifest"');
 }
-/** Oldest first. */
-const versionsWith = (front: Front): readonly AppVersion[] =>
-  (['v1', 'v2'] as const).map(name => ({ name, path: name === front ? '/' : `/${name}/` }));
 
 /** Files that `/v2/` needs offline when v2 is at `/`. */
 const V2_PAGES = ['v2/index.html', 'v2/manifest.webmanifest'] as const;

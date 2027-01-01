@@ -2,7 +2,7 @@
 import type { ComponentChildren } from 'preact';
 import { useId } from 'preact/hooks';
 import { ready, type Reading } from '@av/feed';
-import { barsOf, hourOf, S, type Bars, type Command } from '@av/state';
+import { barsOf, hourOf, S, type Bars, type Command } from '@av/state/view';
 import { Svg } from '@av/ui';
 import { EDGE, GUTTER } from '@av/charts';
 import { hoursOn } from '../paint/chart.ts';

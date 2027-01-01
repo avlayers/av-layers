@@ -105,6 +105,7 @@ export function updateLaunches(isIn: (at: Pos) => boolean): readonly Shown[] {
   };
   if (assessed && sameInputs(assessed, inputs)) {
     inView = assessed.list.filter(({ spot }) => isIn(spot.at));
+    for (const { assessment } of inView) assessment.keepPending?.();
     return inView;
   }
   const isMissing = open?.kind === 'launch' && !all.some(({ id }) => id === open.id);

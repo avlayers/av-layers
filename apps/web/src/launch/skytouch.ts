@@ -5,7 +5,7 @@ import { nowGeo } from '@av/sky';
 import { clamp } from '@av/air/math';
 import { beat, dayOf, endScrub, hourOf, paneWidth, S, scrubTo, shownT, startScrub, wholeHour } from '@av/state';
 import { cameraAt, EDGE, explainedAt, GUTTER, heightAt, touchedAt } from '@av/charts';
-import { explain, slider, type Touch } from '../dom/touch.ts';
+import { explain, rollback, slider, type Touch } from '../dom/touch.ts';
 import { airOf, placeOf } from '../paint/place.ts';
 import { viewOf } from '../paint/view.ts';
 import type { Within } from '../parts/hooks.ts';
@@ -49,6 +49,7 @@ export function pointedAt(spot: Spot, at: Within, el: HTMLElement): Moment | nul
   return { t: day * 24 + hour, z };
 }
 slider('sky', {
+  snapshot: () => rollback(S, 't', 'probe'),
   sideways: true,
   start(touch) {
     startScrub();
@@ -62,6 +63,7 @@ slider('sky', {
 const PIXELS_PER_HOUR = 26;
 let start = 0;
 slider('turn', {
+  snapshot: () => rollback(S, 't'),
   sideways: true,
   pullOnly: true,
   start() {

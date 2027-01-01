@@ -1,11 +1,14 @@
 /** What the device stores: places and settings, and that all of it can be deleted. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LOADING } from '@av/feed';
-import { S } from '@av/state';
-import type { Store } from '@av/state/store';
+import { act, S } from '@av/state';
+import { readLink } from '@av/state/link';
+import { borrowSettings, restore, type Store } from '@av/state/store';
 import { WIPE_KEY } from '@av/versions';
+import { follow } from '../src/places/follow.ts';
 import { writeBack } from '../src/shell/writeback.ts';
 import { changed, feed, find, findAll, go, open, pass, press, root, said, settle, tap, textsOf, use } from './app.ts';
+import { pointer } from './hand.ts';
 
 let isFull = false;
 const store: Store = {
@@ -21,13 +24,46 @@ writeBack(root, store);
 const REST_MS = 300;
 const PLACES = 'av.places.v1';
 const places = (): string => localStorage.getItem(PLACES) ?? '';
-beforeEach(async () => {
+async function newPage(): Promise<void> {
+  isFull = false;
   await open();
+  // The shared test page stays alive even when a wipe would reload it.
+  restore(store, { language: 'de-AT', zone: 'Europe/Vienna', now: 0 });
   await pass(REST_MS);
-});
+}
+beforeEach(newPage);
 afterEach(() => localStorage.clear());
 
 describe('the storage', () => {
+  it.each(['sync', 'merge'])('keeps the wing of an XC link through a settings %s', async how => {
+    const key = 'wm.pilot.v1';
+    localStorage.setItem(key, JSON.stringify({ xcPolar: 'pg-sport', words: false }));
+    await newPage();
+    borrowSettings(() => follow(readLink('?xcWing=hang-glider')));
+    expect(S.xc.polar).toBe('hang-glider');
+    if (how === 'merge') act('words');
+    localStorage.setItem(key, JSON.stringify({ xcPolar: 'pg-club', hasNoLetterKeys: true, words: false }));
+    dispatchEvent(new StorageEvent('storage', { key }));
+    await pass(REST_MS);
+    expect([S.xc.polar, S.hasNoLetterKeys, S.words]).toEqual(['hang-glider', true, how === 'merge']);
+    await go('words');
+    await pass(REST_MS);
+    await newPage();
+    expect(S.xc.polar).toBe('pg-club');
+  });
+  it('updates the address when a fling reaches another chart after pointer release', async () => {
+    await go('open:elfer', 'page:info', 'step');
+    await pass(REST_MS);
+    expect(location.search).toContain('view=info');
+    const story = find('.story[data-scroll]');
+    findAll('.story > [data-section]').forEach((part, i) =>
+      Object.defineProperty(part, 'offsetTop', { value: 500 * i })
+    );
+    story.scrollTop = 1100;
+    story.dispatchEvent(new Event('scroll'));
+    await pass(REST_MS);
+    expect(location.search).toContain('view=sounding');
+  });
   it('receives saved places, and the app those of other windows', async () => {
     await go('open:elfer', 'save', 'close');
     await pass(REST_MS);
@@ -36,6 +72,48 @@ describe('the storage', () => {
     dispatchEvent(new Event('storage'));
     await settle();
     expect(S.saved.map(({ name }) => name)).toEqual(['Theirs']);
+  });
+  it('keeps saving after a rejected address change', async () => {
+    const blocked = vi.spyOn(history, 'replaceState').mockImplementation(() => {
+      throw new DOMException('limited', 'SecurityError');
+    });
+    await go('open:elfer', 'save');
+    await pass(REST_MS);
+    expect(blocked).toHaveBeenCalled();
+    expect(places()).toContain('47.0986');
+    blocked.mockRestore();
+  });
+  it.each(['pointercancel', 'pagehide'])('never stores a pending slider edit before %s', async end => {
+    await go('show:settings');
+    const el = find('[data-slide="limit:wind"]');
+    vi.spyOn(el, 'clientWidth', 'get').mockReturnValue(360);
+    const before = S.limits.wind;
+    const saved = () => localStorage.getItem('wm.pilot.v1');
+    const initial = saved();
+    pointer(el, 'pointerdown', 18, 120);
+    pointer(el, 'pointermove', 68, 121);
+    await pass(REST_MS);
+    expect(S.limits.wind).not.toBe(before);
+    const during = saved();
+    if (end === 'pagehide') dispatchEvent(new Event(end));
+    else pointer(el, end, 68, 121);
+    await pass(REST_MS);
+    expect(S.limits.wind).toBe(before);
+    expect([during, saved()]).toEqual([initial, initial]);
+  });
+  it('picks up a concurrent change when a limit drag is cancelled', async () => {
+    await go('show:settings');
+    const el = find('[data-slide="limit:wind"]');
+    vi.spyOn(el, 'clientWidth', 'get').mockReturnValue(360);
+    const limits = S.limits;
+    pointer(el, 'pointerdown', 18, 120);
+    pointer(el, 'pointermove', 68, 121);
+    expect(S.limits).not.toEqual(limits);
+    localStorage.setItem('wm.pilot.v1', JSON.stringify({ limits, words: true, hasLimits: true }));
+    dispatchEvent(new StorageEvent('storage', { key: 'wm.pilot.v1' }));
+    pointer(el, 'pointercancel', 68, 121);
+    await pass(REST_MS);
+    expect([S.limits, S.words, S.hasLimits]).toEqual([limits, true, true]);
   });
   it('receives a limit that was set with the arrow keys', async () => {
     const limits = (): unknown => JSON.parse(localStorage.getItem('wm.pilot.v1') ?? '{}').limits;
@@ -103,7 +181,6 @@ it('writes the address once the map has come to rest', async () => {
   expect(location.search).toContain('layer=thermal-velocity');
 });
 
-/* nothing is stored after this, so it comes last */
 describe('deleting all data', () => {
   it('asks at another place, so a double tap deletes nothing', async () => {
     const buttons = '.words .button';
@@ -127,7 +204,7 @@ describe('deleting all data', () => {
     dispatchEvent(new Event('pagehide'));
     expect([localStorage.length, places()]).toEqual([2, '[]']);
   });
-  it('discards pending saves when another window clears the device', async () => {
+  it('discards pending saves and blocks further writes until reload when another window clears the device', async () => {
     const reopen = vi.spyOn(location, 'replace').mockImplementation(() => {});
     await go('open:elfer', 'save');
     expect(S.saved).toHaveLength(1);
@@ -137,6 +214,48 @@ describe('deleting all data', () => {
     await pass(REST_MS);
     expect([S.saved, places()]).toEqual([[], '']);
     expect(reopen).toHaveBeenCalledWith(location.pathname);
+    await go('open:elfer', 'save');
+    await pass(REST_MS);
+    expect(places()).toBe('');
+    await newPage();
+    await go('open:elfer', 'save');
+    await pass(REST_MS);
+    expect(places()).toContain('47.0986');
+  });
+  it('waits for IndexedDB and offers a retry after a blocked deletion, even when unregister fails', async () => {
+    const reopen = vi.spyOn(location, 'replace').mockImplementation(() => {});
+    const ask = vi.fn().mockReturnValueOnce(true).mockReturnValue(false);
+    vi.stubGlobal('confirm', ask);
+    const unregister = vi.fn().mockRejectedValueOnce(new Error('worker')).mockResolvedValue(true);
+    vi.stubGlobal('navigator', { ...navigator, serviceWorker: { getRegistrations: async () => [{ unregister }] } });
+    const clear = vi.fn(async () => true);
+    vi.stubGlobal('caches', { keys: async () => ['av-forecast'], delete: clear });
+    const events: { onblocked?: () => void; onsuccess?: () => void }[] = [];
+    const drop = vi.fn(() => {
+      const request = {};
+      events.push(request);
+      return request;
+    });
+    vi.stubGlobal('indexedDB', {
+      databases: vi
+        .fn()
+        .mockRejectedValueOnce(new Error('listing'))
+        .mockResolvedValue([{ name: 'av-packs' }]),
+      deleteDatabase: drop
+    });
+    await open('wipe');
+    await pass(REST_MS);
+    expect(drop).toHaveBeenCalledWith('av-packs');
+    expect(clear).toHaveBeenCalledWith('av-forecast');
+    expect(reopen).not.toHaveBeenCalled();
+    events[0]!.onblocked!();
+    await pass(REST_MS);
+    expect(ask).toHaveBeenCalledOnce();
+    expect(drop).toHaveBeenCalledTimes(2);
+    expect(reopen).not.toHaveBeenCalled();
+    events[1]!.onsuccess!();
+    await pass(REST_MS);
+    expect(reopen).toHaveBeenCalledOnce();
   });
   it('leaves only the wipe marker and an empty list for older tabs', async () => {
     for (const { databases, expected } of [
@@ -152,7 +271,12 @@ describe('deleting all data', () => {
         delete: async (name: string) => deleted.push(name)
       });
       vi.stubGlobal('indexedDB', {
-        deleteDatabase: (name: string) => void deleted.push(name),
+        deleteDatabase(name: string) {
+          deleted.push(name);
+          const request = { onsuccess: () => {} };
+          queueMicrotask(() => request.onsuccess());
+          return request;
+        },
         ...(databases && { databases })
       });
       vi.stubGlobal('navigator', { ...navigator, serviceWorker: { getRegistrations: async () => [{ unregister }] } });
@@ -163,7 +287,8 @@ describe('deleting all data', () => {
       expect(reopen).toHaveBeenCalledWith(location.pathname);
       expect([localStorage.length, places()]).toEqual([2, '[]']);
       expect(localStorage.getItem(WIPE_KEY)).toBeTruthy();
-      expect([deleted, unregister.mock.calls.length]).toEqual([['av-forecast', expected], 1]);
+      expect(new Set(deleted)).toEqual(new Set(['av-forecast', expected]));
+      expect(unregister).toHaveBeenCalledOnce();
     }
   });
 });

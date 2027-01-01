@@ -37,7 +37,7 @@ function pickupOrigin(): LatLon | null {
 export function syncClock(): void {
   const origin = pickupOrigin();
   const at = origin ?? clockPlace();
-  const key = origin ?? `${at.lat.toFixed(1)},${at.lon.toFixed(1)}`;
+  const key = origin ?? `${at.lat},${at.lon}`;
   const same = cached?.key === key ? cached : null;
   if (same?.version === dataVersion()) return;
   const clock = feed().clock(at);

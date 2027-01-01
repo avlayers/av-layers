@@ -5,22 +5,22 @@ import { heldModels } from '../../app/pack-wiring';
 import { fixture } from '../../app/services';
 import { lateRun } from '@av/client';
 import { online } from '../../platform/network';
-import type { PreviewStore } from '../../stores/app-store';
+import type { PreviewView } from '../../stores/app-store';
 import { useSelect } from '../../stores/use-select';
 import { Glyph } from '../../ui/glyphs';
 import { deviceHeldModels, modelChip, modelChoices, modelRunInfo } from './topbar-model';
 
 /** The model chip and its list of models; choosing one closes the list. A model with nothing in the camera shows the go-to arrow. */
-export function ModelPicker({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
+export function ModelPicker({ view, commands }: { readonly view: Pick<PreviewView, 'intent' | 'forecast' | 'notices'>; readonly commands: Pick<PreviewCommands, 'modelInView' | 'selectModel'> }) {
   const { model, pinned, build, disabled, runAge, isOnline, held } = useSelect(() => {
-    const intent = store.view.intent.value, forecast = store.view.forecast.value;
+    const intent = view.intent.value, forecast = view.forecast.value;
     return {
       model: intent.model,
       pinned: Boolean(intent.requestedRun),
       build: forecast.build && !forecast.expired ? forecast.build : null,
       // A second choice during a load replaces the first.
       disabled: forecast.mapFailed,
-      runAge: store.view.notices.value.runAge,
+      runAge: view.notices.value.runAge,
       isOnline: online.value,
       held: heldModels.value
     };

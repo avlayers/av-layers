@@ -4,7 +4,7 @@ import { blank, LOADING, mapReading, ready, unserved, valueOf, type Airspace, ty
 import { clamp } from '@av/air/math';
 import { kmh, xy, type Pos } from '@av/pilot';
 import { invalidate, S } from '@av/state';
-import { xcOrigin } from '../src/route/commands.ts';
+import { xcOrigin } from '../src/route/selection.ts';
 import { changed, DESKTOP, eachHour, find, findAll, go, open, PHONE, resize, saveData, settle, use } from './app.ts';
 import { calm, calmWeek } from './weather.ts';
 

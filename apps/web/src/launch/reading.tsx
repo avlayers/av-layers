@@ -1,7 +1,7 @@
 /** The line of values above a chart of a launch. */
 import type { ComponentChildren, RefObject } from 'preact';
 import type { Spot } from '@av/pilot';
-import { assess, cursorOver, dayOf, format, hourOf, S, wholeHour } from '@av/state';
+import { assess, cursorOver, dayOf, format, hourOf, isWide, S, wholeHour } from '@av/state/view';
 import { AirValues } from '@av/charts';
 import { airOfDay } from '../paint/place.ts';
 import { readerOf } from '../paint/view.ts';
@@ -23,7 +23,7 @@ interface ValuesProps {
 /** The values at the mouse in the chart below, else at the cursor: the current time, and the height of the last touch or of the launch. */
 export function ValuesAt({ spot, chart, read, children }: ValuesProps) {
   useBeat();
-  const mouse = useMouse(() => chart.current);
+  const mouse = useMouse(chart);
   const pointed = mouse && read(mouse, chart.current!);
   const t = wholeHour(pointed?.t ?? S.t);
   const z = pointed?.z ?? cursorOver(spot);
@@ -31,7 +31,7 @@ export function ValuesAt({ spot, chart, read, children }: ValuesProps) {
   const isAtLaunch = z === spot.alt;
   const { clock } = format();
   return (
-    <div class="values" role="group" aria-label={`Values at ${clock(t)}`}>
+    <div class="values" inert={!S.page && !isWide()} role="group" aria-label={`Values at ${clock(t)}`}>
       <div>
         {pointed && <span>{clock(t)}</span>}
         <AirValues

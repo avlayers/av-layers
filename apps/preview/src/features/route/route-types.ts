@@ -2,10 +2,9 @@ import type { XcPolarId, XcWindowMode } from '@av/contracts/layers';
 import type { RouteWinds } from './route-winds';
 import type { ApiClient, ForecastRequestHandle, ForecastRequestSpec } from '@av/client';
 import type { Map } from 'maplibre-gl';
-import type { MapChannel } from '../../channels/channel';
 import type { PreviewContext } from '../../app/context';
 import type { PreviewOps } from '../../app/display-ops';
-import type { PreviewStore } from '../../stores/app-store';
+import type { PreviewView } from '../../stores/app-store';
 import type { SpeedMode, Turnpoint } from '@av/client/route/model';
 
 /** What the planner needs from the app. */
@@ -13,7 +12,7 @@ export interface RouteHost {
   readonly map: Map;
   /** Where the strip renders. */
   readonly root: HTMLElement;
-  readonly store: PreviewStore;
+  readonly view: Pick<PreviewView, 'intent' | 'forecast'>;
   readonly api: Pick<ApiClient, 'routePack'> & Partial<Pick<ApiClient, 'latest' | 'run' | 'sample' | 'samples'>>;
   /** Optional forecast request scheduler for background route-estimate fetches. */
   readonly request?: (spec: ForecastRequestSpec) => ForecastRequestHandle;
@@ -52,8 +51,8 @@ export interface RouteHost {
   retryOffline?(): void;
   /** The map jumped to frame a route starting at `at`. */
   jumped?(at: { lat: number; lon: number }): void;
-  /** Persists XC wing/start changes into `preferences.fields` and updates the URL. */
-  saveXc?(patch: { readonly xcPolar?: XcPolarId; readonly xcStart?: XcWindowMode }): void;
+  /** A route Undo restores the active wing while keeping the pilot's saved preference. */
+  setXc(patch: { readonly xcPolar: XcPolarId } | { readonly xcStart: XcWindowMode }, source?: 'undo'): void;
   /** Canonical share URL for the open route (`routeFit=1`, stamped `t=` and pinned `run=`). */
   shareUrl?(): string;
   /** Invokes the system share sheet (or clipboard fallback) for the open route. */
@@ -77,22 +76,6 @@ export interface RouteBriefing {
   readonly routeScheduleBuildId?: string | null;
 }
 
-export interface RoutePlanner extends MapChannel {
-  briefing(): RouteBriefing;
-  restoreBriefing(briefing: RouteBriefing): void;
-  readonly points: () => readonly Turnpoint[];
-  /** Appends a turnpoint (the point card's Route). */
-  add(point: Turnpoint): void;
-  /** Replaces the route from a link or Back: clears undo and leaves the URL to the caller. */
-  replace(points: readonly Turnpoint[]): void;
-  /** An edit one Undo takes back. */
-  edit(points: readonly Turnpoint[]): void;
-  /** Escape: cancels a drag or stroke, then clears the selection; false when neither applied. */
-  escape(): boolean;
-  /** Ctrl+Z (Cmd+Z) undoes; Delete or Backspace removes the selected turnpoint. False when the key is not the planner's. */
-  key(event: KeyboardEvent): boolean;
-}
-
 type At = { readonly lat: number; readonly lon: number; readonly name?: string; readonly altitude?: number };
 
 /** The route in the startup bundle: the Route button, **X**, the point card, links and Back reach the planner through it. */
@@ -102,7 +85,7 @@ export interface RouteWiring {
   /** The point card's Route: starts a route at `at`, or appends `at` to the one in sight. `adds`: to the open or set-aside route wherever it is. */
   fromPoint(at: At, adds?: boolean): void;
   /** Clear location data: drops the recent routes and, with no route open or set aside, the route the Route button would reopen. */
-  forget(): void;
+  forget(): boolean;
   /** Escape: cancels a drag or stroke, then clears the selected turnpoint; false when neither applied. */
   escape(): boolean;
   /** The open planner's undo and delete keys (`RoutePlanner.key`); false while closed. */
@@ -110,8 +93,8 @@ export interface RouteWiring {
   /** The open route's `route=` value, or null. */
   encoded(): string | null;
   briefing(): RouteBriefing;
-  /** Retain edits while releasing the map and strip. A pushed view gets a single-use return action. */
-  suspend(push?: boolean): (() => void) | undefined;
+  /** Release the map and strip. Resume once, refitting after Glide or keeping the map after a point or download. */
+  suspend(push?: boolean): ((fit?: boolean) => void) | undefined;
   /** Opens a route or closes on null. A handoff pushes history only while its source still shows the same track. */
   restore(encoded: string | null, fit: boolean, briefing?: RouteBriefing, pushIfCurrent?: () => boolean): Promise<void> | void;
 }
@@ -138,7 +121,7 @@ export interface RouteSessionDeps {
   readonly share?: RouteHost['share'];
 }
 
-/** The planner chunk ([route-planner.tsx](route-planner.tsx)), loaded on first use. */
+/** The route session ([route-session.ts](route-session.ts)), loaded on first use. */
 export interface RoutePlannerModule {
   /** The planner's session: opens and closes it, and keeps the URL and the saved route in step. */
   createRouteSession(ctx: PreviewContext, ops: Pick<PreviewOps, 'writeUrl'>, deps: RouteSessionDeps): RouteWiring;

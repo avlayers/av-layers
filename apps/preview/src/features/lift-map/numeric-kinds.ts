@@ -1,4 +1,4 @@
-import type { FieldMapSource, FieldMosaic, FieldViewRequest, LiftLayer, LiftMapSource, LiftMosaic, MosaicBox, PinnedBuild } from '@av/client';
+import type { FieldMapSource, FieldMosaic, LiftLayer, LiftMapSource, LiftMosaic, MosaicBox, PinnedBuild, SeriesWarmTarget } from '@av/client';
 import type { Grid } from '@av/contracts/geometry';
 import { LAYERS, STATUS_MASK, STATUS_OUTSIDE, STATUS_VALID, type LayerId } from '@av/contracts/layers';
 import { FIELD_ENCODINGS } from '@av/contracts/wind-data';
@@ -16,7 +16,7 @@ import { liftPicture, liftRamp, sampledRamp, type NumericPicture } from './lift-
 export interface NumericMapKind {
   draws(layer: LayerId): boolean;
   group(layer: LayerId): string;
-  readonly source: Pick<FieldMapSource, 'warm' | 'unsupported' | 'dispose'> & { load(request: FieldViewRequest): Promise<MosaicBox | 'unavailable'> };
+  readonly source: Pick<LiftMapSource | FieldMapSource, 'load' | 'warm' | 'unsupported' | 'dispose' | keyof SeriesWarmTarget>;
   grid(build: PinnedBuild): Grid | null;
   /** `mosaic` is one this kind's source loaded, on `grid` (this kind's grid of its build); `ascentOnly` hides sink of up/down layers. */
   picture(mosaic: MosaicBox, layer: LayerId, grid: Grid | null, theme: MapTheme, ascentOnly?: boolean): NumericPicture;

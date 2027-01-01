@@ -17,12 +17,13 @@ export const knownZones = (reading: Reading<readonly Airspace[]>): KnownZones =>
 });
 /** The worst zone for a pilot; null for none, undefined if not all zones are known. */
 type Met = Airspace | null | undefined;
-function met(at: Pos, worst: (zones: readonly Airspace[]) => Airspace | null): Met {
-  const { zones, hasAllZones } = knownZones(zonesOver(at));
+function met(reading: Reading<readonly Airspace[]>, worst: (zones: readonly Airspace[]) => Airspace | null): Met {
+  const { zones, hasAllZones } = knownZones(reading);
   return worst(zones) ?? (hasAllZones ? null : undefined);
 }
 /** At a launch. */
-export const airspaceAt = ({ at, alt }: Spot): Met => met(at, zones => zoneOnGround(at, alt, zones));
+export const airspaceAt = ({ at, alt }: Spot, reading = zonesOver(at)): Met =>
+  met(reading, zones => zoneOnGround(at, alt, zones));
 /** Between two heights above the sea. */
-export const airspaceBetween = (at: Pos, ground: number, heights: Heights): Met =>
-  met(at, zones => zoneOver(at, ground, heights, zones));
+export const airspaceBetween = (at: Pos, ground: number, heights: Heights, reading = zonesOver(at)): Met =>
+  met(reading, zones => zoneOver(at, ground, heights, zones));

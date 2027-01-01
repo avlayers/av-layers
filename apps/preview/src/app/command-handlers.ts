@@ -1,3 +1,4 @@
+import { copyText } from '../features/navigation/share-link';
 import type { XcSettings } from '../features/xc/xc-settings';
 import { RIDGE_BUILD } from '../features/ridge/ridge-release';
 import { packsOpen } from './pack-wiring';
@@ -258,7 +259,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       const at = live.point?.feature.current?.point;
       if (!at) return;
       const text = pointCoordsText(at);
-      (navigator.clipboard?.writeText(text) ?? Promise.reject(new Error('no clipboard'))).then(() => commands.hint(`Copied ${text}`), () => commands.hint("Couldn't copy"));
+      void copyText(text, commands.hint, `Copied ${text}`);
     },
     shareView() {
       ops.shareView?.();
@@ -440,12 +441,12 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     },
     locate() { live.locationController?.locate(); },
     clearLocationData() {
-      live.locationController?.clear();
-      preferences.clearView(new URLSearchParams(window.location.search));
-      preferences.clearRecentSites();
-      // Without a map (no WebGL) there is no planner, but its keys may be stored.
-      if (live.route) live.route.forget(); else clearStoredRoutes(false);
-      commands.hint('Location data cleared');
+      // Without a map (no WebGL), fixes and routes can still be on this device.
+      const fix = live.locationController?.clear() ?? ctx.startup.fixes.forget();
+      const camera = preferences.clearView(new URLSearchParams(window.location.search));
+      const sites = preferences.clearRecentSites(live.point?.openSession());
+      const routes = live.route ? live.route.forget() : clearStoredRoutes(false);
+      commands.hint(fix && camera && sites && routes ? 'Location data cleared' : 'Couldn\'t clear all location data');
     },
     zoomIn() { live.map?.zoomIn(prefersReducedMotion() ? { duration: 0 } : undefined); },
     zoomOut() { live.map?.zoomOut(prefersReducedMotion() ? { duration: 0 } : undefined); },
@@ -586,27 +587,27 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       const card = point.cardPushed?.() ?? false;
       const expanded = point.expandedPushed?.() ?? false;
       const full = point.fullPushed?.() ?? false;
-      if (card && expanded) { history.traverse(full ? -3 : -2); return; }
-      if (card && !ctx.store.view.point.value.expanded) { history.traverse(-1); return; }
-      point.close();
+      if (card && expanded) history.traverse(full ? -3 : -2, point.close);
+      else if (card && !ctx.store.view.point.value.expanded) history.traverse(-1, point.close);
+      else point.close();
     },
     collapsePoint() {
       const point = live.point;
       if (!point) return;
       const expanded = point.expandedPushed?.() ?? false;
       const full = point.fullPushed?.() ?? false;
-      if (expanded) {
-        history.traverse(full ? -2 : -1);
-        return;
-      }
-      point.collapse();
+      if (expanded) history.traverse(full ? -2 : -1, point.collapse);
+      else point.collapse();
     },
     togglePointFull() {
       const next = !ctx.store.view.point.value.full;
-      if (!next && live.point?.fullPushed?.()) { history.traverse(-1); return; }
-      writer.point({ full: next });
-      const pushed = ops.writeUrl(next ? 'push' : 'replace');
-      live.point?.setFullPushed?.(next && pushed);
+      const apply = () => {
+        writer.point({ full: next });
+        const pushed = ops.writeUrl(next ? 'push' : 'replace');
+        live.point?.setFullPushed?.(next && pushed);
+      };
+      if (!next && live.point?.fullPushed?.()) history.traverse(-1, apply);
+      else apply();
     },
     togglePointWind(open) {
       live.point?.toggleWind?.(open);
