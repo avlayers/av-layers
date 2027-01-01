@@ -41,14 +41,17 @@ export function sampleGrid(
   const v = new Float32Array(cols * rows);
   const unread = new Uint8Array(cols * rows);
   const old = before?.step === step ? before : null;
+  /* both grids are on multiples of the step; without an old one every column is before its first */
+  const di = old ? Math.round((x0 - old.x0) / step) : -cols;
+  const dj = old ? Math.round((y0 - old.y0) / step) : 0;
   for (let j = 0, n = 0; j < rows; j++)
     for (let i = 0; i < cols; i++, n++) {
-      const [x, y] = [x0 + i * step, y0 + j * step];
-      const [bi, bj] = old ? [Math.round((x - old.x0) / step), Math.round((y - old.y0) / step)] : [-1, -1];
+      const bi = i + di;
+      const bj = j + dj;
       const k = bi >= 0 && bj >= 0 && bi < old!.cols && bj < old!.rows ? bj * old!.cols + bi : -1;
       if (k >= 0 && !old!.unread?.[k]) v[n] = old!.v[k]!;
       else {
-        const value = at(x, y);
+        const value = at(x0 + i * step, y0 + j * step);
         unread[n] = +(value === undefined);
         v[n] = value ?? NaN;
       }
