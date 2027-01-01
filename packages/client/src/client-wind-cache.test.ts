@@ -403,6 +403,29 @@ it.each(['stored', 'default', 'large', 'many'])('keeps independent spans for %s 
   reader.releaseAll();
 });
 
+it('lets wind retry with fresh fine tiles while a failed allocation is settling', async () => {
+  const budget = createPreparationBudget(1024 * 1024), cache = new WindDataCache(WIND_FRAME_LIMIT + 3 * bytes, undefined, budget);
+  const fetchImpl = fakeFetch(() => bytesResponse(new Uint8Array(bytes)));
+  const options = { fetchImpl, coalesceSpans: true, packRows: true };
+  const map = new WindTransport(cache, budget, options), wind = new WindTransport(cache, budget, options);
+  const signal = new AbortController().signal, tiles = [fine(1), fine(9)], expires = later();
+  const rolledBack = deferred();
+  const stop = budget.onRelease(rolledBack.resolve);
+  const first = map.fetchChunks(root, expires, tiles, signal, decode, true, 'rows');
+  // A concurrent load leaves room for only the first tile after the pack was admitted.
+  const hidden = cache.take('hidden', cache.capacityBytes - bytes, expires);
+  await rolledBack.promise;
+  stop();
+  cache.release(hidden);
+  const retry = wind.fetchChunks(root, expires, [...tiles, { kind: 'wind', tile: 7, bytes }], signal, decode);
+  await expect(first).rejects.toMatchObject({ code: 'capacity', resource: 'numeric' });
+  await expect(retry).resolves.toHaveLength(3);
+  expect(fetchImpl).toHaveBeenCalledTimes(3);
+  wind.releaseAll();
+  expect(cache.evictUnreferenced()).toBe(3 * bytes);
+  expect(budget.used).toBe(0);
+});
+
 it('cancels an abandoned row pack without retaining unfinished tiles', async () => {
   const started = deferred(), cancel = new AbortController(), cache = new WindDataCache();
   const fetchImpl = fakeFetch((_url, init) => { started.resolve(); return untilAbort(init); });

@@ -310,12 +310,17 @@ export class WindTransport implements WindOwner {
         break;
       } catch (error) {
         for (const item of allocated) this.cache.unallocate(item);
-        responseLease?.release(); responseLease = undefined;
+        responseLease?.release();
+        // A reader that just made room must not join this failed fill while its rejection settles.
+        if (error instanceof WindCapacityError) for (const item of pending.entries) item.expiresAt = 0;
         throw error;
       }
     }
     let handle: ForecastRequestHandle | undefined;
     let releaseTargets = false;
+    const revoke = () => {
+      for (const item of targets) if (item.used === null && item.pending === pending && item.bytes.length) this.cache.unallocate(item);
+    };
     const cancel = () => handle?.cancel(attemptSignal.reason);
     attemptSignal.addEventListener('abort', cancel, { once: true });
     try {
@@ -327,7 +332,7 @@ export class WindTransport implements WindOwner {
           ...(responseLease && this.budget ? { responseLease: { budget: this.budget, lease: responseLease } } : {}), init });
         responseLease = undefined;
         pending.handles.add(handle);
-        pending.revoke.set(handle, () => { for (const item of targets) if (item.used === null && item.pending === pending && item.bytes.length) this.cache.unallocate(item); });
+        pending.revoke.set(handle, revoke);
         if (attemptSignal.aborted) cancel();
       }
       const res = await (handle ? handle.response : (this.options.fetchImpl ?? fetch)(url, init));
@@ -371,7 +376,7 @@ export class WindTransport implements WindOwner {
     } finally {
       attemptSignal.removeEventListener('abort', cancel);
       if (handle) { await handle.settled; pending.handles.delete(handle); pending.revoke.delete(handle); }
-      if (releaseTargets) for (const item of targets) if (item.used === null && item.pending === pending && item.bytes.length) this.cache.unallocate(item);
+      if (releaseTargets) revoke();
       responseLease?.release();
     }
   }
