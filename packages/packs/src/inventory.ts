@@ -39,7 +39,7 @@ export async function withPointCoverage(points: PointIndex, packs: readonly Pack
 
 // A point retry can finish a checked transfer. Never promote an unfinished download or rewrite another tab's plan.
 export async function finishPointRepair(db: PackStore, pack: Pack, airspaceTag: string, now: number, signal: AbortSignal) {
-  if (!pack.builds.some(run => run.held && keptUntil(run) > now && run.missing?.points?.length)) return;
+  if (!pack.pointTopUp && !pack.builds.some(run => run.held && keptUntil(run) > now && run.missing?.points?.length)) return;
   const tx = db.transaction(['packs', 'meta', 'points'], 'readwrite'), store = tx.objectStore('packs');
   const [current, blocked, [listed]] = await Promise.all([
     store.get(pack.id), tx.objectStore('meta').get('withdrawn').then(withdrawn),
@@ -58,7 +58,7 @@ export async function finishPointRepair(db: PackStore, pack: Pack, airspaceTag: 
   const complete = pack.map && !pack.moved && checked !== undefined
     && builds.every(run => run.held && keptUntil(run) > now && (run.heldAt ?? 0) <= checked)
     && packWhole({ ...listed, builds, whole: true }, airspaceTag, now);
-  await store.put({ ...pack, builds, ...(complete ? { whole: true } : {}) });
+  await store.put({ ...pack, builds, ...(complete ? { whole: true, pointTopUp: undefined } : {}) });
   await tx.done;
 }
 

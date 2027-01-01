@@ -357,7 +357,7 @@ export function createPacks(env: Environment): Packs {
         const added = (pack.added ?? []).filter(keep);
         if (!planned && (added.length >= MAX_EXTRA_POINTS || (replace && added.length === (pack.added?.length ?? 0)))) return;
         const { usage, quota } = await room(), bytes = await pointSize(pack, point).catch(() => null);
-        if (planned && bytes === 0 && !pack.builds.some(run => run.missing?.points?.length)) return;
+        if (planned && bytes === 0 && !pack.pointTopUp && !pack.builds.some(run => run.missing?.points?.length)) return;
         if (bytes === null) { patch({ failed: 'network' }); return; }
         if (bytes > 0 && quota !== null && usage !== null && bytes >= quota - usage) { patch({ failed: 'full' }); return; }
         const runs = servedRuns(pack, state().packs, (env.now ?? Date.now)());

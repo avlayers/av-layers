@@ -387,27 +387,34 @@ it('leaves a pack whose launch forecast failed short of whole, and fetches only 
   expect(again.seen.some(url => /\/data\/[^/]+\/[a-z0-9-]+\/\d/.test(url))).toBe(false);
 });
 
-it.each(['point', 'area'])('repairs a launch added to a held run by retrying the %s', async retry => {
+it.each(['point', 'area', 'retained', 'fallback'])('repairs a launch added to a held run (%s)', async retry => {
   const id = 'alps', launch = { lat: 45.5, lon: 6.5 };
   let unavailable = true;
   const { seen, fetchImpl } = network({ buildId: A, status: url => unavailable && url.includes('/sample?') ? 503 : undefined });
-  const packs = createPacks({ api: API, origin: 'https://app.test', airspaceTag: '', caches: cacheStorage(), settings: NO_SETTINGS, now: () => NOW, fetch: fetchImpl });
+  const next = retry === 'fallback' ? network({ buildId: B, cycle: '2026-10-30T06:00:00.000Z', status: url => url.includes('/lift-') ? 404 : undefined })
+    : retry === 'retained' ? network({ buildId: A, catalog: [{ model: 'gfs', available: false }] }) : null;
+  const packs = createPacks({ api: API, origin: 'https://app.test', airspaceTag: '', caches: cacheStorage(), settings: NO_SETTINGS, now: () => NOW,
+    fetch: (input, init) => !unavailable && next && !String(input).includes(A) ? next.fetchImpl(input, init) : fetchImpl(input, init) });
   try {
     await packs.add({ id, name: 'Alps', bounds: BOUNDS });
     expect((await db.get('packs', id))?.whole).toBe(true);
     seen.length = 0;
     await packs.sync({ launches: [], recent: [launch], route: null }, true);
     expect(seen.some(url => /\/data\/[^/]+\/[a-z0-9-]+\/\d/.test(url))).toBe(false);
-    expect(await db.get('packs', id)).toMatchObject({ whole: false, builds: [{ buildId: A, held: true, missing: { points: ['45.5,6.5'] } }] });
+    expect(await db.get('packs', id)).toMatchObject({ whole: false, pointTopUp: true, builds: [{ buildId: A, held: true }] });
     unavailable = false;
     seen.length = 0;
     if (retry === 'point') await packs.addPoint(id, launch);
     else await packs.sync(undefined, true, id);
     expect(await hasPoint(db, A, launch)).toBe(true);
     const repaired = (await db.get('packs', id))!;
-    expect(packWhole(repaired, '', NOW)).toBe(true);
+    expect(packWhole(repaired, '', NOW)).toBe(retry !== 'fallback');
+    expect(repaired.pointTopUp).toBeUndefined();
+    expect((await heldBuilds(db, NOW)).latest.get('gfs')?.buildId).toBe(A);
+    expect(packRetained(repaired)).toBe(retry === 'retained');
+    if (retry === 'fallback') expect(repaired.builds[1]).toMatchObject({ buildId: B, held: false });
     expect(repaired.builds[0]?.missing).toBeUndefined();
-    expect(seen.some(url => url.endsWith('/catalog'))).toBe(retry === 'area');
+    expect((next?.seen ?? seen).some(url => url.endsWith('/catalog'))).toBe(retry !== 'point');
   } finally { packs.dispose(); }
 });
 

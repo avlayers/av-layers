@@ -80,6 +80,8 @@ export interface Pack {
   readonly covered?: GeographicBounds;
   /** Set after a full sync. Moving the area or finding damaged terrain clears both whole and map. */
   readonly whole?: boolean;
+  /** A checked sync missed a newly added point on a run that remains eligible as a fallback. */
+  readonly pointTopUp?: boolean;
   /** Set when the area holds its basemap and terrain. These files do not expire. */
   readonly map?: boolean;
   /** Airspace release tag stored with this pack's assets; empty when built without airspace. */
