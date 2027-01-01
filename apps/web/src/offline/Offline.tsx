@@ -91,7 +91,6 @@ function Controls(area: SavedArea) {
       ) : (
         <State {...area} />
       )}
-      {/* eslint-disable-next-line av/views -- asks again within this row, which no command needs to know */}
       <button class="icon-button" type="button" aria-label={isAsked ? 'Keep' : 'Delete'} onClick={() => ask(!isAsked)}>
         <Icon id={isAsked ? 'undo' : 'trash'} size="md" />
         <Word is={isAsked ? 'Keep' : 'Delete'} />
