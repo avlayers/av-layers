@@ -46,7 +46,7 @@ units and colours into the [contract](../../packages/route3d/src/contract.ts).
 - No WebGL closes the view with the app's hint.
 - The ground shows satellite imagery, not the 2D map layer. v2's old relief
   tint (layer colours, XC hazard, no-data hatching) went with the old engine
-  in #2246, whose description records no decision about it.
+  in #2246 and stays out: the owner found it not useful in 3D (2027-01-01).
 
 ## Revisit when
 
