@@ -364,7 +364,7 @@
     background: var(--wm-ink);
     transform: translateY(-50%);
   }
-  .wind-altitude > button,
+  .wind-altitude > button:not(.fab),
   .wind-height > em {
     position: absolute;
     top: var(--y);
@@ -381,6 +381,24 @@
   }
   .wind-height:not(:active) > em {
     display: none;
+  }
+  /* AGL above MSL under the column, the one in use filled: a tap swaps them */
+  .wind-ref {
+    grid-template-rows: 1fr 1fr;
+    gap: var(--wm-space-2xs);
+    margin-top: var(--wm-space-sm);
+    padding: var(--wm-space-2xs);
+    color: var(--wm-ink-soft);
+    font-size: var(--wm-text-2xs);
+    font-weight: var(--wm-weight-strong);
+  }
+  .wind-ref > [data-on] {
+    place-self: stretch;
+    display: grid;
+    place-items: center;
+    border-radius: var(--wm-radius-md);
+    background: var(--wm-ink);
+    color: var(--wm-paper);
   }
 }
 /* The 3D view, over the map. */
