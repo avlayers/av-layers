@@ -8,7 +8,7 @@ import { blank, lackOf, mapReading, ready, valueOf, worstLack, type Reading } fr
 import { fromRun } from '../standin.ts';
 import { hourFrom, type Frames } from './air.ts';
 import { MAX_DAYS, type DayFrames, type DayOf } from './days.ts';
-import { momentIn, type Moment } from './frames.ts';
+import { inInterval, momentIn, type Moment } from './frames.ts';
 import { createPairCache } from './paircache.ts';
 import type { RequestCache } from './requests.ts';
 import { inOrder, type LiveRun, type Runs } from './runs/index.ts';
@@ -19,23 +19,25 @@ export interface LiveWeek extends Week {
 }
 type HourOf = (run: LiveRun, frames: Frames, when: Moment, ms: number, clock: Clock) => Hour | null;
 
-/** Caches the calculated hour for its frames, moment and time zone. */
+/** A frame pair has two possible forecasts, inside and outside the rain and gust interval. Only the arrival time varies. */
 export function createHourOf(): HourOf {
   const once = createPairCache();
   return ({ build, isWithdrawn }, frames, { now, next }, ms, clock) => {
-    const made = once(frames.now, frames.next, () => new Map<string, Hour | null>());
-    const key = `${ms}|${clock.zone}`;
+    const made = once(frames.now, frames.next, () => new Map<boolean, Hour | null>());
+    const key = inInterval(build, next.id, ms);
     const cached = made.get(key);
-    if (cached !== undefined) return cached;
-    const when = {
-      at: ms,
-      hour: hourOfDay(clock, ms),
-      validAt: now.at,
-      rough: next.hourly ? null : ('outlook' as const)
-    };
-    const hour = fromRun(hourFrom(frames, build, when), isWithdrawn);
-    made.set(key, hour);
-    return hour;
+    const hour = hourOfDay(clock, ms);
+    if (cached === null || (cached?.at === ms && cached.hour === hour)) return cached;
+    const weather = cached
+      ? { ...cached, at: ms, hour }
+      : hourFrom(frames, build, {
+          at: ms,
+          hour,
+          validAt: now.at,
+          rough: next.hourly ? null : 'outlook'
+        });
+    made.set(key, weather);
+    return fromRun(weather, isWithdrawn);
   };
 }
 
@@ -103,11 +105,9 @@ function findHour({ parts, lack, clock, hourOf }: Sources, ms: number): Answer |
   return lack?.state === 'loading' ? undefined : null;
 }
 function weekOf(sources: Sources): LiveWeek {
-  const found = new Map<number, Answer | null | undefined>();
-  const find = (ms: number): Answer | null | undefined => {
-    if (!found.has(ms)) found.set(ms, findHour(sources, ms));
-    return found.get(ms);
-  };
+  // Enough for the whole time bar. Route samples at arbitrary milliseconds must age out.
+  const found = new Cache<number, Answer>(DAYS * 24);
+  const find = (ms: number) => found.of(ms, () => findHour(sources, ms));
   return {
     get start() {
       return Math.min(...sources.chain.map(run => run.start));

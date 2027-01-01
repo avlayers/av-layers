@@ -53,6 +53,9 @@ const scheduleOf = perObject(({ manifest }: PinnedBuild): Schedule => {
     since: new Map(manifest.frames.map(({ id, intervalStart }) => [id, Date.parse(intervalStart)]))
   };
 });
+/** The interval starts strictly after its lower bound. */
+export const inInterval = (build: PinnedBuild, id: string, ms: number): boolean =>
+  ms > (scheduleOf(build).since.get(id) ?? -Infinity);
 /** The frame that a layer reads at a moment; null outside (intervalStart, intervalEnd] of a value before the frame ([data](../../../../docs/data.md)). */
 export function sideAt<T extends { readonly id: string }>(
   layer: LayerId,
@@ -61,7 +64,7 @@ export function sideAt<T extends { readonly id: string }>(
   ms: number
 ): T | null {
   if (!isInterval(layer, build)) return pair.now;
-  return ms > (scheduleOf(build).since.get(pair.next.id) ?? -Infinity) ? pair.next : null;
+  return inInterval(build, pair.next.id, ms) ? pair.next : null;
 }
 /** Index of the first frame at or after a moment. The frames are in ascending order. */
 function firstFrom(frames: readonly Frame[], ms: number): number {

@@ -23,26 +23,25 @@ interface Stop {
 }
 /** The weather at any point: the nearest profile, with the surface weather of the cell of the point. */
 function readerOf(stops: readonly Stop[], cells: ReadonlyMap<LiveRun, Cells>): Along['at'] {
-  const made = new Map<string, Hour | null | undefined>();
+  // Keep a few hundred kilometres of recent samples as departure times and speeds change.
+  const made = new Cache<string, Hour>(256);
   const read = (stop: Stop, place: LatLon, ms: number): Hour | null | undefined => {
     if (!stop.week) return null;
     const hour = stop.week.at(ms);
+    if (!hour) return hour;
     const run = stop.week.run(ms);
-    if (!hour || !run) return hour;
+    if (!run) return hour;
     if (cellOf(run.build, place) === cellOf(run.build, latLon(stop.at))) return hour;
     const cell = cells.get(run)?.at(place, ms);
     if (!cell) return { ...hour, rough: hour.rough ?? 'nearby' };
     const { cover, ...surface } = surfaceFrom(cell, run.build, groundIn(cell.now, run.build) ?? hour.ground, ms);
     return { ...hour, ...surface, cover: { ...hour.cover, ...cover } };
   };
-  return (at, ms) => {
-    const key = `${at.join()}|${ms}`;
-    if (!made.has(key)) {
+  return (at, ms) =>
+    made.of(`${at.join()}|${ms}`, () => {
       const stop = minBy(stops, one => distance(one.at, [xNear(at[0], one.at[0]), at[1]]))!;
-      made.set(key, read(stop, latLon(at), ms));
-    }
-    return made.get(key);
-  };
+      return read(stop, latLon(at), ms);
+    });
 }
 
 interface AlongOptions {

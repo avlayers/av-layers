@@ -20,9 +20,7 @@ export function weatherNote(at: Pos, t: number): Note | null {
   const week = valueOf(weekOf(latLon(at)));
   if (!week) return null;
   const zone = clockNow();
-  // The clock resolves minutes. Keep the fraction for intervals just inside the window.
-  const minute = Math.floor(t * 60) / 60;
-  const arrival = zone.ms(minute) / HOUR_MS + (t - minute);
+  const arrival = zone.ms(t) / HOUR_MS;
   const first = Math.ceil(arrival - BEFORE);
   const daylight = zone.ms(dayOf(t) * 24 + lastHour()) / HOUR_MS;
   const last = Math.ceil(Math.max(arrival + AFTER, daylight));
