@@ -59,6 +59,7 @@ export function useMouse(
     };
     const clear = (): void => {
       cancel();
+      dragBox = null;
       setAt(null);
     };
     const follow = ({ pointerType, buttons, target, clientX, clientY }: PointerEvent): void => {
@@ -72,14 +73,17 @@ export function useMouse(
       if (frame === null) frame = requestAnimationFrame(flush);
     };
     el.addEventListener('pointermove', follow, { signal });
-    if (through)
+    if (through) {
+      window.addEventListener('resize', clear, { signal });
       el.addEventListener(
         'pointerdown',
         ({ target }) => {
+          dragBox = null;
           pressFree = isFree?.(target as Element) ?? true;
         },
         { signal, capture: true }
       );
+    }
     for (const type of through ? ['pointerleave'] : ['pointerdown', 'pointerleave', 'wheel', 'keydown'])
       el.addEventListener(type, clear, { signal, passive: true });
     return () => {

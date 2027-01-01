@@ -192,6 +192,30 @@ it('follows through presses, drags and wheel zooms when asked, measuring the box
   expect(seen.at(-1)).toBeNull();
 });
 
+it('measures each new drag and drops stale hover and queued moves on resize', async () => {
+  render(<Probe through />, host);
+  await flush();
+  const held = { clientX: 110, clientY: 70, buttons: 1 };
+  const drag = async () => {
+    send(target, 'pointerdown', held);
+    send(target, 'pointermove', held);
+    await flush();
+  };
+  await drag();
+  send(target, 'pointerup');
+  rect.mockReturnValue(new DOMRect(10, 20, 400, 100));
+  await drag();
+  expect(seen.at(-1)).toEqual({ x: 0.25, y: 0.5 });
+  send(target, 'pointermove', held);
+  rect.mockReturnValue(new DOMRect(10, 20, 400, 200));
+  window.dispatchEvent(new Event('resize'));
+  await flush();
+  expect(seen.at(-1)).toBeNull();
+  send(target, 'pointermove', held);
+  await flush();
+  expect(seen.at(-1)).toEqual({ x: 0.25, y: 0.25 });
+});
+
 it('keeps none through a drag that began on a mark, where capture makes its moves look free', async () => {
   render(<Probe isFree={el => !el.closest('[data-mark]')} through />, host);
   await flush();
