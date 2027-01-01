@@ -2,9 +2,10 @@ import * as THREE from 'three';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { QuadtreeTerrain } from './quadtree-terrain.ts';
 
+// Any height tile that answers reads 1000 m plus its row, so a wrong tile or place in it shows.
 vi.mock('@av/client/terrain', async own => ({
   ...(await own<typeof import('@av/client/terrain')>()),
-  decodeTerrarium: async () => new Int16Array(512 * 512).fill(2000)
+  decodeTerrarium: async () => Int16Array.from({ length: 512 * 512 }, (_, i) => 1000 + Math.floor(i / 512))
 }));
 
 /** The part of a node that says what it shows. */
@@ -368,8 +369,10 @@ it('reads a height tile that another view brought, where the fallback stood in b
   camera.position.set(0, 4000, 6000);
   camera.lookAt(0, 1000, 0);
   loading.update(camera, 865);
-  await vi.waitFor(() => expect(loading.sampleElevationM(47, 11)).toBe(2000));
-  expect(idle.sampleElevationM(47, 11)).toBe(2000);
+  // 47° N is at y 22.89 in zoom 6 tiles, row 0.89 × 511 of 6/33/22, between rows 456 and 457.
+  const row = ((1 - Math.log(Math.tan(Math.PI / 4 + (47 * Math.PI) / 360)) / Math.PI) / 2) * 64 - 22;
+  await vi.waitFor(() => expect(loading.sampleElevationM(47, 11)).toBeCloseTo(1000 + row * 511, 3));
+  expect(idle.sampleElevationM(47, 11)).toBe(loading.sampleElevationM(47, 11));
   idle.dispose();
   loading.dispose();
 });

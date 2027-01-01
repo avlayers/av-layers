@@ -691,8 +691,9 @@ export class QuadtreeTerrain {
   /** Draws a node from its heights, or the host's where `dem` is null, in place of what it drew before. */
   private build(node: QuadNode, dem: DecodedDemTile | null, satTex: THREE.Texture | null): void {
     const { u0: subU0, v0: subV0, span: subSpan } = within(node.z, node.x, node.y, demZOf(node.z));
-    if (dem && node.z === this.minZ) {
-      this.rootHeights.set(this.demUrlOf(node), dem);
+    const rootUrl = dem && node.z === this.minZ ? this.demUrlOf(node) : null;
+    if (rootUrl && this.rootHeights.get(rootUrl) !== dem) {
+      this.rootHeights.set(rootUrl, dem!);
       heightsKept++;
     }
     if (dem && node.z <= COVER_Z) this.heightEpoch++;
