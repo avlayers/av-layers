@@ -77,7 +77,7 @@ function glideEnd(): End | null {
   };
 }
 /** The linked landing stays useful even when the linked day is outside the forecast. A driver link's stated arrival comes first. */
-export function endNow(): End | null {
+function landing(): End | null {
   const { linked } = S;
   if (linked?.pickup && linked.pickup === pickupPlan() && linked.t === S.t && missedMoment() !== null) {
     const at = S.pane === 'route' ? S.route.points.at(-1)! : S.glide.goal!;
@@ -94,6 +94,12 @@ export function endNow(): End | null {
     };
   }
   return routeEnd() ?? glideEnd();
+}
+
+/** Pickup and Send keep directions but never give a time on the provisional device clock. */
+export function endNow(): End | null {
+  const end = landing();
+  return end && clockNow().lack ? { at: end.at, t: null } : end;
 }
 
 /** A time in steps of ten minutes. */
