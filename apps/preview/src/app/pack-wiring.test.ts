@@ -100,18 +100,31 @@ describe('createPackWiring startup gating', () => {
   }
 
   it('updates a held route even when its status is unchanged and observes other tabs', async () => {
-    const { wiring, controller, win, stored, load } = await setup();
-    const { packStates, routeOffline, ROUTE_PACK } = await import('./pack-wiring');
+    const { wiring, controller, win, stored, load } = await setup({ offlineRoute: 'starting' });
+    const { routeDownload, ROUTE_PACK } = await import('./pack-wiring');
+    expect(routeDownload('starting').offline).toBe(true);
     await wiring.toggle();
     const module = await load.mock.results[0]!.value;
     const progress = module.createPackSession.mock.calls[0]![0].progress;
     for (const route of ['A', 'B']) {
       stored.set('av.route.offline', route);
       win.dispatchEvent(Object.assign(new Event('storage'), { key: 'av.route.offline' }));
-      expect(routeOffline.peek()).toBe(route);
+      expect(routeDownload(route)).toEqual({ offline: true, offlinePack: null });
       progress(null, false, true, new Map([[ROUTE_PACK, { status: 'whole', route }]]), new Set());
-      expect(packStates.peek().get(ROUTE_PACK)?.route).toBe(route);
+      expect(routeDownload(route).offlinePack?.route).toBe(route);
     }
+    controller.abort();
+  });
+
+  it('allows another attempt after pack session initialization throws', async () => {
+    const { wiring, controller, load, hint, retitle } = await setup();
+    load.mockResolvedValueOnce({ createPackSession: vi.fn(() => { throw new Error('unavailable'); }) });
+    await wiring.toggle();
+    expect(hint).toHaveBeenCalledOnce();
+    await wiring.toggle();
+    expect(load).toHaveBeenCalledTimes(2);
+    wiring.retitle();
+    await waitFor(() => expect(retitle).toHaveBeenCalledOnce());
     controller.abort();
   });
 

@@ -27,21 +27,24 @@ export const heldModels = signal<ReadonlySet<ModelId>>(new Set());
 /** Saved area bounds whose stored run the device can draw offline, updated by the packs chunk once loaded. */
 export const heldAreas = signal<readonly GeographicBounds[]>([]);
 
-/** The route kept offline (`keptRoute`). */
-export const offlineRoute = (): string | null => keptRoute(readStored, writeStored);
-export const routeOfflineEnabled = (): boolean => offlineRoute() !== null;
-/** Persisted selection. A held pack with the same id can still contain another route. */
-export const routeOffline = signal<string | null>(null);
+const selectedRoute = signal<string | null>(null);
+
+/** Refresh the persisted selection. A held pack with the same id can still contain another route. */
+export function offlineRoute(): string | null {
+  const kept = keptRoute(readStored, writeStored);
+  selectedRoute.value = kept;
+  return kept;
+}
+
 export function routeDownload(route: string) {
-  const offline = routeOffline.value === route;
+  const offline = selectedRoute.value === route;
   const pack = offline ? packStates.value.get(ROUTE_PACK) : null;
   return { offline, offlinePack: pack?.route === route ? pack : null };
 }
 
 export function setOfflineRoute(route: string | null, hint?: (text: string) => void): boolean {
   writeStored(ROUTE_OFFLINE_KEY, route);
-  routeOffline.value = offlineRoute();
-  if (routeOffline.peek() === route) return true;
+  if (offlineRoute() === route) return true;
   hint?.("Couldn't save offline choice");
   return false;
 }
@@ -140,8 +143,9 @@ export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progres
   const armKeep = () => {
     if (!keepWarned && !hasPacks() && packStates.peek().size === 0) keepArmed = true;
   };
+  offlineRoute();
   window.addEventListener('storage', event => {
-    if (event.key === ROUTE_OFFLINE_KEY || event.key === null) routeOffline.value = offlineRoute();
+    if (event.key === ROUTE_OFFLINE_KEY || event.key === null) offlineRoute();
   }, { signal: deps.signal });
   const sessionDeps: PackSessionDeps = {
     ...deps,
@@ -168,9 +172,13 @@ export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progres
   const ready = (): Promise<PackSession> => loading ??= deps.load().then(module => {
     deps.signal.throwIfAborted();
     return session = module.createPackSession(sessionDeps);
-  }, (error: unknown) => { loading = null; throw error; });
-  const tracked = () => hasPacks() || deps.launches().saved.length > 0 || routeOfflineEnabled();
+  }).catch((error: unknown) => { loading = null; throw error; });
+  const tracked = () => hasPacks() || deps.launches().saved.length > 0 || selectedRoute.peek() !== null;
   const follows = () => tracked() && automatic();
+  const retitle = () => {
+    if (deps.signal.aborted || (!session && !tracked())) return;
+    void ready().then(packs => { if (!deps.signal.aborted) packs.retitle(); }).catch(() => {});
+  };
   // How many syncs this wiring started and has not finished. A check from the timer or the network leaves a running one alone:
   // calling sync again would abort it, and the replacement would not keep the screen lock the first one took.
   let passes = 0;
@@ -224,15 +232,15 @@ export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progres
       const hasSaved = deps.launches().saved.length > 0;
       if (!session && !hasPacks() && !hasSaved) return;
       if (hasSaved) armKeep();
-      if (!automatic()) void ready().then(packs => { if (!deps.signal.aborted) packs.retitle(); }, () => {});
+      if (!automatic()) retitle();
       else runSync();
     },
-    retitle: () => { if (session || tracked()) void ready().then(packs => { if (!deps.signal.aborted) packs.retitle(); }, () => {}); },
+    retitle,
     route: (awake = false) => {
-      const enabled = routeOfflineEnabled();
+      const enabled = offlineRoute() !== null;
       if (!session && !hasPacks() && !enabled) return;
       if (enabled) armKeep();
-      if (!online.peek() || (!(enabled && awake) && !automatic())) void ready().then(packs => { if (!deps.signal.aborted) packs.retitle(); }, () => {});
+      if (!online.peek() || (!(enabled && awake) && !automatic())) retitle();
       else runSync(awake);
     },
     retry: () => { if (online.peek()) begin(packs => packs.retry()); }

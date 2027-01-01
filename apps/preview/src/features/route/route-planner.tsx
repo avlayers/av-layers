@@ -19,7 +19,7 @@ import { applyHazardSpans } from '@av/client/route/hazards';
 import { condition, clearedGround, conditionRuns, groundNear, hazardRuns, legWinds, warnedParentByFrame } from '@av/client/route/reading';
 import { CONDITION_COLOUR, segmentColour } from './route-colour';
 import { RouteWinds } from './route-winds';
-import { offlineAfter, offlineRoute, routeDownload, routeOffline, routeOfflineEnabled, routePackBounds, setOfflineRoute } from '../../app/pack-wiring';
+import { offlineAfter, offlineRoute, routeDownload, routePackBounds, setOfflineRoute } from '../../app/pack-wiring';
 import { clearStoredRoutes, routeAside } from '../../app/route-wiring';
 import { glideOpen } from '../../app/exclusive-panels';
 import { packsSupported } from '../packs/pack-flag';
@@ -1081,7 +1081,7 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
     queueMicrotask(() => {
       syncQueued = false;
       // The argument is the screen lock. An edit continues the download the switch started, and keeps the screen on for it.
-      if (!ctx.aborted() && routeOfflineEnabled()) deps.routeOffline?.(false);
+      if (!ctx.aborted() && offlineRoute() !== null) deps.routeOffline?.(false);
     });
   };
 
@@ -1153,7 +1153,6 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
   function remember(points: readonly Turnpoint[], edited = false): void {
     const before = encodedNow, stored = readStored(ROUTE_KEY), kept = offlineRoute();
     encodedNow = encodeRoute(points);
-    routeOffline.value = kept;
     if (placed.has(encodedNow)) return;
     if (stored && stored !== encodedNow && !(edited && before === stored)) {
       addRecent(stored, readStored(ROUTE_CONTROLLED_KEY) === stored);
