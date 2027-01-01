@@ -11,7 +11,7 @@ import { assetsOf } from './fronts.js';
 import type { Tab } from './web-smoke.js';
 
 /** What `pnpm smoke:web` lends these checks. */
-export interface AreasSite {
+interface AreasSite {
   readonly baseUrl: string;
   readonly place: string;
   readonly v1: string;
