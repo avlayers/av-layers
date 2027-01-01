@@ -108,8 +108,13 @@
   /* An active Clouds or Precip button's caret corner, reaching past the dock's edge for a thumb: the rest of the button toggles. */
   .sh-key-hit { position: absolute; top: -12px; right: 0; width: min(22px, 50%); height: 24px; }
   .sh-dock-rule { flex: none; width: 1px; height: 24px; margin: 0 3px; background: var(--av-border-subtle); }
-  /* On the narrowest phones the buttons give up width evenly; their 44 px height and order hold. */
-  @media (max-width: 400px) { .sh-dock-rule { margin: 0 1px; } .model-res-badge { display: none; } }
+  /* Spend the gaps before narrowing the seven buttons. */
+  @media (max-width: 400px) {
+    .sh-dock { max-width: 100%; gap: clamp(0px, 100vw - 334px, 2px); }
+    .sh-fields { gap: inherit; }
+    .sh-dock-rule { margin: 0 1px; }
+    .model-res-badge { display: none; }
+  }
   @keyframes sh-pulse { to { opacity: .35; } }
 
   /* Wind column: Top of lift, the ladder, SFC, AGL or MSL, the switch. The pill names a rung between the ends. */
@@ -120,11 +125,11 @@
   .sh-wind {
     --wind-foot: calc(var(--dock-clearance, 0px) + 10px);
     --wind-room: calc(100dvh - 8px - var(--rail-clearance, 0px) - var(--wind-foot));
-    /* Ends 2 × 36, switch 44, AGL or MSL 36; a ladder under 80 px folds to a 44 px stub. */
-    --end-h: clamp(0px, (var(--wind-room) - 148px) * 1000, min(36px, (var(--wind-room) - 88px) / 2));
-    --ref-room: 232px;
-    --ref-h: clamp(0px, (var(--wind-room) - var(--ref-room)) * 1000, 36px);
-    --wind-fit: clamp(0px, (var(--wind-room) - var(--ref-room)) * 1000, min(var(--wind-room) - 152px, 140px));
+    /* Four 44 px buttons plus an 80 px ladder or a 44 px stub. */
+    --end-h: clamp(0px, (var(--wind-room) - 176px) * 1000, var(--av-hit));
+    --ref-room: 256px;
+    --ref-h: clamp(0px, (var(--wind-room) - var(--ref-room)) * 1000, var(--av-hit));
+    --wind-fit: clamp(0px, (var(--wind-room) - var(--ref-room)) * 1000, min(var(--wind-room) - 176px, 140px));
     --wind-track: var(--wind-fit); --wind-width: calc(14px + 1.875rem); position: relative;
   }
   .sh-wind-col {
@@ -135,6 +140,8 @@
   /* TOL, the ladder and SFC take one press: a drag runs from either end through every rung. */
   .sh-wind-slide { display: flex; flex-direction: column; align-items: center; touch-action: none; }
   .sh-wind-end { z-index: 0; height: var(--end-h); overflow: clip; overflow-clip-margin: 4px; font: inherit; font-size: var(--av-type-1); font-weight: 750; letter-spacing: .04em; }
+  :is(.sh-wind-end, .sh-wind-switch, .sh-ref, .sh-sheet-btn, .sh-sheet-close, .sh-dock-btn)::before,
+  .sh-place > .sh-grip::before { content: none; }
   .sh-wind-end[aria-pressed="true"] { color: var(--av-accent-on); }
   .sh-wind-end[aria-pressed="true"]::after { content: ""; position: absolute; z-index: -1; inset: 6px 5px; border-radius: 14px; background: var(--av-accent); }
   /* The folded ladder's stub: the ladder in small, which opens it. It needs 44px above the 44px switch, clear of Settings. */
@@ -200,7 +207,7 @@
   .sh-wind-pill[data-status], .sh-wind-switch[data-status] { background-image: repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in srgb, var(--av-text-inverse) 40%, transparent) 4px 6px); }
   .sh-wind[data-off] :is(.sh-wind-track, .sh-wind-end, .sh-wind-pill) { opacity: .45; }
   /* A short screen folds the ladder away; the pill stays beside the column and still names a rung. AGL or MSL keeps its row while TOL, the stub and SFC fit. */
-  @media (max-height: 560px) { .sh-wind { --wind-track: 16px; --ref-room: 196px; } .sh-wind:not([data-open]) .sh-wind-track, .map-zoom { display: none; } }
+  @media (max-height: 560px) { .sh-wind { --wind-track: 16px; --ref-room: 220px; } .sh-wind:not([data-open]) .sh-wind-track, .map-zoom { display: none; } }
   /* Open, the reference takes the switch’s place. Drag past either end for TOL or SFC. */
   .app .sh-bottom .sh-wind[data-open][data-open][data-open] { z-index: 2; --wind-track: clamp(72px, var(--wind-room) - 44px, 180px); --ref-h: 0px; --end-h: 0px; }
   .sh-wind[data-open] :is(.sh-wind-end, .sh-wind-switch) { display: none; }
@@ -232,15 +239,19 @@
   .sh-grip { position: relative; display: grid; place-items: center; width: 100%; height: 16px; padding: 0; border: 0; background: none; cursor: grab; touch-action: none; }
   /* Use the gap below the dock for the top of the grip's target. */
   .sh-place > .sh-grip { height: var(--av-hit); margin: -8px 0 1px; }
+  @media (max-width: 520px) {
+    .sh-place > .sh-grip[aria-expanded="true"] { width: calc(100% - 2 * var(--av-hit)); margin-inline: auto; }
+  }
   .sh-grip > i { width: 36px; height: 4px; border-radius: 2px; background: var(--av-surface-track); }
   .point-summary {
     position: relative; min-height: 104px; padding: 0 4px 4px;
   }
   .point-head-tools { margin-left: auto; }
-  .point-summary-head { height: 36px; }
+  .point-summary-head { min-height: var(--av-hit); }
   /* Large text or zoom (#1064). A short upright phone or a screen under 300 px with a place open: the dock steps aside and the wind column folds to its switch, clear of Locate and Settings. */
   @media (max-height: 560px) and (not (orientation: landscape)), (max-width: 299px) {
     .sh-bottom[data-place] .sh-dock { display: none; }
+    .sh-bottom[data-place="glance"] .sh-grip { margin-top: 0; }
     .sh-bottom[data-place="glance"] .sh-stack { max-height: calc(100dvh - var(--rail-clearance) - 8px); overflow: hidden auto; }
     .sh-bottom[data-place] .sh-wind-more { height: 0; }
   }
@@ -305,8 +316,8 @@
   }
   .point-card {
     /* A phone leaves the measured notices above the grip. */
-    --card-reserve: calc(192px + var(--toast-height, 0px));
-    --card-height: calc(100dvh - var(--av-clock-height) - max(12px, env(safe-area-inset-top)) - var(--card-reserve));
+    --card-reserve: calc(200px + max(44px, var(--toast-height, 0px)));
+    --card-height: calc(100dvh - var(--av-clock-height) - max(12px, env(safe-area-inset-top)) - var(--card-reserve) - var(--bar-extra, 0px));
     --av-wg-chart-max-height: min(420px, max(130px, var(--card-height)));
     position: relative;
   }
@@ -314,7 +325,8 @@
   @media (max-height: 560px) and (orientation: landscape) {
     .sh-bottom[data-place="detail"] :is(.sh-clock, .sh-dock, .sh-float) { display: none; }
     .app:has(.sh-bottom[data-place="detail"]) .topbar:not(:has([open])) { visibility: hidden; }
-    .point-card { --card-height: calc(100dvh - max(12px, env(safe-area-inset-top)) - 154px); }
+    .sh-bottom[data-place="glance"] .sh-dock { margin-bottom: 4px; }
+    .point-card { --card-height: calc(100dvh - max(12px, env(safe-area-inset-top)) - 190px); }
   }
   /* Laid out unseen at its final width, so opening the charts only reveals them. */
   .point-card[data-collapsed] { position: absolute; inset: auto 8px 0; }
@@ -322,16 +334,16 @@
   /* On a phone the full-screen model and run take a second header row; while charts are open the top chrome keeps only the model. */
   @media (max-width: 760px) {
     .app:has(.sh-place[data-full]) .toasts { top: max(12px, env(safe-area-inset-top)); }
-    .point-card[data-wg-fit] { --card-reserve: calc(138px + var(--toast-height, 0px)); }
-    .point-card[data-wg-fit]:has(.point-info-model) { --card-reserve: calc(172px + var(--toast-height, 0px)); }
+    .point-card[data-wg-fit] { --card-reserve: calc(145px + var(--toast-height, 0px)); }
+    .point-card[data-wg-fit]:has(.point-info-model) { --card-reserve: calc(189px + var(--toast-height, 0px)); }
     .app:has(.sh-bottom[data-place="detail"]) .right-rail:not(:has([open], .site-search-panel)) { visibility: hidden; }
   }
   /* The Windgram's key opens over the chart from the bar's right end, where its button is. */
   .sh-place-bar .av-windgram-key-pop > .av-windgram-key { inset: auto 0 calc(100% + 8px) auto; max-height: min(520px, 60dvh); }
   .sh-place .av-point-time { order: -1; font-weight: 700; text-align: center; text-wrap: balance; }
   .sh-bottom[data-place="detail"]:has([data-split-time]) .ck-utc::before { content: "Map "; }
-  .point-head-drag { position: absolute; inset: -8px 0 auto; height: 46px; cursor: grab; z-index: -1; touch-action: none; }
-  .sh-place-bar { container-type: inline-size; position: relative; display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 44px; padding: 4px 0 0; }
+  .point-head-drag { position: absolute; inset: 0 0 auto; height: 44px; cursor: grab; z-index: -1; touch-action: none; }
+  .sh-place-bar { container-type: inline-size; position: relative; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px 6px; padding-block: 8px; }
   .app[data-packs] .sh-bottom, .app[data-glide] :is(.sh-dock, .sh-clock-ramp),
   .sh-wind-pill[hidden], .sh-place[hidden], .sh-place-bar[hidden], .ck-nowmark[hidden],
   .app[data-glide] .ck-ticks:not(.ck-fold), .ck-chip[data-link] .ck-lane,
@@ -344,8 +356,16 @@
   }
   .sh-quick-wind .pw-ribbon { margin-top: 0; border-top: 0; }
   .sh-place-bar:has(.av-windgram-bar[data-day-views]:not([hidden])) > .day-views:not([hidden]) { display: inline-flex; }
-  @container (max-width: 360px) {
-    .sh-place-bar:has([data-day-views]) .sh-quick-btn { width: 8cqw; }
+  .sh-place-bar .wg-view-btn { width: var(--av-hit); }
+  .sh-place-bar .wg-view-btn::before { inset-inline: 0; }
+  .sh-place-bar .day-view { min-width: 42px; }
+  .sh-place-bar .day-view::before { inset-inline: -1px; }
+  .sh-place-bar :is(.wg-models-btn, .av-windgram-key-btn) { min-width: var(--av-hit); justify-content: center; }
+  @media (max-width: 520px) {
+    .sh-place:has([data-day-views]) .point-card { --bar-extra: 48px; }
+    .sh-place:has([data-day-views]) .point-card:not([data-wg-fit]) { --av-wg-chart-max-height: min(420px, max(108px, var(--card-height))); }
+    .sh-place-bar:has([data-day-views]) .windgram-bar { order: 4; flex-basis: 100%; }
+    .av-windgram-bar { justify-content: center; }
   }
   /* Under Models either half returns to the days. */
   .sh-place:has([data-point-view="models"][aria-pressed="true"]) .day-view[aria-pressed="true"] { background: none; color: var(--av-accent); cursor: pointer; }
@@ -433,7 +453,7 @@
   /* A wide screen's card floats clear of the Clock, and its Clock is two rows: the read-out stands at the tape's left, and the needle a third along, so the hours ahead get the room. */
   @media (min-width: 761px) {
     .point-summary {
-      position: fixed; inset: 0 auto auto 0; width: 350px; min-height: 0; padding: 4px 8px 8px 12px; transform: var(--card-at, none);
+      position: fixed; inset: 0 auto auto 0; width: 350px; min-height: 0; padding: 0 8px 0 12px; transform: var(--card-at, none);
     }
     .point-summary[data-offscreen] { visibility: hidden; transform: none; }
     .point-summary[data-offscreen] .point-return {
