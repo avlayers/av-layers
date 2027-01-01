@@ -38,13 +38,13 @@ export const budgets = {
   serviceWorker: 12_330,
   /** v2 (apps/web), slightly above the current size: enough for a fix, too little for another library. */
   web: {
-    js: { entry: 101_560, firstForecast: 533_100, lazy: 171_700 },
+    js: { entry: 101_780, firstForecast: 533_100, lazy: 171_700 },
     css: { entry: 18_300, firstForecast: 18_300, lazy: 0 },
     mapWorker: 150_000,
     features: {
       'XC reach': { js: 12_100 },
       '3D view': { js: 250_600, css: 1_800 },
-      'Offline areas': { js: 24_300 }
+      'Offline areas': { js: 26_200 }
     }
   },
   /** Cloudflare Workers: the raw size of each app's `dist/index.js` ([serving budgets](docs/serving-budgets.md)). */

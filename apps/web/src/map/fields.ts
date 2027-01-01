@@ -4,6 +4,7 @@ import {
   solarDayIndex,
   solarDayWindow,
   valueOf,
+  whole,
   type Field,
   type FieldId,
   type LineId,
@@ -142,6 +143,20 @@ export const linesReading = (id: LineId, t = mapHour()): Reading<Lines> =>
 /** Steps between two hours. */
 const STEPS = 50;
 type Hourly<V> = (hour: number) => Reading<{ readonly at: At<V> } & AtSurface>;
+/** While dragging, a complete selected hour can stand alone until the earlier hour loads. */
+export function readPair<T>(hour: number, share: number, read: (hour: number) => Reading<T>) {
+  const reading = read(hour);
+  if (reading.state === 'loading' && S.scrub && share >= 0.5 && mapHour() === hour + 1) {
+    const selected = read(hour + 1);
+    if (selected.state !== 'loading') {
+      const from = valueOf(whole(selected));
+      return { hour: hour + 1, from, to: null, blank: !from };
+    }
+  }
+  const from = valueOf(reading);
+  const to = from && share ? valueOf(read(hour + 1)) : null;
+  return { hour, from, to, blank: reading.state === 'blank' };
+}
 /** The full hour before the current moment, and the share of the next one, in steps. */
 function momentOf(): readonly [hour: number, share: number] {
   const t = mapMoment();
@@ -154,9 +169,8 @@ function momentOf(): readonly [hour: number, share: number] {
  */
 function atMoment<K, V>(cache: Cache<K, At<V>>, key: K, read: Hourly<V>, blend: (a: V, b: V, share: number) => V) {
   const [hour, share] = momentOf();
-  const from = valueOf(read(hour));
+  const { from, to } = readPair(hour, share, read);
   if (!from) return null;
-  const to = share ? valueOf(read(hour + 1)) : null;
   const between = (x: number, y: number) => {
     const now = from.at(x, y);
     if (!to) return now;

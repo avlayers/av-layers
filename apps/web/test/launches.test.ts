@@ -6,9 +6,99 @@ import { Cache } from '@av/air/cache';
 import * as state from '@av/state';
 import { invalidate, S, viewBox } from '@av/state';
 import { launchesInView } from '../src/map/launches.ts';
-import { changed, feed, NOON, open, settle, use } from './app.ts';
+import { changed, DESKTOP, feed, find, NOON, open, pass, resize, saveData, settle, use } from './app.ts';
+import { pointer } from './hand.ts';
 
 describe('launch assessment caching', () => {
+  it('keeps pending pin requests visible when a drag starts inside the selected hour', async () => {
+    saveData();
+    await open();
+    const pins = vi.fn(() => LOADING);
+    use(changed({ launchHours: pins }));
+    await settle();
+    pins.mockClear();
+    state.startScrub();
+    state.scrubTo(0, NOON + 0.2);
+    await settle();
+    state.endScrub();
+    expect(pins).toHaveBeenCalledWith(
+      expect.any(Array),
+      state.fullHour(NOON),
+      state.chosen(),
+      expect.any(Number),
+      false
+    );
+  });
+
+  it('shows warm pins during a scrub and loads cold ones only on dwell or release', async () => {
+    saveData();
+    await open();
+    const warm = new Set([state.fullHour(NOON)]);
+    const loads = new Set<number>();
+    use(
+      changed({
+        launchHours(view, ms, choice, step, heldOnly) {
+          if (warm.has(ms)) return feed.launchHours(view, ms, choice, step);
+          if (!heldOnly) loads.add(ms);
+          return LOADING;
+        }
+      })
+    );
+    await settle();
+    const pin = launchesInView().find(({ assessment }) => assessment.facts)!;
+    const shown = () => launchesInView().find(({ spot }) => spot.id === pin.spot.id)!.assessment;
+    state.startScrub();
+    for (const hour of [14, 15, 16]) {
+      state.scrubTo(0, hour);
+      await pass(180);
+      expect(shown().call.waiting).toBe(true);
+    }
+    state.scrubTo(0, NOON);
+    await pass(50);
+    expect(shown().facts).toEqual(pin.assessment.facts);
+    expect(loads.size).toBe(0);
+    state.scrubTo(0, 15);
+    await pass(180);
+    await settle();
+    await pass(40);
+    expect([...loads]).toEqual([state.fullHour(15)]);
+    state.scrubTo(0, 14);
+    await pass(50);
+    warm.add(state.fullHour(15));
+    invalidate();
+    await settle();
+    expect(shown().call.waiting).toBe(true);
+    expect(loads.size).toBe(1);
+    state.endScrub();
+    await pass(50);
+    expect([...loads]).toEqual([state.fullHour(15), state.fullHour(14)]);
+  });
+
+  it.each([true, false])('keeps an open forecast immediate and cancels the pin dwell (online: %s)', async online => {
+    resize(DESKTOP);
+    saveData();
+    await open('open:elfer');
+    const week = vi.fn(feed.week);
+    const pins = vi.fn(feed.launchHours);
+    use(changed({ online, week, launchHours: pins }));
+    await settle();
+    const bar = find('.weekline-days');
+    vi.spyOn(bar, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 1180, 76));
+    const send = (type: string) => pointer(bar, type, 30, 60, { pointerType: 'mouse' });
+    send('pointerdown');
+    await pass(100);
+    const ms = state.fullHour(S.t);
+    expect(S.t).not.toBe(NOON);
+    expect(week.mock.calls.some(([place, , first]) => place === S.site && first === ms)).toBe(true);
+    expect(pins.mock.calls.find(([, at]) => at === ms)?.[4]).toBe(online);
+    pins.mockClear();
+    send('pointercancel');
+    await pass(400);
+    expect(S.t).toBe(NOON);
+    expect(pins.mock.calls.some(([, at]) => at === ms)).toBe(false);
+    expect(pins.mock.calls.find(([, at]) => at === state.fullHour(NOON))?.[4]).toBe(false);
+  });
+
   it('assesses launches once per hour and stepped box during a 20-frame drag and skips when hidden', async () => {
     await open();
     S.map.k = 0.5;

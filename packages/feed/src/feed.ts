@@ -268,8 +268,8 @@ export interface Feed {
    * Returns a function that stops it.
    */
   subscribe(listener: () => void): () => void;
-  /** Call them before and after every draw of the whole screen. A request that a complete draw has not read is cancelled. */
-  beginDraw(): void;
+  /** Call before and after each full draw. During a manual drag pass the selected hour so cold map reads can wait. */
+  beginDraw(scrubHour?: number): void;
   endDraw(): void;
   /**
    * Reads answers ahead of the screen, for `pass` of loading ahead: after what the screen needs, in the memory that is left, and without
@@ -298,9 +298,15 @@ export interface Feed {
   launches(view: Box): Reading<readonly Spot[]>;
   /**
    * The air at the launches in view, by id. Those without an entry are still loading. Many launches have the values of their files, or those of
-   * the map, which is read at places `step` world units apart.
+   * the map, which is read at places `step` world units apart. During a scrub `heldOnly` reads cached answers.
    */
-  launchHours(view: Box, ms: number, choice: Choice, step: number): Reading<ReadonlyMap<string, Hour | null>>;
+  launchHours(
+    view: Box,
+    ms: number,
+    choice: Choice,
+    step: number,
+    heldOnly?: boolean
+  ): Reading<ReadonlyMap<string, Hour | null>>;
   /**
    * The week of a launch in a list `among` others. Launches that are close together have it from one file, with the wind above them at one height
    * only. `first` is the moment whose day loads first.

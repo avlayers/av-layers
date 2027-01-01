@@ -2,9 +2,9 @@
 import { describe, expect, it } from 'vitest';
 import { blank, LOADING, type Feed } from '@av/feed';
 import { scaleOf } from '@av/pilot';
-import { clockNow, S, viewScale } from '@av/state';
+import { clockNow, endScrub, S, scrubTo, startScrub, viewScale } from '@av/state';
 import { FREE_REACH, hoursAround, SETTLE_MS } from '../src/map/ahead.ts';
-import { changed, feed, NOON, open, pass, settle, use } from './app.ts';
+import { changed, DESKTOP, feed, find, NOON, open, pass, resize, settle, use } from './app.ts';
 
 /** The hours at which the field of the layer is read, in the clock of the app, while `loads` holds each hour it returns loading for. */
 async function asked(
@@ -55,6 +55,42 @@ describe('the hours ahead', () => {
     await pass(SETTLE_MS);
     await settle();
     expect(hours()).toEqual([NOON + 1, NOON + 24]);
+  });
+  it('leave a drag to the selected wind and resume in the direction of release', async () => {
+    resize(DESKTOP);
+    const hours = new Set<number>();
+    let loaded = false;
+    use(
+      changed({
+        wind(height, ms, ...how) {
+          const hour = clockNow().t(ms);
+          hours.add(hour);
+          if (hour === NOON + 1 && !loaded) return LOADING;
+          return feed.wind(height, ms, ...how);
+        }
+      })
+    );
+    await open('over:wind');
+    const trails = find('[data-sheet=flow]');
+    hours.clear();
+    startScrub();
+    scrubTo(0, NOON - 1);
+    await settle();
+    scrubTo(0, NOON);
+    await pass(SETTLE_MS + 100);
+    expect([...hours]).toEqual([NOON - 1, NOON]);
+    expect(trails.hidden).toBe(false);
+
+    scrubTo(0, NOON + 1);
+    await pass(SETTLE_MS + 100);
+    expect(trails.hidden).toBe(true);
+    loaded = true;
+    await settle();
+    expect(trails.hidden).toBe(false);
+    expect([...hours]).toEqual([NOON - 1, NOON, NOON + 1]);
+    endScrub();
+    await settle();
+    expect(hours.has(NOON + 2)).toBe(true);
   });
   it('count only hours that have to load', async () => {
     const hours = await asked(t => t === NOON + 1);

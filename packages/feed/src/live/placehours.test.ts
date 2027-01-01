@@ -87,9 +87,19 @@ function start({ run = RUN, day = vi.fn(), later }: World = {}) {
     ...{ requests, runs, clockOf: () => VIENNA },
     dayOf: createDays(client, requests, runs.leaveOut)
   });
-  return { read, loaded, weeks, areFew: (places: readonly LatLon[]) => areFew(asked(places, NOON)), runs };
+  return { requests, read, loaded, weeks, areFew: (places: readonly LatLon[]) => areFew(asked(places, NOON)), runs };
 }
 const row = (count: number) => Array.from({ length: count }, (_, i) => ({ lat: 47, lon: i / 4 }));
+
+it('peeks across days of cold hours without fetching or losing the warm return', async () => {
+  const { requests, loaded, read } = start();
+  const [warm] = await loaded(NOON, PLACE);
+  const peek = (ms: number) => requests.peek(() => read(ms, PLACE)[0]);
+  for (let h = 1; h <= 61; h++) expect(peek(NOON + h * HOUR)).toBe(LOADING);
+  expect(valueOf(peek(NOON)!)).toBe(warm);
+  expect(profile).toHaveBeenCalledOnce();
+  expect(samples).toHaveBeenCalledOnce();
+});
 
 it('is the hour of the page of the place, with and without a map of the lift', async () => {
   const { loaded, weeks } = start();
