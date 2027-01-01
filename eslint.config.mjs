@@ -72,6 +72,10 @@ const READABLE = {
 };
 // The two front ends share packages, link formats and stored data, but no code (docs/swap.md).
 const NO_V1 = ['**/preview/**', '@av/preview'];
+const PREVIEW_IMPORTS = {
+  paths: ['@av/contracts', '@av/contracts/models'],
+  patterns: ['@av/forecast', '@av/forecast/*', '**/apps/batch/**', '**/apps/api/**', '**/models.json', '**/web/src/**', '@av/web']
+};
 const OFFLINE_STORAGE = ['caches', 'indexedDB'];
 const VIEW_MESSAGE = 'Read from @av/state/view. Put shared updates in a domain action (apps/web/README.md, Write a view).';
 const DEVICE_PROPERTIES = [{ object: 'navigator', property: 'serviceWorker' }, { object: 'navigator', property: 'storage' }];
@@ -120,10 +124,7 @@ export default tseslint.config(
     files: ['packages/{client,packs,records,windgram,xc}/src/**/*.{ts,tsx}', 'apps/preview/src/**/*.{ts,tsx}'],
     ignores: ['**/*.test.ts'],
     rules: {
-      'no-restricted-imports': ['error', {
-        paths: ['@av/contracts', '@av/contracts/models'],
-        patterns: ['@av/forecast', '@av/forecast/*', '**/apps/batch/**', '**/apps/api/**', '**/models.json', '**/web/src/**', '@av/web']
-      }]
+      'no-restricted-imports': ['error', PREVIEW_IMPORTS]
     }
   },
   {
@@ -170,6 +171,23 @@ export default tseslint.config(
     rules: {
       'no-restricted-globals': ['error', ...OFFLINE_STORAGE],
       'no-restricted-properties': ['error', ...DEVICE_PROPERTIES]
+    }
+  },
+  {
+    files: ['apps/preview/src/**/*.tsx'],
+    ignores: ['**/*.test.tsx'],
+    rules: {
+      'no-restricted-imports': ['error', {
+        paths: PREVIEW_IMPORTS.paths,
+        patterns: [
+          { group: PREVIEW_IMPORTS.patterns },
+          {
+            group: ['**/stores/app-store*'],
+            importNames: ['PreviewStore', 'PreviewWriter', 'createPreviewStore'],
+            message: 'Pass read-only PreviewView signals and callbacks from the owner (apps/preview/DESIGN.md).'
+          }
+        ]
+      }]
     }
   },
   {

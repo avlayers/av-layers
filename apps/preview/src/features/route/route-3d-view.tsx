@@ -28,20 +28,19 @@ import {
   type Route3DTurnpoint
 } from '@av/route3d/contract';
 import type { PreviewCommands } from '../../app/preview-commands';
-import type { Services } from '../../app/services';
 import { setSnowglobeMenuCloser, snowglobeGlide, snowglobeRoute, snowglobeZoom, type SnowglobeRouteState } from '../../app/snowglobe-state';
 import type { AltitudeReference } from '../../layers/lift';
-import { dismissMenuOn, sceneGaps, type Route3DMenu } from '@av/route3d/console';
+import { dismissMenuOn, Route3DConsole, sceneGaps, type Route3DMenu } from '@av/route3d/console';
 import { sinkMs } from '../glide/glide-model';
 import { glideSettings, type GlideSettings } from '../glide/glide-settings';
 import { modelCreditHtml, SATELLITE_TILES, satelliteCreditsForView, satelliteImagery } from '../map/basemap';
 import { prefersReducedMotion } from '../../platform/layout';
 import { online } from '../../platform/network';
-import type { PreviewStore } from '../../stores/app-store';
+import type { PreviewView } from '../../stores/app-store';
 import type { SiteCatalog } from '../sites/site-catalog';
 import { distanceText } from '../../ui/distance';
 import { Glyph } from '../../ui/glyphs';
-import { V1FlightConsole, v1Readout } from './route-3d-console';
+import { consoleIcon, v1Readout } from './route-3d-console';
 import {
   buildV1Point3DData,
   fraction,
@@ -333,23 +332,23 @@ function useAirspace(places: string, levels: Parameters<typeof loadV1AirspaceZon
 }
 
 export function Route3DV1View({
-  store,
+  view,
   commands,
   services,
   onClose
 }: {
-  readonly store: PreviewStore;
-  readonly commands?: PreviewCommands;
-  readonly services?: Pick<Services, 'api' | 'mapSource'> & { readonly sites?: () => SiteCatalog | null };
+  readonly view: Pick<PreviewView, 'point' | 'forecast' | 'intent'>;
+  readonly commands?: Pick<PreviewCommands, 'selectFrameId' | 'openSite' | 'pickPoint' | 'hint'>;
+  readonly services?: { readonly sites?: () => SiteCatalog | null };
   readonly onClose: () => void;
 }) {
-  const route = useComputed(() => snowglobeRoute.value).value;
-  const glide = useComputed(() => snowglobeGlide.value).value;
-  const point = useComputed(() => store.view.point.value).value;
-  const forecast = useComputed(() => store.view.forecast.value).value;
-  const intent = useComputed(() => store.view.intent.value).value;
-  const isOnline = useComputed(() => online.value).value;
-  const wing = useComputed(() => glideSettings.value).value;
+  const route = snowglobeRoute.value;
+  const glide = snowglobeGlide.value;
+  const point = view.point.value;
+  const forecast = view.forecast.value;
+  const intent = view.intent.value;
+  const isOnline = online.value;
+  const wing = glideSettings.value;
 
   const isRoute = Boolean(route && route.points.length >= 2);
   /** The tiles' description arrives after the view opens. */
@@ -365,6 +364,8 @@ export function Route3DV1View({
     return { lat: 46.418, lon: 8.117 };
   }, [route, glide?.from, point.at, forecast.mapCenter]);
 
+  const overlayRef = useRef<HTMLElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
   const ctrlRef = useRef<Route3DController | null>(null);
   const hoursRef = useRef<readonly { frameId: string; metres: number }[]>([]);
@@ -428,17 +429,17 @@ export function Route3DV1View({
   }, [isRoute]);
 
   useLayoutEffect(() => {
-    hostRef.current?.parentElement?.querySelector<HTMLElement>('.v1-r3d-close')?.focus({ preventScroll: true });
+    closeRef.current?.focus({ preventScroll: true });
   }, []);
   useLayoutEffect(() => {
-    const stage = hostRef.current?.parentElement;
+    const stage = overlayRef.current;
     return stage ? coverMap(stage, !isRoute && footPx > 0 ? 'point' : 'route') : undefined;
   }, [isRoute, footPx, point.open]);
 
   // Before paint, so an Escape right after opening closes the popover and keeps the view.
   useLayoutEffect(() => {
     if (!menu) return;
-    const host = hostRef.current?.parentElement;
+    const host = overlayRef.current;
     const close = () => setMenu(null);
     setSnowglobeMenuCloser(() => {
       close();
@@ -530,7 +531,7 @@ export function Route3DV1View({
           onMetresChange(metres, timeMs) {
             if (snowglobeRoute.peek()) {
               snowglobeRoute.peek()?.scrub?.(metres, timeMs);
-            } else if (playingRef.current && store.view.forecast.peek().selectedFrame === frameRef.current && hoursRef.current.length > 0) {
+            } else if (playingRef.current && view.forecast.peek().selectedFrame === frameRef.current && hoursRef.current.length > 0) {
               const nearest = hoursRef.current.reduce(
                 (best, h) => (Math.abs(h.metres - metres) < Math.abs(best.metres - metres) ? h : best),
                 hoursRef.current[0]!
@@ -587,14 +588,14 @@ export function Route3DV1View({
       ctrlRef.current?.dispose();
       ctrlRef.current = null;
     };
-  }, [store]);
+  }, [view]);
 
   const hasPlayback = !isRoute || data?.mode === 'route';
 
   // The camera centres its target above the console, which folds.
   useEffect(() => {
-    const stage = hostRef.current, overlay = stage?.parentElement;
-    const dock = overlay?.querySelector('.r3d-console');
+    const stage = hostRef.current;
+    const dock = overlayRef.current?.querySelector('.r3d-console');
     if (!stage || !dock || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(() =>
       ctrlRef.current?.setState({ padding: { bottom: stage.getBoundingClientRect().bottom - dock.getBoundingClientRect().top } }));
@@ -664,6 +665,7 @@ export function Route3DV1View({
 
   return (
     <section
+      ref={overlayRef}
       class="v1-r3d-overlay"
       aria-label={isRoute ? '3D route' : '3D view'}
       aria-busy={!drawn}
@@ -677,7 +679,7 @@ export function Route3DV1View({
       )}
 
       <header class="v1-r3d-top">
-        <button type="button" class="v1-r3d-close" aria-label="Close 3D view" onClick={onClose}>
+        <button ref={closeRef} type="button" class="v1-r3d-close" aria-label="Close 3D view" onClick={onClose}>
           <Glyph id="close" width={13} height={13} />
           <span>Map</span>
         </button>
@@ -685,7 +687,8 @@ export function Route3DV1View({
       </header>
 
       {ready && drawn && hasPlayback && (
-        <V1FlightConsole
+        <Route3DConsole
+          icon={consoleIcon}
           isPoint={!isRoute}
           width={width}
           anchors={data?.anchors ?? []}
@@ -704,7 +707,7 @@ export function Route3DV1View({
           onAct={onAct}
         >
           <Credit3D data={data} at={centerAt} model={model} />
-        </V1FlightConsole>
+        </Route3DConsole>
       )}
     </section>
   );

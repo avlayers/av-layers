@@ -150,6 +150,11 @@ interface PointView {
   readonly seriesBuild?: PinnedBuild | null;
 }
 
+/* The Place sheet, its back gesture, and the height controls must agree when the card can show wind. */
+export function pointWindVisible(point: PointView | undefined): boolean {
+  return Boolean(point?.open && point.windOpen && !point.expanded && !point.failed && !point.outside);
+}
+
 interface LocationView {
   readonly message: string;
   readonly detail: string;
@@ -200,17 +205,19 @@ interface NoticeView {
   readonly xcFailed?: false | 'not-ready' | 'failed' | 'coarse' | 'offline';
 }
 
+export interface PreviewView {
+  readonly intent: ReadonlySignal<PreviewIntent>;
+  readonly forecast: ReadonlySignal<ForecastView>;
+  readonly overlay: ReadonlySignal<OverlayState>;
+  readonly wind: ReadonlySignal<WindView>;
+  readonly point: ReadonlySignal<PointView>;
+  readonly ridgeMps: ReadonlySignal<number | null>;
+  readonly location: ReadonlySignal<LocationView>;
+  readonly notices: ReadonlySignal<NoticeView>;
+}
+
 export interface PreviewStore {
-  readonly view: {
-    readonly intent: ReadonlySignal<PreviewIntent>;
-    readonly forecast: ReadonlySignal<ForecastView>;
-    readonly overlay: ReadonlySignal<OverlayState>;
-    readonly wind: ReadonlySignal<WindView>;
-    readonly point: ReadonlySignal<PointView>;
-    readonly ridgeMps: ReadonlySignal<number | null>;
-    readonly location: ReadonlySignal<LocationView>;
-    readonly notices: ReadonlySignal<NoticeView>;
-  };
+  readonly view: PreviewView;
   readonly writer: PreviewWriter;
 }
 

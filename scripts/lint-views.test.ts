@@ -63,3 +63,15 @@ it.each([VIEW, 'apps/web/src/map/MapView.tsx', 'apps/web/src/launch/commands.ts'
   expect(await problems('void caches; void indexedDB;', file)).toEqual(['no-restricted-globals', 'no-restricted-globals']);
   expect(await problems("import '@av/preview';", file)).toContain('no-restricted-imports');
 });
+
+it('keeps writers in v1 wiring and the existing client restrictions in its views', async () => {
+  const leaf = 'apps/preview/src/features/point/point-card.tsx';
+  for (const symbol of ['PreviewStore', 'PreviewWriter', 'createPreviewStore']) {
+    const code = `import { ${symbol} as owner } from '../../stores/app-store';`;
+    expect(await problems(code, leaf)).toContain('no-restricted-imports');
+    expect(await problems(code, 'apps/preview/src/app/context.ts')).not.toContain('no-restricted-imports');
+  }
+  expect(await problems("import type { PreviewView } from '../../stores/app-store';", leaf)).not.toContain('no-restricted-imports');
+  for (const path of ['@av/web', '@av/forecast', '@av/contracts/models'])
+    expect(await problems(`import '${path}';`, leaf)).toContain('no-restricted-imports');
+});

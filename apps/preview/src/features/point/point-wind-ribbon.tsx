@@ -5,9 +5,9 @@ import { compactWindHeight, WIND_ENDS, windStopLabel, windStopsFor, windStopValu
 import { useSelectedStrip } from './use-selected-strip';
 import { cardHour } from './point-widgets';
 import type { ComponentChildren } from 'preact';
-import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { PreviewCommands } from '../../app/preview-commands';
-import type { PreviewStore } from '../../stores/app-store';
+import type { PreviewView } from '../../stores/app-store';
 import { useSelect } from '../../stores/use-select';
 import { controlsDisabled } from '../forecast/forecast-model';
 import { Glyph } from '../../ui/glyphs';
@@ -80,7 +80,6 @@ function spokenHour(cell: PointWindCell, surface: boolean, level: string, unit: 
   return `${time}, ${cell.weather}, ${surface ? '' : level + ' ' + upper + ', surface '}${wind}`;
 }
 
-let nextUid = 0;
 const Col = ({ cell, children }: { readonly cell: PointWindCell; readonly children: ComponentChildren }) => (
   <span class="pw-col" data-night={cell.night ? '' : undefined} data-selected={cell.selected ? '' : undefined} style={{ '--w': String(cell.weight) }}>
     {children}
@@ -123,15 +122,15 @@ const ValPill = ({ text, status, hazard, swatch, row }: {
   </span>
 );
 
-export function PointWindRibbon({ store, commands, onClose, quick = false }: {
-  readonly store: PreviewStore;
-  readonly commands: PreviewCommands;
+export function PointWindRibbon({ view, commands, onClose, quick = false }: {
+  readonly view: Pick<PreviewView, 'point' | 'forecast' | 'intent'>;
+  readonly commands: Pick<PreviewCommands, 'selectFrameId' | 'setWind'>;
   readonly onClose: () => void;
   /** When true, mounts as a temporary quick-glance popup even while the Windgram panel is expanded. */
   readonly quick?: boolean;
 }) {
   const snap = useSelect(() => {
-    const point = store.view.point.value, forecast = store.view.forecast.value, intent = store.view.intent.value;
+    const point = view.point.value, forecast = view.forecast.value, intent = view.intent.value;
     return {
       open: point.open,
       expanded: point.expanded,
@@ -154,7 +153,7 @@ export function PointWindRibbon({ store, commands, onClose, quick = false }: {
       units: intent.units
     };
   });
-  const uid = useMemo(() => `pwr-${++nextUid}`, []);
+  const uid = useId();
   const colsRef = useRef<HTMLDivElement>(null);
   const scrubRef = useRef<{ id: number; x0: number; y0: number; locked: boolean; lastId: string | null } | null>(null);
 
@@ -234,7 +233,7 @@ export function PointWindRibbon({ store, commands, onClose, quick = false }: {
             disabled={disabled} aria-pressed={rung.active} aria-label={typeof rung.height === 'number' ? rung.title : WIND_ENDS[rung.height].name} title={rung.title}
             onClick={() => {
               if (rung.height === snap.windHeight) return;
-              const { windStyle, windVisible, windPaused } = store.view.intent.peek();
+              const { windStyle, windVisible, windPaused } = view.intent.peek();
               commands.setWind({ style: windStyle, visible: windVisible, paused: windPaused, height: rung.height });
             }}>
             {rung.shortLabel}

@@ -4,7 +4,6 @@ import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import { Window } from 'happy-dom';
 import { renderToString } from 'preact-render-to-string';
-import { openRouteSnowglobe, resetSnowglobeState, snowglobeRoute } from '../../app/snowglobe-state';
 import { createStartup } from '../../app/startup';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
 import { SITE_TILES } from '@av/client/site-version';
@@ -118,7 +117,7 @@ it('removes stale times, verdict and hour scores from visible and accessible sum
     legSpeedMps: [10], legs: [], samples: [], values: [], groundAt: [], ground: new Float32Array(), groundLow: new Float32Array(), groundMid: new Float32Array(), turnpointGround: []
   };
   const draw = (current: boolean) => renderToString(<RouteStrip
-    points={points} profile={profile} verdict={{ kind: 'ceiling', m: 2000, cloudBase: false }} current={current}
+    points={points} profile={current ? profile : null} verdict={{ kind: 'ceiling', m: 2000, cloudBase: false }}
     taskBlocked={false} loading={!current} speedKmh={36} units="metric" theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
     timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="peek" selectedFrame="f13"
     hours={{ day: '2026-12-08', days: [], hours: [13, 14, 15, 16].map(hour => ({ frame: 'f' + hour, hour, minute: 0 })) }}
@@ -148,7 +147,7 @@ it('holds the arrival back while the profile still reads its ground speeds', () 
     legSpeedMps: [], legs: [], samples: [], values: [], groundAt: [], ground: new Float32Array(), groundLow: new Float32Array(), groundMid: new Float32Array(), turnpointGround: [], pending: new Set([0])
   };
   const html = renderToString(<RouteStrip
-    points={points} profile={profile} verdict={null} current taskBlocked={false} loading speedKmh={36} units="metric"
+    points={points} profile={profile} verdict={null} taskBlocked={false} loading speedKmh={36} units="metric"
     theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="peek"
     selectedFrame="f13" hours={{ day: '2026-12-08', days: [], hours: [{ frame: 'f13', hour: 13, minute: 0 }] }} hourConditions={null} hoursStale actions={{} as RouteActions}
   />);
@@ -171,7 +170,7 @@ it('shows the verdict\'s words as a hint on a tap of its badge, without toggling
   };
   try {
     render(<RouteStrip
-      points={points} profile={profile} verdict={{ kind: 'headwind', leg: 1, mps: -20 / 3.6 }} current taskBlocked={false} loading={false} speedKmh={25} units="metric"
+      points={points} profile={profile} verdict={{ kind: 'headwind', leg: 1, mps: -20 / 3.6 }} taskBlocked={false} loading={false} speedKmh={25} units="metric"
       theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="peek"
       selectedFrame="f13" hours={{ day: '2026-12-08', days: [], hours: [{ frame: 'f13', hour: 13, minute: 0 }] }} hourConditions={[{ condition: 'good', hazard: false }]} hoursStale={false} actions={actions}
     />, host);
@@ -244,7 +243,7 @@ it('steps the profile height from the grip: tap folds and restores, a drag steps
   };
   const show = (at: 'peek' | 'half' | 'full') => {
     render(<RouteStrip
-      points={points} profile={profile} verdict={null} current taskBlocked={false} loading={false} speedKmh={25} units="metric"
+      points={points} profile={profile} verdict={null} taskBlocked={false} loading={false} speedKmh={25} units="metric"
       theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet={at}
       selectedFrame="f13" hours={{ day: '2026-12-08', days: [], hours: [{ frame: 'f13', hour: 13, minute: 0 }] }} hourConditions={[{ condition: 'good', hazard: false }]} hoursStale={false} actions={actions}
     />, host);
@@ -300,7 +299,7 @@ it('marks an arrival timed over a long stretch without forecast, and offers a re
     legSpeedMps: [10], legs: [], samples, values, groundAt: [], ground: new Float32Array(), groundLow: new Float32Array(), groundMid: new Float32Array(), turnpointGround: []
   };
   const draw = (failed: 'forecast' | 'terrain' | null, shown = profile) => renderToString(<RouteStrip
-    points={shown.points} profile={shown} verdict={{ kind: 'ceiling', m: 2000, cloudBase: false }} current
+    points={shown.points} profile={shown} verdict={{ kind: 'ceiling', m: 2000, cloudBase: false }}
     taskBlocked={false} loading={false} speedKmh={36} units="metric" theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
     timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="peek" selectedFrame="f13"
     hours={{ day: '2026-12-08', days: [], hours: [] }} hourConditions={null} hoursStale={false} actions={{} as RouteActions} failed={failed}
@@ -351,7 +350,7 @@ it('renders a 3h step cadence cue when spanning 3-hourly frames and omits it on 
     legSpeedMps: [10], legs: [], samples: [], values: [], groundAt: [], ground: new Float32Array(), groundLow: new Float32Array(), groundMid: new Float32Array(), turnpointGround: []
   };
   const draw = (stepHours?: number, current = true) => renderToString(<RouteStrip
-    points={points} profile={profile} verdict={{ kind: 'ceiling', m: 2000, cloudBase: false }} current={current}
+    points={points} profile={current ? profile : null} verdict={{ kind: 'ceiling', m: 2000, cloudBase: false }}
     taskBlocked={false} loading={false} speedKmh={36} units="metric" theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
     timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="peek" selectedFrame="f036"
     hours={{ day: '2026-12-09', days: [], hours: [] }} hourConditions={null} hoursStale={false} stepHours={stepHours} actions={{} as RouteActions}
@@ -370,7 +369,7 @@ it('shows an explicit route-start timezone badge and warns on UTC fallback', () 
     legSpeedMps: [10], legs: [], samples: [], values: [], groundAt: [], ground: new Float32Array(), groundLow: new Float32Array(), groundMid: new Float32Array(), turnpointGround: []
   };
   const draw = (timeZone: string, timeZoneFallback = false) => renderToString(<RouteStrip
-    points={points} profile={profile} verdict={{ kind: 'ceiling', m: 2000, cloudBase: false }} current
+    points={points} profile={profile} verdict={{ kind: 'ceiling', m: 2000, cloudBase: false }}
     taskBlocked={false} loading={false} speedKmh={36} units="metric" theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
     timeZone={timeZone} timeZoneFallback={timeZoneFallback} drawing={false} adding={false} canUndo={false} sheet="peek" selectedFrame="f13"
     hours={{ day: '2026-12-08', days: [], hours: [] }} hourConditions={null} hoursStale={false} actions={{} as RouteActions}
@@ -430,7 +429,7 @@ it('shows a blocking headwind after retiming in the summary, map, profile and ho
 
   // 1. Summary head suppresses 18:13 arrival (-> —) and renders the headwind badge.
   const html = renderToString(<RouteStrip
-    points={points} profile={profile} verdict={verdict} current taskBlocked={false} loading={false} speedKmh={20} units="metric"
+    points={points} profile={profile} verdict={verdict} taskBlocked={false} loading={false} speedKmh={20} units="metric"
     theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false} timeZone="Asia/Yerevan" drawing={false} adding={false} canUndo={false} sheet="peek"
     selectedFrame="f006" hours={{ day: '2026-10-30', days: [], hours: [{ frame: 'f006', hour: 10, minute: 0 }] }}
     hourConditions={[{ condition: 'low', hazard: false }]} hoursStale={false} actions={{} as RouteActions}
@@ -516,7 +515,7 @@ it('shows a blocking headwind after retiming in the summary, map, profile and ho
   const faster = await buildProfile(25);
   expect(faster.profile.blockedAtM).toBeNull();
   const fasterHtml = renderToString(<RouteStrip
-    points={points} profile={faster.profile} verdict={faster.verdict} current taskBlocked={false} loading={false} speedKmh={25} units="metric"
+    points={points} profile={faster.profile} verdict={faster.verdict} taskBlocked={false} loading={false} speedKmh={25} units="metric"
     theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false} timeZone="Asia/Yerevan" drawing={false} adding={false} canUndo={false} sheet="peek"
     selectedFrame="f006" hours={{ day: '2026-10-30', days: [], hours: [{ frame: 'f006', hour: 10, minute: 0 }] }}
     hourConditions={[{ condition: 'good', hazard: false }]} hoursStale={false} actions={{} as RouteActions}
@@ -533,7 +532,7 @@ it('leaves hour chips unpressed when selectedFrame is null for an off-frame depa
   });
   const hours = { day: '2026-07-11', days: [{ key: '2026-07-11', weekday: 6, frame: 'f006' }], hours: [{ frame: 'f006', hour: 10, minute: 0 }, { frame: 'f007', hour: 11, minute: 0 }] };
   const draw = (iso: string, selectedFrame: string | null) => renderToString(<RouteStrip
-    points={points} profile={makeProfile(iso)} verdict={{ kind: 'ceiling', m: 2000, cloudBase: false }} current
+    points={points} profile={makeProfile(iso)} verdict={{ kind: 'ceiling', m: 2000, cloudBase: false }}
     taskBlocked={false} loading={false} speedKmh={36} units="metric" theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
     timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="half" selectedFrame={selectedFrame}
     hours={hours} hourConditions={[{ condition: 'good', hazard: false }, { condition: 'good', hazard: false }]} hoursStale={false} actions={{} as RouteActions}
@@ -553,7 +552,7 @@ it('flags an out-of-horizon departure and offers an explicit dated action withou
   const askedMs = Date.parse('2026-04-03T09:00:00Z'); // Apr 3 11:00 CEST (Europe/Paris)
   const suggested = { frame: 'h33', ms: Date.parse('2026-03-31T09:00:00Z') }; // Mar 31 11:00 CEST
   const html = renderToString(<RouteStrip
-    points={points} profile={null} verdict={null} current={false}
+    points={points} profile={null} verdict={null}
     taskBlocked={false} loading={false} speedKmh={25} units="metric"
     theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
     timeZone="Europe/Paris" drawing={false} adding={false} canUndo={false} sheet="half"
@@ -569,7 +568,7 @@ it('flags an out-of-horizon departure and offers an explicit dated action withou
 
   // DST transition label (Sydney AEDT -> AEST) keeps the local clock time across the shift.
   const dstHtml = renderToString(<RouteStrip
-    points={points} profile={null} verdict={null} current={false}
+    points={points} profile={null} verdict={null}
     taskBlocked={false} loading={false} speedKmh={25} units="metric"
     theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
     timeZone="Australia/Sydney" drawing={false} adding={false} canUndo={false} sheet="half"
@@ -588,7 +587,7 @@ it('flags an out-of-horizon departure and offers an explicit dated action withou
   const actions = { shiftDeparture: vi.fn(), sheet: vi.fn() } as unknown as RouteActions;
   try {
     render(<RouteStrip
-      points={points} profile={null} verdict={null} current={false}
+      points={points} profile={null} verdict={null}
       taskBlocked={false} loading={false} speedKmh={25} units="metric"
       theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
       timeZone="Europe/Paris" drawing={false} adding={false} canUndo={false} sheet="half"
@@ -645,7 +644,7 @@ it('renders instability advisory cue and never unqualified good for zero-rain CA
   expect(own).toEqual({ condition: 'unstable', hazard: false });
 
   const html = renderToString(<RouteStrip
-    points={points} profile={profile} verdict={v} current taskBlocked={false} loading={false} speedKmh={36} units="metric"
+    points={points} profile={profile} verdict={v} taskBlocked={false} loading={false} speedKmh={36} units="metric"
     theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="half"
     selectedFrame="f13" hours={{ day: '2026-12-08', days: [], hours: [{ frame: 'f13', hour: 13, minute: 0 }] }}
     hourConditions={[own]} hoursStale={false} actions={{} as RouteActions}
@@ -680,7 +679,7 @@ it('withholds the green offline check when route blocks are missing and shows it
   };
   const statusFor = (pack: Pack) => packWhole(pack, AIRSPACE_TAG, now, servedBuilds([pack], now)) ? 'whole' as const : 'stopped' as const;
   const renderOffline = (pack: Pack) => renderToString(<RouteStrip
-    points={points} profile={null} verdict={null} current={false}
+    points={points} profile={null} verdict={null}
     taskBlocked={false} loading={false} speedKmh={25} units="metric"
     theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
     timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="peek"
@@ -723,7 +722,7 @@ it('discloses missing offline route days tersely instead of a misleading load-fa
   };
   const draw = (extra: { fromDevice?: boolean; offlineRouteDays?: number | null }) =>
     renderToString(<RouteStrip
-      points={points} profile={emptyProfile} verdict={null} current taskBlocked={false} loading={false}
+      points={points} profile={emptyProfile} verdict={null} taskBlocked={false} loading={false}
       speedKmh={36} units="metric" theme={createStartup('', null, false).initial.intent.windgramTheme!}
       airspace={false} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="half"
       selectedFrame="f048" hours={{ day: '2026-12-30', days: [], hours: [] }} hourConditions={null}
@@ -779,7 +778,7 @@ it('renders warn-tier rain and wind/gust star-cap advisories with cockpit badges
     const computed = hourCondition(values, [350, 350]);
     const own = ownHour(computed, v, false);
     const html = renderToString(<RouteStrip
-      points={points} profile={profile} verdict={v} current taskBlocked={false} loading={false} speedKmh={36} units="metric"
+      points={points} profile={profile} verdict={v} taskBlocked={false} loading={false} speedKmh={36} units="metric"
       theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="half"
       selectedFrame="f13" hours={{ day: '2026-12-08', days: [], hours: [{ frame: 'f13', hour: 13, minute: 0 }] }}
       hourConditions={[own]} hoursStale={false} actions={{} as RouteActions}
@@ -847,7 +846,7 @@ it('surfaces parent conflict, keeps known child hazards across pack failures, an
   const renderStrip = (verdict: Verdict, failed: 'forecast' | 'terrain' | null = null) => {
     const chip = ownHour({ condition: 'good', hazard: false }, verdict, false);
     const html = renderToString(<RouteStrip
-      points={points} profile={profile} verdict={verdict} current taskBlocked={false} loading={false} speedKmh={36} units="metric"
+      points={points} profile={profile} verdict={verdict} taskBlocked={false} loading={false} speedKmh={36} units="metric"
       theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="half"
       selectedFrame="f13" hours={{ day: '2026-12-08', days: [], hours: [{ frame: 'f13', hour: 13, minute: 0 }] }}
       hourConditions={[chip]} hoursStale={false} failed={failed} actions={{} as RouteActions}
@@ -944,7 +943,7 @@ it('renders sensitivity strip and ±15m stepping inside #route-profile, suppress
   const actions = { stepStart: vi.fn(), scrub: vi.fn(), speedMode: vi.fn() } as unknown as RouteActions;
   const drawStrip = (overrides: Partial<Parameters<typeof RouteStrip>[0]> = {}) => act(() => {
     render(<RouteStrip
-      points={points} profile={profile} verdict={{ kind: 'ceiling', m: 2200, cloudBase: false }} current taskBlocked={false} loading={false}
+      points={points} profile={profile} verdict={{ kind: 'ceiling', m: 2200, cloudBase: false }} taskBlocked={false} loading={false}
       speedKmh={25} speedMode="air" units="metric" theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
       timeZone="UTC" drawing={false} adding={false} firstRun canUndo={false} sheet="half" selectedFrame="f12"
       hours={{ day: '2026-12-08', days: [], hours: [{ frame: 'f12', hour: 12, minute: 0 }] }} hourConditions={[{ condition: 'good', hazard: false }]}
@@ -1029,7 +1028,7 @@ it('renders sensitivity strip and ±15m stepping inside #route-profile, suppress
     expect(coarseClockText(Date.parse('2026-12-08T18:15:00Z'), 'Asia/Kolkata', Date.parse('2026-12-08T06:30:00Z'))).toBe('Wed ≈00h');
     const lateStart = Date.parse('2026-12-08T22:00:00Z');
     const midnightGroundHtml = renderToString(<RouteStrip
-      points={points} profile={{ ...profile, startMs: lateStart, speedMode: 'ground' }} verdict={{ kind: 'ceiling', m: 2200, cloudBase: false }} current taskBlocked={false} loading={false}
+      points={points} profile={{ ...profile, startMs: lateStart, speedMode: 'ground' }} verdict={{ kind: 'ceiling', m: 2200, cloudBase: false }} taskBlocked={false} loading={false}
       speedKmh={25} speedMode="ground" units="metric" theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
       timeZone="UTC" drawing={false} adding={false} firstRun={false} canUndo={false} sheet="half" selectedFrame="f22"
       hours={{ day: '2026-12-08', days: [], hours: [] }} hourConditions={null} hoursStale={false} stepHours={3} actions={actions}
@@ -1040,7 +1039,7 @@ it('renders sensitivity strip and ±15m stepping inside #route-profile, suppress
 
     // Ground-average speed mode displays early/late arrival range and [Air | Ground] toggle.
     const groundHtml = renderToString(<RouteStrip
-      points={points} profile={{ ...profile, speedMode: 'ground' }} verdict={{ kind: 'ceiling', m: 2200, cloudBase: false }} current taskBlocked={false} loading={false}
+      points={points} profile={{ ...profile, speedMode: 'ground' }} verdict={{ kind: 'ceiling', m: 2200, cloudBase: false }} taskBlocked={false} loading={false}
       speedKmh={25} speedMode="ground" units="metric" theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
       timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="half" selectedFrame="f12"
       hours={{ day: '2026-12-08', days: [], hours: [] }} hourConditions={null} hoursStale={false} actions={actions}
@@ -1084,7 +1083,7 @@ it('keeps the sensitivity row mounted with aria-busy and disabled controls while
   const actions = { stepStart: vi.fn(), scrub: vi.fn() } as unknown as RouteActions;
   const drawStrip = (overrides: Partial<Parameters<typeof RouteStrip>[0]> = {}) => act(() => {
     render(<RouteStrip
-      points={points} profile={profile} verdict={{ kind: 'ceiling', m: 2200, cloudBase: false }} current taskBlocked={false} loading={false}
+      points={points} profile={profile} verdict={{ kind: 'ceiling', m: 2200, cloudBase: false }} taskBlocked={false} loading={false}
       speedKmh={25} speedMode="air" units="metric" theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
       timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="half" selectedFrame="f12"
       hours={{ day: '2026-12-08', days: [], hours: [{ frame: 'f12', hour: 12, minute: 0 }] }} hourConditions={[{ condition: 'good', hazard: false }]}
@@ -1105,8 +1104,8 @@ it('keeps the sensitivity row mounted with aria-busy and disabled controls while
     act(() => { d30()!.click(); });
     expect(host.querySelector('.route-sensitivity > .route-sens-preview')).not.toBeNull();
 
-    // 2. Re-read starts (current=false, sensitivity=null): row stays mounted, aria-busy="true", steps & pills disabled, verdicts and preview cleared.
-    drawStrip({ current: false, loading: true, sensitivity: null });
+    // 2. Re-read starts (profile=null, sensitivity=null): row stays mounted, aria-busy="true", steps & pills disabled, verdicts and preview cleared.
+    drawStrip({ profile: null, loading: true, sensitivity: null });
     expect(row()).not.toBeNull();
     expect(row()?.getAttribute('aria-busy')).toBe('true');
     expect(earlier()?.disabled).toBe(true);
@@ -1119,40 +1118,40 @@ it('keeps the sensitivity row mounted with aria-busy and disabled controls while
     expect(actions.scrub).toHaveBeenLastCalledWith(null);
 
     // 3. Both speed debounce and pending columns keep the same disabled row.
-    drawStrip({ current: false, loading: true, profile: null, sensitivity: null });
+    drawStrip({ profile: null, loading: true, sensitivity: null });
     expect(row()?.getAttribute('aria-busy')).toBe('true');
     expect(d30()?.disabled).toBe(true);
-    drawStrip({ current: true, loading: true, profile: { ...profile, pending: new Set([0]) }, sensitivity: null });
+    drawStrip({ loading: true, profile: { ...profile, pending: new Set([0]) }, sensitivity: null });
     expect(row()).not.toBeNull();
     expect(row()?.getAttribute('aria-busy')).toBe('true');
     expect(earlier()?.disabled).toBe(true);
     expect(later()?.disabled).toBe(true);
 
     // 4. Wave mode still hides the row even with remembered scenarios.
-    drawStrip({ current: false, loading: true, mode: 'wave', waveAvailable: true, wave: { build: null, frameId: 'f12', baseUrl: '' }, sensitivity: null });
+    drawStrip({ profile: null, loading: true, mode: 'wave', waveAvailable: true, wave: { build: null, frameId: 'f12', baseUrl: '' }, sensitivity: null });
     expect(row()).toBeNull();
 
     // 5. Returning to XC with fresh data clears aria-busy and re-enables controls.
-    drawStrip({ current: true, mode: 'xc', sensitivity: scenarios });
+    drawStrip({ mode: 'xc', sensitivity: scenarios });
     expect(row()?.getAttribute('aria-busy')).toBeNull();
     expect(earlier()?.disabled).toBe(false);
     expect(later()?.disabled).toBe(false);
     expect(d30()?.disabled).toBe(false);
 
     // 6. Changing route points (route switch / turnpoint edit) clears remembered scenarios even while loading.
-    drawStrip({ points: [{ lat: 1, lon: 1 }, { lat: 1, lon: 1.45 }], current: false, loading: true, sensitivity: null });
+    drawStrip({ points: [{ lat: 1, lon: 1 }, { lat: 1, lon: 1.45 }], profile: null, loading: true, sensitivity: null });
     expect(row()).toBeNull();
 
     // 7. Re-establish fresh state, then a settled non-current state (e.g. failed fetch) clears aria-busy instead of sticking.
-    drawStrip({ current: true, loading: false, sensitivity: scenarios });
+    drawStrip({ loading: false, sensitivity: scenarios });
     expect(row()).not.toBeNull();
-    drawStrip({ current: false, loading: false, sensitivity: null });
+    drawStrip({ profile: null, loading: false, sensitivity: null });
     expect(row()).toBeNull();
 
     // 8. A departure outside coverage unmounts the row immediately.
-    drawStrip({ current: true, loading: false, sensitivity: scenarios });
+    drawStrip({ loading: false, sensitivity: scenarios });
     expect(row()).not.toBeNull();
-    drawStrip({ current: false, loading: true, profile: null, sensitivity: null,
+    drawStrip({ profile: null, loading: true, sensitivity: null,
       outOfHorizon: { askedMs: startMs - 86_400_000, suggested: { frame: 'f12', ms: startMs } } });
     expect(row()).toBeNull();
   } finally {
@@ -1173,7 +1172,7 @@ it('shows expand chevron and unpressed Profile button when collapsed, and render
   const actions = { sheet: onSheet, mode: onMode, suggestNow: onSuggest, polar: vi.fn(), scrub: vi.fn() } as unknown as RouteActions;
   const draw = (sheet: 'peek' | 'half', suggesting: boolean) => act(() => {
     render(<RouteStrip
-      points={points} profile={null} verdict={null} current={false} taskBlocked={false} loading={false}
+      points={points} profile={null} verdict={null} taskBlocked={false} loading={false}
       speedKmh={39} units="metric" theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
       timeZone="Pacific/Auckland" drawing={false} adding={false} canUndo={false} sheet={sheet} selectedFrame="f01"
       hours={{ day: '2026-12-28', days: [], hours: [] }} hourConditions={null} hoursStale={false}
@@ -1251,7 +1250,7 @@ it('renders a terse Danger badge on suggested routes with dangerAirspace and omi
     ]
   };
   const html = renderToString(<RouteStrip
-    points={points} profile={null} verdict={null} current={false} taskBlocked={false} loading={false}
+    points={points} profile={null} verdict={null} taskBlocked={false} loading={false}
     speedKmh={39} units="metric" theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
     timeZone="Pacific/Auckland" drawing={false} adding={false} canUndo={false} sheet="peek" selectedFrame="f01"
     hours={{ day: '2026-12-28', days: [], hours: [] }} hourConditions={null} hoursStale={false}
@@ -1317,7 +1316,7 @@ it('renders a terse Windy badge on suggested routes with windAdvisory and omits 
     ]
   };
   const html = renderToString(<RouteStrip
-    points={points} profile={null} verdict={null} current={false} taskBlocked={false} loading={false}
+    points={points} profile={null} verdict={null} taskBlocked={false} loading={false}
     speedKmh={39} units="metric" theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
     timeZone="Pacific/Auckland" drawing={false} adding={false} canUndo={false} sheet="peek" selectedFrame="f01"
     hours={{ day: '2026-12-28', days: [], hours: [] }} hourConditions={null} hoursStale={false}
@@ -1350,31 +1349,5 @@ it('renders a terse Windy badge on suggested routes with windAdvisory and omits 
     expect(faiBtn.getAttribute('aria-label')).toContain('Windy');
   } finally {
     void win.happyDOM.close();
-  }
-});
-
-it('keeps the route in an open 3D view while its forecast is checked again, and clears it with the route', () => {
-  const window = new Window();
-  vi.stubGlobal('document', window.document);
-  vi.stubGlobal('HTMLElement', window.HTMLElement);
-  const host = window.document.createElement('div') as unknown as HTMLElement;
-  const theme = createStartup('', null, false).initial.intent.windgramTheme!;
-  const two = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }];
-  const draw = (points: typeof two, loading: boolean) => act(() => render(<RouteStrip
-    points={points} profile={null} verdict={null} current={!loading} taskBlocked={false} loading={loading} speedKmh={36} units="metric" theme={theme}
-    airspace={false} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="peek" selectedFrame={null}
-    hours={{ day: '2026-12-08', days: [], hours: [] }} hourConditions={[]} hoursStale={false} actions={{} as RouteActions}
-  />, host));
-  try {
-    draw(two, false);
-    openRouteSnowglobe({ points: two, speedMps: 10 });
-    draw(two, true);
-    expect(snowglobeRoute.value?.points).toBe(two);
-    draw([], false);
-    expect(snowglobeRoute.value).toBeNull();
-  } finally {
-    act(() => render(null, host));
-    resetSnowglobeState();
-    vi.unstubAllGlobals();
   }
 });

@@ -336,7 +336,7 @@ it('links the WebGL2 failure toast to /launches on bare opens and /launches/@lat
     const host = document.createElement('div');
     document.body.appendChild(host);
     try {
-      render(h(Toasts, { store: app.store, commands: app.commands }), host);
+      render(h(Toasts, { view: app.store.view, commands: app.commands }), host);
       const toast = host.querySelector<HTMLElement>('#error');
       const link = toast?.querySelector<HTMLAnchorElement>('a') ?? null;
       link?.focus();
@@ -916,7 +916,7 @@ describe('shows a model switch as busy, with its name', () => {
     globalThis.document = win.document as unknown as Document;
     const host = document.createElement('div');
     try {
-      render(h(Toasts, { store: app.store, commands: app.commands }), host);
+      render(h(Toasts, { view: app.store.view, commands: app.commands }), host);
       const at = (id: string) => host.querySelector<HTMLElement>(`#${id}`)!;
       return { role: at('model-switch').getAttribute('role'), tone: at('model-switch').dataset.tone, text: at('model-switch').hidden ? '' : at('model-switch').textContent?.trim(), tileError: !at('tile-error').hidden, basemap: at('basemap-down').hidden ? '' : at('basemap-down').textContent?.trim() };
     } finally { render(null, host); globalThis.document = prevDoc; void win.happyDOM.close(); }

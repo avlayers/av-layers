@@ -35,7 +35,7 @@ import './route.css';
 import { traceRoute as mark } from '../../platform/trace';
 import { readStored, writeStored } from '../../platform/storage';
 import { distanceM } from '../map/mercator';
-import { snowglobeOpen } from '../../app/snowglobe-state';
+import { openRouteSnowglobe, snowglobeOpen, syncRouteSnowglobe, type SnowglobeRouteState } from '../../app/snowglobe-state';
 import { effectiveMapTheme } from '../map/basemap';
 import { online } from '../../platform/network';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
@@ -99,7 +99,7 @@ const parseSchedule = (pts: readonly Turnpoint[], b: RouteBriefing, fallbackRun:
 
 /** Opens the planner on `points` (at least two), drawing the route on the map and its strip into `host.root`. */
 function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fresh = false, briefing: RouteBriefing = {}, edits?: Edits, autoSuggestOnOpen = false): RoutePlanner & { readonly routeControlled: boolean; edits(): Edits; seed(line: readonly Turnpoint[], launched: readonly Turnpoint[] | null): void } {
-  const { view } = host.store;
+  const { view } = host;
   const points = signal<readonly Turnpoint[]>(initial), previewPoints = signal<readonly Turnpoint[] | null>(null), xcOpen = signal(false), speedKmh = signal(briefing.routeSpeed ?? readSpeed()), speedMode = signal<SpeedMode>(briefing.routeSpeed != null ? (briefing.routeSpeedMode ?? 'air') : readSpeedMode());
   // The search option belongs to this planner. Only the warning follows the chosen route.
   const controlled = signal<RouteEstimateResponse['controlled']>(undefined), routeControlled = signal(!!briefing.routeControlled);
@@ -394,7 +394,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
         canUndo.value = undo.length > 0;
         if (last.speedKmh !== undefined) speedFor = speedKmh.value = last.speedKmh;
         if (last.speedMode !== undefined) speedMode.value = last.speedMode;
-        if (last.xcPolar && last.xcPolar !== xcPolar.peek()) host.store.writer.intent({ xcPolar: last.xcPolar });
+        if (last.xcPolar && last.xcPolar !== xcPolar.peek()) host.setXc({ xcPolar: last.xcPolar }, 'undo');
         schedule.value = last.schedule;
         routeControlled.value = last.routeControlled;
         pick.value = last.pick;
@@ -450,14 +450,12 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     polar(id: XcPolarId) {
       cancelReseed();
       if (id === xcPolar.peek()) return;
-      batch(() => { clearSchedule(); suggestEnabled.value = true; host.store.writer.intent({ xcPolar: id }); });
-      host.saveXc?.({ xcPolar: id });
+      batch(() => { clearSchedule(); suggestEnabled.value = true; host.setXc({ xcPolar: id }); });
     },
     xcStart(next: XcWindowMode) {
       cancelReseed();
       if (next === xcStart.peek()) return;
-      batch(() => { clearSchedule(); suggestEnabled.value = true; host.store.writer.intent({ xcStart: next }); });
-      host.saveXc?.({ xcStart: next });
+      batch(() => { clearSchedule(); suggestEnabled.value = true; host.setXc({ xcStart: next }); });
     },
     toggleControlled() {
       cancelReseed();
@@ -485,14 +483,13 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
         if (scrubAt !== null) followArrival(scrubAt, scenarioFrame);
       });
     },
-    fly(atM, timeMs) { actions.scrub(atM, timeMs === undefined ? undefined : timeMs === null ? null : nearestFrame(runFrames.peek(), timeMs)); },
     close() { host.closed(); },
     retry() { if (!loading.peek()) retries.value++; },
     hint: host.hint,
     shareUrl: host.shareUrl,
     share: host.share,
-    setOffline(on: boolean) { host.setOffline?.(on); },
-    retryOffline() { host.retryOffline?.(); },
+    setOffline: host.setOffline,
+    retryOffline: host.retryOffline,
     // The new start's own frame: the cursor stays off until the pilot scrubs.
     startAt(id: string) {
       cancelReseed();
@@ -587,7 +584,11 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     editor.setReading(features);
   });
   const winds = signal<RouteProfile['winds']>();
-  const chart = computed(() => profile.value && winds.value ? { ...profile.value, winds: winds.value } : profile.value);
+  const chart = computed(() => {
+    const p = profile.value;
+    if (!p || p.points !== points.value) return null;
+    return winds.value ? { ...p, winds: winds.value } : p;
+  });
   // Edits and hour taps read at once; speed steps wait a moment for the next press.
   let speedFor = speedKmh.peek();
   const stopFollow = effect(() => {
@@ -637,6 +638,23 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     if (!slowed) run();
     return () => { clearTimeout(timer); controller.abort(); };
   });
+
+  // A running 3D view keeps its last complete route during a recheck.
+  const globe = computed<SnowglobeRouteState | null>(() => {
+    if (offlineFixture || loading.value) return null;
+    const line = points.value, p = chart.value;
+    if (line.length < 2 || p?.pending || (!p && profile.value)) return null;
+    return {
+      points: line, cumulative: p?.cumulative, startMs: p?.startMs, speedMps: p?.speedMps ?? speedKmh.value / KPH_PER_MPS,
+      profile: p, timeZone: timeZone.value, failed: failed.value,
+      scrub: (atM, timeMs) => actions.scrub(atM, timeMs == null ? timeMs : nearestFrame(runFrames.peek(), timeMs))
+    };
+  });
+  const stopGlobe = effect(() => { if (globe.value) syncRouteSnowglobe(globe.value); });
+  const open3D = () => {
+    const route = globe.peek();
+    if (route) openRouteSnowglobe(route);
+  };
 
   const stopWinds = effect(() => {
     const p = complete.value;
@@ -900,9 +918,10 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     return (
       <>
         <RouteStrip
-          points={points.value} profile={chart.value} verdict={score.value?.shown ?? null} current={!!profile.value} taskBlocked={taskBlocked.value} loading={loading.value} speedKmh={speedKmh.value} speedMode={activeSchedule.value.mode} sheet={sheet.value}
+          points={points.value} profile={chart.value} verdict={score.value?.shown ?? null} taskBlocked={taskBlocked.value} loading={loading.value} speedKmh={speedKmh.value} speedMode={activeSchedule.value.mode} sheet={sheet.value}
           units={unitSystem.value} theme={intent.windgramTheme} airspace={AIRSPACE_TAG !== '' && intent.airspaceVisible} timeZone={timeZone.value} timeZoneFallback={routeZone.value.fallback}
           drawing={drawing.value} adding={adding.value} firstRun={firstRun.value} canUndo={canUndo.value} actions={actions}
+          on3D={offlineFixture ? undefined : globe.value && open3D}
           controlled={!!controlled.value} routeControlled={routeControlled.value}
           xc={suggestions.value} estimate={estimate.value} suggesting={suggesting.value}
           suggestedMode={pick.value?.applied === queryKey.value ? pick.value?.mode : null} xcPolar={xcPolar.value} xcStart={xcStart.value}
@@ -1011,6 +1030,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     destroy() {
       disposed = true;
       cancelAnimationFrame(scrubFrame);
+      stopGlobe(); syncRouteSnowglobe(null);
       stopEditor(); stopReading(); stopFollow(); stopProfile(); stopWinds(); stopHours(); stopSuggest(); stopStripHeight(); stopNetwork();
       document.removeEventListener('visibilitychange', shown);
       host.map.off('moveend', onMoveEnd);
@@ -1099,7 +1119,7 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
     const points = given ?? defaultLine(map);
     if (!given) placed.add(encodeRoute(points));
     planner = createRoutePlanner({
-      map, root: host, store: ctx.store, api: ctx.services.api, request: ctx.services.mapSource?.request,
+      map, root: host, view: ctx.store.view, api: ctx.services.api, request: ctx.services.mapSource?.request,
       snap: deps.snap, launch: deps.launch, hint: deps.hint,
       launchName: at => ctx.live.sites?.launchAt(at)?.name,
       zoneAt: ctx.live.camera ? (lat, lon) => ctx.live.camera!.zoneAt(lat, lon) : undefined,
@@ -1107,7 +1127,13 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
       winds: new RouteWinds(apiBaseUrl, ctx.services.windCache, ctx.services.forecastScheduler.fetch),
       fresh: () => { const line = defaultLine(map), shown = atLaunch(map, line, deps.launch) ?? line; placed.add(encodeRoute(shown)); return shown; },
       changed: (edited = true) => { settling(); remember(planner?.points() ?? points, edited); ops.writeUrl('replace'); },
-      saveXc: patch => { ctx.startup.preferences?.setFields({ ...ctx.startup.preferences.fields(), ...patch }); ops.writeUrl('replace'); },
+      setXc(patch, source) {
+        ctx.store.writer.intent(patch);
+        if (source === 'undo') return;
+        const { preferences } = ctx.startup;
+        preferences.setFields({ ...preferences.fields(), ...patch });
+        ops.writeUrl('replace');
+      },
       selectFrame: deps.selectFrame, openPoint: deps.openPoint, openGlide: deps.openGlide, closePoint: deps.closePoint, jumped: deps.jumped,
       shareUrl: deps.shareUrl, share: deps.share,
       recent: () => readRecent().flatMap(item => {

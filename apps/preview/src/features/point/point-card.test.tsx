@@ -12,8 +12,9 @@ import { online } from '../../platform/network';
 import { createDismissStack } from '../../app/dismiss-stack';
 import { createStartup } from '../../app/startup';
 import { createPreviewStore } from '../../stores/app-store';
-import { PlaceName, PointCard, roseLabel, SaveStar, Verdict } from './point-card';
-import { AirspaceBox, assessedHourPresentation, DayStrip, gustWindowLabel, hazardCue, verdictItems, WindRose } from './point-widgets';
+import { PointCard, SaveStar } from './point-card';
+import { cardCommands } from './point-card-fixture';
+import { AirspaceBox, assessedHourPresentation, DayStrip, gustWindowLabel, hazardCue, roseLabel, Verdict, verdictItems, WindRose } from './point-widgets';
 import { hazardItems } from './hazard-items';
 import { windSwatch } from './tier-colours';
 
@@ -37,11 +38,11 @@ it('keeps an offline miss empty until the pilot opens the nearby profile, with B
   const nearestHeld = vi.fn(async () => ({ point: nearby, name: 'Ridge', metres: 1112 }));
   vi.doMock('../packs/pack-panel', () => ({ nearestHeld }));
   const store = createPreviewStore(createStartup('', null).initial), openSite = vi.fn();
-  const commands = { pointElsewhere: () => null, openSite, togglePacks: vi.fn() };
+  const commands = { ...cardCommands, openSite, togglePacks: vi.fn() };
   try {
     store.writer.forecast({ build: { manifest: { model: 'gfs', buildId: 'run', frames: [] } } as never, selectedFrame: 'f001' });
     store.writer.point({ open: true, at: pin, failed: true });
-    render(<PointCard store={store} commands={commands as never} />, host);
+    render(<PointCard view={store.view} commands={commands} />, host);
     await waitFor(() => expect(host.textContent).toContain('Ridge'));
     const status = host.querySelector('[role="status"].point-summary-failed')!;
     expect(status.textContent).toContain('Forecast unavailable');
@@ -55,23 +56,23 @@ it('keeps an offline miss empty until the pilot opens the nearby profile, with B
     expect(openSite).toHaveBeenCalledWith({ ...nearby, name: 'Ridge' });
     const close = () => {
       store.writer.point({ open: false, at: null });
-      render(<PointCard store={store} commands={commands as never} />, host);
+      render(<PointCard view={store.view} commands={commands} />, host);
     };
     close();
     store.writer.point({ open: true, at: nearby, failed: false });
-    render(<PointCard store={store} commands={commands as never} />, host);
+    render(<PointCard view={store.view} commands={commands} />, host);
     host.querySelector<HTMLButtonElement>('[aria-label="Back"]')!.click();
     expect(openSite).toHaveBeenLastCalledWith({ ...pin, name: '' });
     store.writer.point({ at: pin, failed: true });
-    render(<PointCard store={store} commands={commands as never} />, host);
+    render(<PointCard view={store.view} commands={commands} />, host);
     await waitFor(() => expect(host.textContent).toContain('Ridge'));
     host.querySelector<HTMLButtonElement>('.point-summary-failed button')!.click();
     store.writer.point({ at: nearby, failed: false });
-    render(<PointCard store={store} commands={commands as never} />, host);
+    render(<PointCard view={store.view} commands={commands} />, host);
     expect(host.querySelector('[aria-label="Back"]')).not.toBeNull();
     close();
     store.writer.point({ open: true, at: nearby });
-    render(<PointCard store={store} commands={commands as never} />, host);
+    render(<PointCard view={store.view} commands={commands} />, host);
     expect(host.querySelector('[aria-label="Back"]')).toBeNull();
   } finally {
     connection.value = wasOnline;
@@ -198,7 +199,10 @@ it('renders SaveStar with pressed state and clear labels', () => {
 it('edits a saved place name in place: Enter and blur commit, Escape cancels', async () => {
   const flush = () => new Promise(resolve => setTimeout(resolve, 0));
   const onRename = vi.fn();
-  render(<PlaceName name="45.812°, 6.251°" open={true} onRename={onRename} />, host);
+  const store = createPreviewStore(createStartup('', null).initial);
+  const at = { lat: 45.812, lon: 6.251 };
+  store.writer.point({ open: true, at, site: { ...at, own: true }, location: '45.812°, 6.251°' });
+  render(<PointCard view={store.view} commands={{ ...cardCommands, renameSaved: onRename }} />, host);
   const button = host.querySelector<HTMLButtonElement>('button.point-place-edit')!;
   expect(button.textContent).toBe('45.812°, 6.251°');
   button.click();
@@ -225,13 +229,42 @@ it('edits a saved place name in place: Enter and blur commit, Escape cancels', a
   await flush();
   expect(onRename).not.toHaveBeenCalled();
   expect(host.querySelector('input.point-place-input')).toBeNull();
+
+  act(() => host.querySelector<HTMLButtonElement>('button.point-place-edit')!.click());
+  input = host.querySelector<HTMLInputElement>('input.point-place-input')!;
+  input.value = 'South Ridge';
+  act(() => input.blur());
+  expect(onRename).toHaveBeenCalledExactlyOnceWith('South Ridge');
+});
+
+it('keeps edits through forecast updates and discards them when a different saved place has the same name', () => {
+  const store = createPreviewStore(createStartup('', null).initial);
+  const renameSaved = vi.fn();
+  const show = (lat: number) => {
+    const at = { lat, lon: 7 };
+    store.writer.point({ open: true, at, site: { ...at, own: true }, location: 'Ridge' });
+  };
+  show(45);
+  act(() => render(<PointCard view={store.view} commands={{ ...cardCommands, renameSaved }} />, host));
+  act(() => host.querySelector<HTMLButtonElement>('.point-place-edit')!.click());
+  const input = host.querySelector<HTMLInputElement>('.point-place-input')!;
+  input.value = 'North Ridge';
+  act(() => store.writer.point({ elevationM: 1320 }));
+  expect(host.querySelector<HTMLInputElement>('.point-place-input')!.value).toBe('North Ridge');
+
+  act(() => show(46));
+  // Browsers can fire blur while removing the old input.
+  input.dispatchEvent(new FocusEvent('blur'));
+  expect(host.querySelector('.point-place-input')).toBeNull();
+  expect(host.querySelector('.point-place-edit')!.textContent).toBe('Ridge');
+  expect(renameSaved).not.toHaveBeenCalled();
 });
 
 it('shows the verdict line\'s words as a hint on a tap anywhere along it', () => {
   const store = createPreviewStore(createStartup('', null).initial), hint = vi.fn();
   const show = (over: Over | null) => {
     store.writer.point({ open: true, card: { ...values, liftMslM: 1500, liftAglM: 600, cloudBase: false, noLift: false, climbMps: 1, stars: over && stars(over) } });
-    render(<PointCard store={store} commands={{ hint, pointElsewhere: () => null } as never} />, host);
+    render(<PointCard view={store.view} commands={{ ...cardCommands, hint }} />, host);
     const line = host.querySelector<HTMLElement>('.point-verdict')!;
     line.click();
     return [...line.querySelectorAll<HTMLElement>('[title]')].map(item => item.title);
@@ -258,7 +291,7 @@ it('shows only positive Ridge climb alongside the thermal reading and leaves war
   const store = createPreviewStore(createStartup('', null).initial);
   const show = (mps: number | null) => {
     store.writer.ridgeMps(mps);
-    render(<PointCard store={store} commands={{ pointElsewhere: () => null } as never} />, host);
+    render(<PointCard view={store.view} commands={cardCommands} />, host);
     return host.querySelector<HTMLDetailsElement>('.point-ridge');
   };
   store.writer.intent({ units: 'metric' });
@@ -299,7 +332,7 @@ it('renders conditional/caution (danger) AirspaceBox in violet with warn glyph i
     card: { ...values, stars: stars({}) },
     airspace: { kind: 'danger', cls: '', inside: true, top: 'FL150', bottom: 'SFC', tags: ['PJE SKYDIVE SFC–FL150'] }
   });
-  render(<PointCard store={store} commands={{ pointElsewhere: () => null } as never} />, host);
+  render(<PointCard view={store.view} commands={cardCommands} />, host);
   const btn = host.querySelector<HTMLButtonElement>('.point-airspace')!;
   expect(btn.style.getPropertyValue('--swatch-bg')).toBe('#6d28d9');
   expect(btn.getAttribute('aria-label')).toBe('Caution airspace FL150 over SFC: PJE SKYDIVE SFC–FL150');
@@ -314,15 +347,16 @@ it('heads a named launch with catalogue MSL and keeps three lines, the clearance
   const store = createPreviewStore(createStartup('', null).initial);
   store.writer.point({ open: true, location: 'Planfait', elevationM: 867, site: { lat: 45.85, lon: 6.22, altitude: 960 },
     card: { ...values, liftMslM: 983, liftAglM: 116, dryTopMslM: 1210, dryTopAglM: 343, cloudBase: true, noLift: false, stars: null, climbMps: 1 } });
-  const card = () => renderToString(<PointCard store={store} commands={{ pointElsewhere: () => null } as never} />);
+  const card = () => renderToString(<PointCard view={store.view} commands={cardCommands} />);
   const states: string[] = [card()];
-  const withLinks = renderToString(<PointCard store={store} commands={{
+  const withLinks = renderToString(<PointCard view={store.view} commands={{
+    ...cardCommands,
     pointElsewhere: () => ({
       Windy: { url: 'https://w.test/?a,b', target: '800 hPa · 12Z' },
       Meteoblue: { url: 'https://m.test/', target: '10 m' },
       'Google Maps': { url: 'https://g.test/' }
     })
-  } as never} />);
+  }} />);
   expect(withLinks).toContain('href="https://w.test/?a,b" title="800 hPa · 12Z" target="_blank" rel="noopener" data-dismiss');
   expect(withLinks).toContain('href="https://m.test/" title="10 m" target="_blank" rel="noopener" data-dismiss');
   expect(withLinks).toContain('href="https://g.test/" target="_blank" rel="noopener" data-dismiss');
@@ -361,13 +395,13 @@ it('shows the height over the launch, or over the grid for a launch of unknown a
   const store = createPreviewStore(createStartup('', null).initial), site = { lat: 45.85, lon: 6.22 };
   store.writer.point({ open: true, location: 'Planfait', elevationM: 867, site: { ...site, altitude: 960 },
     card: { ...values, liftMslM: 983, liftAglM: 116, cloudBase: false, noLift: false, stars: null, climbMps: 1 } });
-  const figure = () => renderToString(<PointCard store={store} commands={{ pointElsewhere: () => null } as never} />).match(/class="ceiling-button"[^>]*><span>(.*?)<\/span><\/span>/)![1];
+  const figure = () => renderToString(<PointCard view={store.view} commands={cardCommands} />).match(/class="ceiling-button"[^>]*><span>(.*?)<\/span><\/span>/)![1];
   expect(figure()).toBe('23 m <span class="point-ref">↑ Launch');
   // No altitude in the catalogue: the grid's figure, and the cloud's dry top over the grid.
   store.writer.point({ site });
   expect(figure()).toBe('116 m <span class="point-ref">AGL');
   store.writer.point({ card: { ...store.view.point.value.card!, cloudBase: true, dryTopMslM: 1210, dryTopAglM: 343 } });
-  expect(renderToString(<PointCard store={store} commands={{ pointElsewhere: () => null } as never} />)).toContain('title="Cloud base, dry top 343 m AGL"');
+  expect(renderToString(<PointCard view={store.view} commands={cardCommands} />)).toContain('title="Cloud base, dry top 343 m AGL"');
   store.writer.point({ card: { ...store.view.point.value.card!, cloudBase: false } });
   store.writer.intent({ reference: 'msl' });
   expect(figure()).toBe('983 m <span class="point-ref">MSL');
@@ -377,7 +411,7 @@ it('opens Glide directly from the point card when the action is available', () =
   const glideFromHere = vi.fn();
   const store = createPreviewStore(createStartup('', null).initial);
   store.writer.point({ open: true });
-  render(<PointCard store={store} commands={{ glideFromHere, pointElsewhere: () => null } as never} />, host);
+  render(<PointCard view={store.view} commands={{ ...cardCommands, glideFromHere }} />, host);
   const button = host.querySelector<HTMLButtonElement>('.point-head-tools > [data-point-action="glide"]')!;
   expect(host.querySelector('.point-actions [data-point-action="glide"]')).toBeNull();
   expect(button.getAttribute('aria-label')).toBe('Glide');
@@ -389,14 +423,14 @@ it('puts Sounding and Meteogram as named icons under Windgram; a long press name
   vi.useFakeTimers();
   const store = createPreviewStore(createStartup('', null).initial), hint = vi.fn(), pointAction = vi.fn();
   store.writer.point({ open: true, card: { ...values, liftMslM: 1500, liftAglM: 600, cloudBase: false, noLift: false, climbMps: 1, stars: null } });
-  render(<PointCard store={store} commands={{ hint, pointAction, pointElsewhere: () => null } as never} />, host);
+  render(<PointCard view={store.view} commands={{ ...cardCommands, hint, pointAction }} />, host);
   const actions = host.querySelector('.point-actions')!;
   expect([...actions.children].map(child => child.className)).toEqual(['point-action', 'point-action', 'point-action-icons']);
   const icons = [...actions.querySelectorAll<HTMLButtonElement>('.point-action-icons > button')];
   expect(icons.map(icon => [icon.dataset.pointAction, icon.getAttribute('aria-label'), icon.textContent])).toEqual([['sounding', 'Sounding (Skew-T)', ''], ['meteogram', 'Meteogram', '']]);
   expect(actions.querySelector('[data-point-action="route"]')!.textContent).toBe('Route');
   routeAside.value = true;
-  render(<PointCard store={store} commands={{ hint, pointAction, pointElsewhere: () => null } as never} />, host);
+  render(<PointCard view={store.view} commands={{ ...cardCommands, hint, pointAction }} />, host);
   expect(actions.querySelector('[data-point-action="route"]')!.textContent).toBe('Add');
   routeAside.value = false;
   const meteogram = icons[1]!;
@@ -409,7 +443,7 @@ it('puts Sounding and Meteogram as named icons under Windgram; a long press name
   expect(pointAction).toHaveBeenLastCalledWith('meteogram');
   // Off, an icon keeps its name.
   store.writer.forecast({ expired: true });
-  render(<PointCard store={store} commands={{ hint, pointAction, pointElsewhere: () => null } as never} />, host);
+  render(<PointCard view={store.view} commands={{ ...cardCommands, hint, pointAction }} />, host);
   expect([icons[0]!.title, icons[0]!.getAttribute('aria-label')]).toEqual(['Sounding: This run has expired', 'Sounding: This run has expired']);
 });
 
@@ -461,7 +495,7 @@ it('shows the airspace box and <5 km nearby badge that open the inspector, unles
   const airspace = { kind: 'nogo', cls: '', inside: true, top: 'FL100', bottom: 'SFC', tags: ['R 16 SFC–FL100', 'TMA C FL10'] } as const;
   const box = (over: object = {}) => {
     store.writer.point({ open: true, airspace, card: { ...values, liftMslM: 1500, liftAglM: 600, cloudBase: false, noLift: false, climbMps: 1, stars: stars({ text: '3.5★' }) }, ...over });
-    render(<PointCard store={store} commands={{ hint, pointAction, pointElsewhere: () => null } as never} />, host);
+    render(<PointCard view={store.view} commands={{ ...cardCommands, hint, pointAction }} />, host);
     return host.querySelector<HTMLElement>('.point-airspace');
   };
   const shown = box({ at: { lat: 45.9, lon: 6.1 } })!;
@@ -503,7 +537,7 @@ it('colours the dial face by the worse of wind and gust, and as a hazard once th
   const store = createPreviewStore(createStartup('', null).initial);
   const dial = (over: Partial<PointCardValues>) => {
     store.writer.point({ open: true, card: { ...values, launchGustKmh: null, liftMslM: 1500, liftAglM: 600, cloudBase: false, noLift: false, climbMps: 1, stars: null, ...over } });
-    render(<PointCard store={store} commands={{ hint: vi.fn(), pointElsewhere: () => null } as never} />, host);
+    render(<PointCard view={store.view} commands={cardCommands} />, host);
     return [host.querySelector<SVGElement>('.rose-face')!.style.getPropertyValue('--swatch-bg'), [...host.querySelectorAll('.rose-num')].map(text => text.textContent)];
   };
   const gusty = dial({ windMps: 1.4, gustMps: 9.7, launchGustKmh: 35 });
@@ -528,7 +562,7 @@ it('colours the dial face by the worse of wind and gust, and as a hazard once th
   expect(host.querySelector('.rose-gust-window')?.getAttribute('y')).toBe('62');
   // South launch sector clears the gust-window label below the green arc.
   store.writer.point({ open: true, site: { lat: 46, lon: 7, wind: 2 << 8 }, card: { ...values, windMps: 1.4, gustMps: 9.7, launchGustKmh: 35.9, gustWindowH: 0, liftMslM: 1500, liftAglM: 600, cloudBase: false, noLift: false, climbMps: 1, stars: null } });
-  render(<PointCard store={store} commands={{ hint: vi.fn(), pointElsewhere: () => null } as never} />, host);
+  render(<PointCard view={store.view} commands={cardCommands} />, host);
   expect(host.querySelector('.rose-gust-window')?.getAttribute('y')).toBe('70');
   store.writer.point({ site: undefined });
   expect(dial({ windMps: 1.4, gustMps: 9.7, launchGustKmh: 35.9, gustWindowH: null })[1]).toEqual(['5', 'km/h', 'G35']);
@@ -541,7 +575,7 @@ it('shows a lee warning in WindRose when 750 m wind blows from behind the launch
   const show = (fromDeg: number, kmh = 28) => {
     store.writer.point({ open: true, location: 'East Launch', site: { lat: 46, lon: 7, wind: east },
       card: { windFromDeg: 90, windMps: 8 / 3.6, gustMps: null, launchGustKmh: null, aloft: { mps: kmh / 3.6, fromDeg }, liftMslM: 1500, liftAglM: 600, cloudBase: false, noLift: false, climbMps: 1, stars: null } });
-    render(<PointCard store={store} commands={{ hint: vi.fn(), pointElsewhere: () => null } as never} />, host);
+    render(<PointCard view={store.view} commands={cardCommands} />, host);
     return host.querySelector<SVGElement>('.point-rose')!;
   };
   const lee = show(270);
@@ -568,7 +602,7 @@ it('renders WindRose off on sourced-sector tailwinds >= 10 km/h and stays normal
   const show = (kmh: number, fromDeg: number, site: { wind?: number; windEstimated?: true } = { wind: south }) => {
     store.writer.point({ open: true, location: 'South Launch', site: { lat: 40.457, lon: -111.902, ...site },
       card: { windFromDeg: fromDeg, windMps: kmh / 3.6, gustMps: null, launchGustKmh: null, aloft: { mps: 10 / 3.6, fromDeg: 180 }, liftMslM: 1500, liftAglM: 600, cloudBase: false, noLift: false, climbMps: 1, stars: null } });
-    render(<PointCard store={store} commands={{ hint: vi.fn(), pointElsewhere: () => null } as never} />, host);
+    render(<PointCard view={store.view} commands={cardCommands} />, host);
     return host.querySelector<SVGElement>('.point-rose')!;
   };
   // 14 km/h northerly tailwind on south launch -> off (hazard face).
@@ -588,7 +622,7 @@ it('renders WindRose off on sourced-sector tailwinds >= 10 km/h and stays normal
 
 it('marks a point standing on the model\'s ground as approximate and measures nothing from it; a launch keeps its catalogue height', () => {
   const store = createPreviewStore(createStartup('', null).initial);
-  const card = () => renderToString(<PointCard store={store} commands={{ pointElsewhere: () => null } as never} />);
+  const card = () => renderToString(<PointCard view={store.view} commands={cardCommands} />);
   const lift = { ...values, liftMslM: 1432, liftAglM: 219, dryTopMslM: 1600, dryTopAglM: 387, cloudBase: true, noLift: false, stars: null, climbMps: 1 };
   store.writer.point({ open: true, location: '', elevationM: 1213, elevationModel: true, card: lift });
   expect(card()).toContain('<span class="sr-only">Model ground </span>≈1,213 m');
@@ -632,7 +666,7 @@ it('marks a point standing on the model\'s ground as approximate and measures no
 it('links to the current launch and hour, including starred launches, and drops stale destinations', () => {
   const store = createPreviewStore(createStartup('?model=gfs&ref=msl', null).initial);
   const link = () => {
-    render(<PointCard store={store} commands={{ pointElsewhere: () => null } as never} />, host);
+    render(<PointCard view={store.view} commands={cardCommands} />, host);
     return host.querySelector<HTMLAnchorElement>('a.point-place-edit');
   };
   try {
@@ -678,7 +712,6 @@ it('links to the current launch and hour, including starred launches, and drops 
 
 it('keeps the ground height under the launch name or selected hour', () => {
   const store = createPreviewStore(createStartup('', null).initial);
-  const commands = { pointElsewhere: () => null } as never;
   store.writer.point({
     open: true,
     location: 'Treble Cone',
@@ -686,7 +719,7 @@ it('keeps the ground height under the launch name or selected hour', () => {
     site: { lat: -44.633, lon: 168.896, altitude: 1960 },
     card: { ...values, liftMslM: 2400, liftAglM: 1140, cloudBase: false, noLift: false, climbMps: 1.5, stars: null }
   });
-  render(<PointCard store={store} commands={commands} />, host);
+  render(<PointCard view={store.view} commands={cardCommands} />, host);
   const title = host.querySelector('.point-summary-head > .point-summary-title')!;
   expect(title).not.toBeNull();
   expect(title.querySelector('.point-summary-name .point-summary-place')?.textContent).toBe('Treble Cone');
@@ -695,15 +728,15 @@ it('keeps the ground height under the launch name or selected hour', () => {
 
   const site = { lat: -44.633, lon: 168.896 };
   store.writer.point({ site });
-  render(<PointCard store={store} commands={commands} />, host);
+  render(<PointCard view={store.view} commands={cardCommands} />, host);
   expect(title.querySelector('.point-summary-elev')?.textContent).toBe('Ground 1,260 m MSL');
   store.writer.point({ site: { ...site, altitude: 1960 } });
-  render(<PointCard store={store} commands={commands} />, host);
+  render(<PointCard view={store.view} commands={cardCommands} />, host);
   expect(title.querySelector('.point-summary-elev')?.textContent).toBe('1,960 m MSL');
 
   store.writer.point({ site: undefined, location: '', elevationM: 1260, validMs: Date.parse('2026-07-15T15:00Z') });
   store.writer.forecast({ timeZone: 'Asia/Kathmandu' });
-  render(<PointCard store={store} commands={commands} />, host);
+  render(<PointCard view={store.view} commands={cardCommands} />, host);
   expect(title.querySelector('strong')?.textContent).toBe('20:45');
   expect(title.querySelector('.point-summary-elev')?.textContent).toBe('1,260 m MSL');
 });
@@ -821,7 +854,7 @@ it('renders a focusable hazard button that opens a detailed tap cue with chart a
   const store = createPreviewStore(createStartup('', null).initial);
   const hint = vi.fn(), pointAction = vi.fn();
   const airspace = { kind: 'ctl', cls: 'D', inside: false, top: 'FL100', bottom: 'SFC', tags: ['CTR'] } as const;
-  const renderCard = () => render(<PointCard store={store} commands={{ hint, pointAction, pointElsewhere: () => null } as never} />, host);
+  const renderCard = () => render(<PointCard view={store.view} commands={{ ...cardCommands, hint, pointAction }} />, host);
   try {
     // 1. Wind-aloft hazard + gust window + missing check: button is focusable, tap opens cue with details + Windgram action.
     const windAloftStars: PointCardStars = {
@@ -1044,20 +1077,20 @@ it('DayStrip exposes valid numeric ARIA slider values for night frames, supports
   // Both icon disclosures retain their names without visible labels.
   const store = createPreviewStore(createStartup('', null).initial);
   store.writer.point({ open: true, card: { ...values, launchGustKmh: null, liftMslM: 1800, liftAglM: 800, cloudBase: false, noLift: false, climbMps: 1.2, sheared: true, stars: null } });
-  render(<PointCard store={store} commands={{ hint: vi.fn(), pointElsewhere: () => null } as never} />, host);
+  render(<PointCard view={store.view} commands={cardCommands} />, host);
   for (const name of ['Top of lift (TOL)', 'Sheared lift']) {
     const trigger = host.querySelector(`summary[aria-label="${name}"]`);
     expect(trigger?.querySelector('svg')).toBeTruthy();
     expect(trigger?.textContent).toBe('');
   }
   store.writer.point({ open: true, card: { ...values, launchGustKmh: null, liftMslM: 1800, liftAglM: 800, cloudBase: false, noLift: false, climbMps: 1.2, stars: null } });
-  render(<PointCard store={store} commands={{ hint: vi.fn(), pointElsewhere: () => null } as never} />, host);
+  render(<PointCard view={store.view} commands={cardCommands} />, host);
   expect(host.querySelector('.point-sheared')).toBeNull();
 
   // Outside-domain point shows one short Outside <coverage> label in place of dashes, with no prose.
   store.writer.forecast({ build: { manifest: { model: 'icon-eu' } } as never });
   store.writer.point({ open: true, outside: true, failed: false, validMs: Date.parse('2026-07-12T10:00:00Z'), card: null });
-  render(<PointCard store={store} commands={{ hint: vi.fn(), pointElsewhere: () => null } as never} />, host);
+  render(<PointCard view={store.view} commands={cardCommands} />, host);
   expect(host.querySelector('.point-summary-failed')?.textContent).toBe('Outside ICON-EU');
   expect(host.querySelector('.point-summary-lines')).toBeNull();
 });
@@ -1122,7 +1155,7 @@ it('short-circuits expensive work and skips re-renders while closed or expanded'
   try {
     const store = createPreviewStore(createStartup('', null).initial);
     const pointElsewhere = vi.fn(() => null);
-    act(() => render(<PointCard store={store} commands={{ pointElsewhere } as never} />, host));
+    act(() => render(<PointCard view={store.view} commands={{ ...cardCommands, pointElsewhere }} />, host));
     const summary = host.querySelector<HTMLElement>('#point-summary');
     expect(summary).not.toBeNull();
     expect(summary!.hidden).toBe(true);
@@ -1145,8 +1178,7 @@ it('short-circuits expensive work and skips re-renders while closed or expanded'
 
 it('preserves the #point-summary DOM node and resets moreOpen across open/collapse/close transitions', () => {
   const store = createPreviewStore(createStartup('', null).initial);
-  const commands = { pointElsewhere: () => null } as never;
-  act(() => render(<PointCard store={store} commands={commands} />, host));
+  act(() => render(<PointCard view={store.view} commands={cardCommands} />, host));
   const initialSummary = host.querySelector<HTMLElement>('#point-summary')!;
   initialSummary.style.setProperty('--card-at', 'translate(100px, 200px)');
 

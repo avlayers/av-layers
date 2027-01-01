@@ -13,6 +13,7 @@ import { createStartup } from '../../app/startup';
 import { createPreviewStore } from '../../stores/app-store';
 import { bandSwatches, starSwatch } from '../../layers/bands';
 import { PointCard } from '../point/point-card';
+import { cardCommands } from '../point/point-card-fixture';
 import { assessedHourPresentation } from '../point/point-widgets';
 import type { Site } from '../sites/site-catalog';
 import { LaunchCatalog } from '../sites/launch-catalog';
@@ -1908,7 +1909,7 @@ describe('LaunchPage and PointCard WindRose alignment (#551)', () => {
       const frame = frames(build).find(item => item.validTime === initial.intent.requestedTime)!;
       store.writer.forecast({ build, selectedFrame: frame.id });
       store.writer.point({ open: true, location: site.name, site: query.site ?? site, validMs: Date.parse(frame.validTime), card: pointCardValues(frame, build) });
-      render(<PointCard store={store} commands={{ hint: vi.fn(), pointElsewhere: () => null } as never} />, cardHost);
+      render(<PointCard view={store.view} commands={cardCommands} />, cardHost);
       const name = cardHost.querySelector<HTMLAnchorElement>('a.point-place-edit')!;
       expect(name.getAttribute('aria-label')).toBe(`${site.name}, open launch page`);
       expect(name.target).toBe('_blank');
@@ -2030,7 +2031,7 @@ describe('LaunchPage and PointCard WindRose alignment (#551)', () => {
       site: { lat: SITE.lat, lon: SITE.lon, altitude: SITE.altitude, wind: SITE.wind, windEstimated: SITE.windEstimated },
       card: values
     });
-    render(<PointCard store={store} commands={{ hint: vi.fn(), pointElsewhere: () => null } as never} />, cardHost);
+    render(<PointCard view={store.view} commands={cardCommands} />, cardHost);
 
     const launchSummary = host.querySelector<HTMLElement>('.launch-summary')!;
     const launchSurface = readSurface(launchSummary);

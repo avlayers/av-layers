@@ -1,4 +1,5 @@
 import { glideOpen, installExclusivePanels } from '../../app/exclusive-panels';
+import { resetSnowglobeState, snowglobeRoute } from '../../app/snowglobe-state';
 import { signal } from '@preact/signals';
 import { createRouteWiring, routeAside, routeOpen } from '../../app/route-wiring';
 import { waitFor } from '~tests/wait-for.js';
@@ -63,7 +64,7 @@ afterEach(() => win.happyDOM.close());
 
 function routeContext(store: ReturnType<typeof createPreviewStore>, map: object, request?: RouteHost['request']) {
   return {
-    store, aborted: () => false, intent: () => store.view.intent.peek(), state: { routeRun: false },
+    store, startup: createStartup('', win.localStorage, false), aborted: () => false, intent: () => store.view.intent.peek(), state: { routeRun: false },
     services: { api: { routePack: () => new Promise(() => {}) }, mapSource: { request }, windCache: {}, forecastScheduler: { fetch: () => new Promise(() => {}) } },
     live: { map, channels: [], camera: { zoneAt: () => ({ timeZone: 'Europe/Paris', fallback: false }) } }
   } as unknown as PreviewContext;
@@ -1050,6 +1051,34 @@ it.each(['flown', 'blocked', 'blocked origin', 'missing wind', 'past horizon', '
   } finally {
     session.restore(null, false);
     read.mockRestore(); ground.mockRestore();
+  }
+});
+
+it('keeps a complete route in 3D during a recheck, then replaces it and clears it on close', async () => {
+  vi.stubGlobal('HTMLElement', win.HTMLElement);
+  const store = createPreviewStore(createStartup('', null, false).initial);
+  const session = createRouteSession(routeContext(store, mockMap(root)), { writeUrl: vi.fn() }, {
+    root, hint: vi.fn(), snap: () => null, launch: () => null, selectFrame: vi.fn(),
+    openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+  });
+  try {
+    session.restore(encodeRoute(northbound), false);
+    const button = host.querySelector<HTMLButtonElement>('.route-3d')!;
+    button.click();
+    const opened = snowglobeRoute.peek();
+    expect(opened?.points).toEqual(northbound);
+    store.writer.forecast({ build: departureBuild, selectedFrame: 'f2' });
+    await waitFor(() => expect(button.disabled).toBe(true));
+    expect(snowglobeRoute.peek()).toBe(opened);
+    store.writer.forecast({ build: null, selectedFrame: null });
+    session.fromPoint({ lat: 41, lon: 44.7 });
+    await waitFor(() => expect(button.disabled).toBe(false));
+    expect(snowglobeRoute.peek()?.points).toHaveLength(northbound.length + 1);
+    session.restore(null, false);
+    expect(snowglobeRoute.peek()).toBeNull();
+  } finally {
+    session.restore(null, false);
+    resetSnowglobeState();
   }
 });
 
@@ -3091,6 +3120,7 @@ describe('XC route suggestions', () => {
 
       expect(session.briefing()).toEqual(pickedBriefing);
       expect(store.view.intent.peek().xcPolar ?? 'pg-sport').toBe(pickedWing);
+      if (label === 'another wing') expect(ctx.startup.preferences.fields().xcPolar).toBe('hang-glider');
       await waitFor(() => {
         expect(host.querySelector('.route-times')?.textContent).toBe(pickedArrival);
         expect(host.querySelector('.route-suggest-pill[data-mode=oar]')?.getAttribute('aria-pressed')).toBe('true');

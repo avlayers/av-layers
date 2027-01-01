@@ -15,7 +15,7 @@ import type { PointCompareView, PointPanelView, PointViewMode } from '@av/windgr
 import { UNKNOWN_AIRSPACE, type ChartAirspace } from '@av/windgram/airspace';
 import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
 import type { Site } from '../features/sites/site-catalog';
-import type { PreviewStore } from '../stores/app-store';
+import { pointWindVisible, type PreviewStore } from '../stores/app-store';
 
 type Coords = { lat: number; lon: number };
 type Elevation = { metres: number | null; reference: 'terrain' | 'model' | null };
@@ -475,7 +475,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
       const pt = view.point.value;
       if (pt.full) { writer.point({ full: false }); options.viewChanged?.('replace'); }
       else if (pt.expanded && !direct) collapse();
-      else if (!pt.expanded && pt.windOpen && !pt.failed && !pt.outside) toggleWind(false);
+      else if (pointWindVisible(pt)) toggleWind(false);
       else wiring.close();
     },
     isOpen: () => Boolean(view.point.value.open || feature.current || feature.pending),

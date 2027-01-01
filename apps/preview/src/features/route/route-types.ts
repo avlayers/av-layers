@@ -5,7 +5,7 @@ import type { Map } from 'maplibre-gl';
 import type { MapChannel } from '../../channels/channel';
 import type { PreviewContext } from '../../app/context';
 import type { PreviewOps } from '../../app/display-ops';
-import type { PreviewStore } from '../../stores/app-store';
+import type { PreviewView } from '../../stores/app-store';
 import type { SpeedMode, Turnpoint } from '@av/client/route/model';
 
 /** What the planner needs from the app. */
@@ -13,7 +13,7 @@ export interface RouteHost {
   readonly map: Map;
   /** Where the strip renders. */
   readonly root: HTMLElement;
-  readonly store: PreviewStore;
+  readonly view: Pick<PreviewView, 'intent' | 'forecast'>;
   readonly api: Pick<ApiClient, 'routePack'> & Partial<Pick<ApiClient, 'latest' | 'run' | 'sample' | 'samples'>>;
   /** Optional forecast request scheduler for background route-estimate fetches. */
   readonly request?: (spec: ForecastRequestSpec) => ForecastRequestHandle;
@@ -52,8 +52,8 @@ export interface RouteHost {
   retryOffline?(): void;
   /** The map jumped to frame a route starting at `at`. */
   jumped?(at: { lat: number; lon: number }): void;
-  /** Persists XC wing/start changes into `preferences.fields` and updates the URL. */
-  saveXc?(patch: { readonly xcPolar?: XcPolarId; readonly xcStart?: XcWindowMode }): void;
+  /** A route Undo restores the active wing while keeping the pilot's saved preference. */
+  setXc(patch: { readonly xcPolar: XcPolarId } | { readonly xcStart: XcWindowMode }, source?: 'undo'): void;
   /** Canonical share URL for the open route (`routeFit=1`, stamped `t=` and pinned `run=`). */
   shareUrl?(): string;
   /** Invokes the system share sheet (or clipboard fallback) for the open route. */

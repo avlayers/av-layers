@@ -3,7 +3,6 @@ import { waitFor } from '~tests/wait-for.js';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { render } from 'preact';
 import type { PinnedBuild } from '@av/client';
-import type { PreviewCommands } from '../../app/preview-commands';
 import { heldModels } from '../../app/pack-wiring';
 import { createStartup } from '../../app/startup';
 import { discoveryFetch } from '../../platform/discovery';
@@ -34,12 +33,12 @@ afterEach(() => {
 
 it('binds the offline badge to the displayed build fromDevice flag and ignores background checkNewRun() probes', async () => {
   const store = createPreviewStore(createStartup('', null, false).initial);
-  const commands = { modelInView: () => true, selectModel: () => {} } as unknown as PreviewCommands;
+  const commands = { modelInView: () => true, selectModel: async () => {} };
   const deviceBuild = fakeBuild('gfs', '2026-12-14T00:00:00.000Z', true);
   const liveBuild = fakeBuild('gfs', '2026-12-14T06:00:00.000Z');
 
   store.writer.forecast({ build: deviceBuild, expired: false });
-  render(<ModelPicker store={store} commands={commands} />, host);
+  render(<ModelPicker view={store.view} commands={commands} />, host);
 
   const summary = () => host.querySelector<HTMLElement>('.model-selected')!;
   expect(summary().hasAttribute('data-offline')).toBe(true);
@@ -81,7 +80,7 @@ it('shows late age styling on an explicitly selected 43 h offline WRF-NZ build a
   vi.setSystemTime(new Date('2026-12-14T07:00:00.000Z'));
 
   const store = createPreviewStore(createStartup('', null, false).initial);
-  const commands = { modelInView: () => true, selectModel: () => {} } as unknown as PreviewCommands;
+  const commands = { modelInView: () => true, selectModel: async () => {} };
   // Queenstown 07Z: 7 h GFS (00Z) vs 43 h WRF-NZ (2026-12-12 12Z, lateAfterHours: 42).
   const gfs7h = fakeBuild('gfs', '2026-12-14T00:00:00.000Z', true);
   const wrfNz43h = fakeBuild('wrf-nz-alps-1p5km', '2026-12-12T12:00:00.000Z', true);
@@ -89,7 +88,7 @@ it('shows late age styling on an explicitly selected 43 h offline WRF-NZ build a
   store.writer.intent({ model: 'auto', requestedRun: null });
   store.writer.forecast({ build: gfs7h, expired: false });
   store.writer.notices({ runAge: '00Z run · 7 h old' });
-  render(<ModelPicker store={store} commands={commands} />, host);
+  render(<ModelPicker view={store.view} commands={commands} />, host);
 
   const summary = () => host.querySelector<HTMLElement>('.model-selected')!;
   const runText = () => host.querySelector<HTMLElement>('.model-run-text')!;
@@ -130,7 +129,7 @@ it('distinguishes pinned vs latest and forcing cycle vs build cycle in tooltip a
   vi.setSystemTime(new Date('2026-12-14T07:00:00.000Z'));
 
   const store = createPreviewStore(createStartup('', null, false).initial);
-  const commands = { modelInView: () => true, selectModel: () => {} } as unknown as PreviewCommands;
+  const commands = { modelInView: () => true, selectModel: async () => {} };
   // WRF-NZ 12Z build forced by 06Z parent run, 43 h past build cycle (lateAfterHours: 42).
   const wrfForcedLate = fakeBuild('wrf-nz-alps-1p5km', '2026-12-12T12:00:00.000Z', false, '2026-12-12T06:00:00.000Z');
   // Fresh WRF-VA 12Z build forced by 06Z parent run, 1 h old.
@@ -139,7 +138,7 @@ it('distinguishes pinned vs latest and forcing cycle vs build cycle in tooltip a
   store.writer.intent({ model: 'wrf-nz-alps-1p5km', requestedRun: wrfForcedLate.manifest.buildId });
   store.writer.forecast({ build: wrfForcedLate, expired: false });
   store.writer.notices({ runAge: '06Z run · 49 h old' });
-  render(<ModelPicker store={store} commands={commands} />, host);
+  render(<ModelPicker view={store.view} commands={commands} />, host);
 
   const runText = () => host.querySelector<HTMLElement>('.model-run-text')!;
   const runMeta = () => host.querySelector<HTMLElement>('.model-run-meta')!;
@@ -168,13 +167,13 @@ it('distinguishes pinned vs latest and forcing cycle vs build cycle in tooltip a
 it('indicates device-held models in the picker and dims unheld models offline without disabling retry', async () => {
   const store = createPreviewStore(createStartup('', null, false).initial);
   const selectModel = vi.fn();
-  const commands = { modelInView: () => true, selectModel } as unknown as PreviewCommands;
+  const commands = { modelInView: () => true, selectModel };
   const gfsDevice = fakeBuild('gfs', '2026-12-14T00:00:00.000Z', true);
 
   store.writer.intent({ model: 'gfs', requestedRun: null });
   store.writer.forecast({ build: gfsDevice, expired: false });
   heldModels.value = new Set(['gfs', 'wrf-nz-alps-1p5km']);
-  render(<ModelPicker store={store} commands={commands} />, host);
+  render(<ModelPicker view={store.view} commands={commands} />, host);
 
   const button = (id: string) => host.querySelector<HTMLButtonElement>(`.model-button[value="${id}"]`)!;
   for (const id of ['auto', 'gfs', 'wrf-nz-alps-1p5km']) {
@@ -206,7 +205,7 @@ it('indicates device-held models in the picker and dims unheld models offline wi
 it('keeps the model list open to a second choice while a model loads, and closes it once the map failed', async () => {
   const store = createPreviewStore(createStartup('', null, false).initial);
   const selectModel = vi.fn();
-  render(<ModelPicker store={store} commands={{ modelInView: () => true, selectModel } as unknown as PreviewCommands} />, host);
+  render(<ModelPicker view={store.view} commands={{ modelInView: () => true, selectModel }} />, host);
   const button = () => host.querySelector<HTMLButtonElement>('.model-button[value="icon"]')!;
   store.writer.forecast({ build: fakeBuild('gfs', '2026-12-14T06:00:00.000Z'), pendingModel: 'icon-eu' });
   await waitFor(() => expect(button().disabled).toBe(false));

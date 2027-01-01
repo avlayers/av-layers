@@ -1,7 +1,7 @@
 import { stepTheme } from '../themes/registry';
 import { withBaseSystem } from '../platform/units';
 import type { PreviewCommands } from './preview-commands';
-import type { PreviewStore } from '../stores/app-store';
+import { pointWindVisible, type PreviewStore } from '../stores/app-store';
 import type { DismissStack } from './dismiss-stack';
 import { NO_WIND, referenceOff } from '../features/controls/field-overlays';
 import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
@@ -112,8 +112,7 @@ export function installShortcuts(options: ShortcutOptions): void {
       case 'X': commands.toggleRoute(); return true;
       case 'N': commands.toggleWeatherLayer('convergenceLines'); return true;
       case 'A': {
-        const pt = view.point?.value;
-        const ribbonWind = Boolean(pt?.open && pt.windOpen && !pt.expanded && !pt.failed && !pt.outside);
+        const ribbonWind = pointWindVisible(view.point?.value);
         const off = referenceOff(
           cur.customLayer,
           (cur.windVisible && view.wind.value.supported) || ribbonWind,
