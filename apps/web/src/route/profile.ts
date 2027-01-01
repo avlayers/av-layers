@@ -16,10 +16,11 @@ import {
 import { paintClouds, paintLift, paintWinds, shapes, type LiftColumn } from '@av/sky';
 import { Cache } from '@av/air/cache';
 import { clamp, f, minBy } from '@av/air/math';
-import { circle, drawing, path, placed, rect, words, type Hits } from '@av/sky/svg';
+import { circle, path, placed, rect, words, type Hits } from '@av/sky/svg';
 import { format, NO_BAR, strainNow, wetOf } from '@av/state';
 import { hatch, markAt, noDataAt } from '@av/ui';
 import { skySheet, ticksOn, wing } from '@av/charts';
+import { profile, type Scene } from '../paint/profile.ts';
 import { heightLines } from '../paint/heights.ts';
 import { runsOf, type Run } from '../paint/runs.ts';
 import { weather } from '../paint/weather.ts';
@@ -281,27 +282,21 @@ function sceneArt(paper: Paper, zones: readonly Airspace[], hits: Hits): string 
     worstMark(paper, names)
   ].join('');
 }
-interface Scene {
-  readonly hits: Hits;
-  wing(along: number | null): string;
-  readonly svg: string;
-}
 /** Height of the compact profile, px. */
 const HIGH = 132;
 /** The compact and full views stay the same while the wing moves. */
-const scenes = new Cache<string, Scene>(2);
-export const routeProfile = (flight: Flight, { points, relief, zones }: Land, w: number, h = HIGH): Scene =>
+const scenes = new Cache<string, Scene<number | null>>(2);
+export const routeProfile = (
+  flight: Flight,
+  { points, relief, zones }: Land,
+  w: number,
+  h = HIGH
+): Scene<number | null> =>
   scenes.of(
     `${w}|${h}`,
     () => {
       const paper = paperOf(flight, points, relief, w, h);
-      const size = { width: w, height: h };
-      const hits: Hits = [];
-      return {
-        hits,
-        svg: drawing('', { ...size, label: 'Route profile' }, sceneArt(paper, zones, hits)),
-        wing: along => drawing('wing-over', size, wingArt(paper, along))
-      };
+      return profile(paper, 'Route profile', zones, sceneArt, wingArt);
     },
     [flight, points, relief, zones, format()]
   );

@@ -15,10 +15,11 @@ import { isStormy } from '@av/air';
 import { shapes } from '@av/sky';
 import { Cache } from '@av/air/cache';
 import { clamp, f } from '@av/air/math';
-import { asSlider, drawing, path, placed, type Hits } from '@av/sky/svg';
+import { asSlider, path, placed, type Hits } from '@av/sky/svg';
 import { assess, dataVersion, format, fullHour, glideWing, S } from '@av/state';
 import { markAt } from '@av/ui';
 import { skySheet, wing } from '@av/charts';
+import { profile, type Scene } from '../paint/profile.ts';
 import { heightLines } from '../paint/heights.ts';
 import { airspaceAlong } from '../paint/zones.ts';
 import { lineTone, lowPlace } from './model.ts';
@@ -214,26 +215,15 @@ function sceneArt(paper: Paper, zones: readonly Airspace[], hits: Hits): string 
     ...end
   ].join('');
 }
-interface Scene {
-  readonly hits: Hits;
-  wing(along: number): string;
-  readonly svg: string;
-}
 /** The last view. It stays the same while the wing moves. */
-const scenes = new Cache<string, Scene>(1);
-export const glideProfile = (line: Glide, { start, relief, zones }: Land, w: number, h: number): Scene =>
+const scenes = new Cache<string, Scene<number>>(1);
+export const glideProfile = (line: Glide, { start, relief, zones }: Land, w: number, h: number): Scene<number> =>
   scenes.of(
     `${w}|${h}`,
     () => {
       const paper = paperOf(line, start, relief, w, h);
       const label = `Glide profile${line.hasWind ? `: ${arrivalText(line)}` : ''}`;
-      const size = { width: w, height: h };
-      const hits: Hits = [];
-      return {
-        hits,
-        svg: drawing('', { ...size, label }, sceneArt(paper, zones, hits)),
-        wing: along => drawing('wing-over', size, wingArt(paper, along))
-      };
+      return profile(paper, label, zones, sceneArt, wingArt);
     },
     [
       line,
