@@ -12,7 +12,24 @@ import { launchText } from '../src/share/text/launch.ts';
 import { routeText } from '../src/share/text/route.ts';
 import { linkTo } from '../src/share/send.ts';
 import { writeBack } from '../src/shell/writeback.ts';
-import { changed, DESKTOP, feed, resize, find, go, open, pass, press, root, said, settle, tap, use } from './app.ts';
+import {
+  barsNow,
+  changed,
+  DESKTOP,
+  feed,
+  resize,
+  find,
+  go,
+  headText,
+  open,
+  pass,
+  press,
+  root,
+  said,
+  settle,
+  tap,
+  use
+} from './app.ts';
 import { calmWeek } from './weather.ts';
 
 it('leaves no pending save or storage listener on the next page', async () => {
@@ -65,19 +82,27 @@ it.each([false, true])('settles a pending launch height without replacing an edi
   expect(new URLSearchParams(writeLink(S, clockNow())).get('glidePolar')?.split(',')[2]).toBe(String(height));
 });
 
-it.each([true, false])('uses the selected launch closure on reopening Glide (same launch=%s)', async same => {
-  const wind = calmWeek();
+it.each(['neighbour', 'closure', 'sectors'])('refreshes launch restrictions on reopening Glide (%s)', async update => {
+  const same = update !== 'neighbour';
+  const reversed = update === 'sectors';
+  const wind = calmWeek({ speed: 12 });
   use(wind);
-  await open('open:elfer', 'glide', 'tap:195912,129480', 'dial:startHeight,3', 'leave');
+  await open('open:elfer', 'glide', 'tap:195912,129480', 'dial:startHeight,3');
   const { goal, startHeight } = S.glide;
   const original = S.site!;
   const { lon } = original;
   const lat = original.lat + (same ? 0 : 0.0001);
   const site = placeId({ lat, lon });
-  const closed = { ...original, lat, at: xy(lat, lon), id: same ? original.id : site, closed: true };
-  use(changed({ launches: () => ready(same ? [closed] : [original, closed]) }, wind));
-  await go(`?site=${site}`, 'glide');
-  expect(glideNow()).toMatchObject({ start: { spot: { closed: true } }, reason: 'closed', verdict: 'no' });
+  const launch = reversed
+    ? { ...original, faces: 225, sectors: [0, 0, 0, 0, 1, 2, 1, 0] as const }
+    : { ...original, lat, at: xy(lat, lon), id: same ? original.id : site, closed: true };
+  use(changed({ launches: () => ready(same ? [launch] : [original, launch]) }, wind));
+  // The old glide can still draw on the new feed before the pilot reopens the launch.
+  await settle();
+  await go('leave', `?site=${site}`, 'glide');
+  expect(headText()).toContain(reversed ? 'No-go, Tailwind' : 'No-go, Closed to PG');
+  expect(glideNow()?.start.spot).toEqual(launch);
+  expect(barsNow().some(bar => bar.verdict === 'ok')).toBe(false);
   expect(new URLSearchParams(writeLink(S, clockNow())).get('glide')).toBe(site);
   expect([S.glide.goal, S.glide.startHeight]).toEqual(same ? [goal, startHeight] : [null, 10]);
 });

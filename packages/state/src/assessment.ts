@@ -17,8 +17,7 @@ import {
   type Pos,
   type Settled,
   type Spot,
-  type Verdict,
-  isBare
+  type Verdict
 } from '@av/pilot';
 import type { Hour } from '@av/air';
 import { Cache } from '@av/air/cache';
@@ -55,8 +54,6 @@ export const bestFirst = by<{ readonly assessment: Assessment }>(
 );
 
 const assessments = new Cache<string, Assessment>(4000);
-/** A launch whose ground has loaded is another one than before. */
-const idOf = (spot: Spot): string => [spot.id, spot.alt, spot.aloft ?? '', isBare(spot) ? 'bare' : ''].join('|');
 function assessmentOf(spot: Spot, hour: Hour): Assessment {
   const values = facts(hour, spot);
   const zones = zonesOver(spot.at);
@@ -91,8 +88,9 @@ export function assessHour(spot: Spot, hour: Hour | null | undefined): Assessmen
 }
 /** Keep requests outside the calculation cache. A ready hour can still have other days or finer runs on the way. */
 function withHour(spot: Spot, hour: Hour): Assessment {
-  const key = [idOf(spot), hour.at, limitsKey()].join('|');
-  const result = assessments.of(key, () => assessmentOf(spot, hour), [hour, dataVersion()]);
+  const key = [spot.id, spot.alt, spot.aloft, hour.at, limitsKey()].join('|');
+  // A saved launch and its current listing can disagree about closures and wind sectors.
+  const result = assessments.of(key, () => assessmentOf(spot, hour), [hour, dataVersion(), spot]);
   result.keepPending?.();
   return result;
 }

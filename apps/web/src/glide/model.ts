@@ -117,7 +117,9 @@ export function glideAt(t: number): Judged | null {
 export function glideKey(start = glideStart(), goal = glideGoal()): string {
   const { still } = S.glide;
   const { ratio, speed, sink, goalHeight } = glideWing(S);
-  const ends = [start?.at, start?.alt, start?.isInAir, goal, goalHeight];
+  const spot = start?.spot;
+  const checks = spot && [spot.closed, spot.sectors, spot.faces, spot.flat, spot.guessed, spot.aloft];
+  const ends = [start?.at, start?.alt, start?.isInAir, checks, goal, goalHeight];
   return [...ends, still, ratio, speed, sink, limitsKey(), S.model].join('|');
 }
 
