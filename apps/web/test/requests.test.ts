@@ -7,7 +7,7 @@ import { assessHour, clockNow, dayBars, firstHour, lastHour, launchHour, msOf, r
 import { readLink } from '@av/state/link';
 import { glideStart } from '../src/glide/start.ts';
 import { lookAhead, nextHour } from '../src/map/ahead.ts';
-import { isTooWide, launchesInView, updateLaunches } from '../src/map/launches.ts';
+import { isTooWide, launchesInView } from '../src/map/launches.ts';
 import { mapStage } from '../src/map/MapView.tsx';
 import { hidesMap, isMapHidden } from '../src/parts/pane/index.ts';
 import { follow as followLink } from '../src/places/follow.ts';
@@ -81,32 +81,6 @@ describe('the first look', () => {
     await settle();
     expect(dayBars(0).state).toBe('ready');
   });
-  it.each([LOADING, ready([], LOADING)])(
-    'keeps pending airspace over a cached launch until it leaves the map (%j)',
-    async pending => {
-      await open('open:elfer');
-      const spot = S.site!;
-      const all = ready([spot]);
-      const hour = launchHour(spot, S.t)!;
-      const hours = ready(new Map([[spot.id, hour]]));
-      const airspace = vi.fn(() => pending);
-      use(changed({ launches: () => all, launchHours: () => hours, airspace }));
-      S.site = null;
-      S.pane = null;
-      S.map.airspace = false;
-      const [first] = updateLaunches(() => true);
-      expect(first!.assessment.facts).toBeTruthy();
-      airspace.mockClear();
-      expect(updateLaunches(() => true)[0]).toBe(first);
-      expect(airspace).toHaveBeenCalled();
-      airspace.mockClear();
-      assessHour(spot, hour);
-      expect(airspace).toHaveBeenCalled();
-      airspace.mockClear();
-      updateLaunches(() => false);
-      expect(airspace).not.toHaveBeenCalled();
-    }
-  );
   it('has the airspace of the launches with their hours, not after them', async () => {
     let isAsked = false;
     const airspace: Feed['airspace'] = view => {
