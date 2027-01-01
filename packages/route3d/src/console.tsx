@@ -4,7 +4,6 @@ import { useState } from 'preact/hooks';
 import {
   HOUR_METRES,
   ROUTE3D_QUALITIES,
-  varioToneOf,
   type Route3DAnchor,
   type Route3DBasemap,
   type Route3DCameraMode,
@@ -71,7 +70,7 @@ function PlaceStrip({ t, text, icon }: { readonly t: Route3DTelemetry; readonly 
           </span>
         )}
         {t.aglM > 0 && t.varioMps !== null && (
-          <span class="r3d-vario" data-vario={varioToneOf(t.varioMps)} title="Climb">
+          <span class="r3d-vario" data-up={on(t.varioMps >= 0.2)} title="Climb">
             <b>{text.vario}</b>
             <small>{text.varioUnit}</small>
           </span>
@@ -158,12 +157,6 @@ function Strip({ t, text, wide }: { readonly t: Route3DTelemetry; readonly text:
           <span title="Glide ratio over ground">
             <b>{t.glideRatio.toFixed(1)}</b>
             <small>L/D</small>
-          </span>
-        )}
-        {t.varioMps !== null && (
-          <span class="r3d-vario" data-vario={varioToneOf(t.varioMps)} title="Climb">
-            <b>{text.vario}</b>
-            <small>{text.varioUnit}</small>
           </span>
         )}
         <span title="Ground speed">

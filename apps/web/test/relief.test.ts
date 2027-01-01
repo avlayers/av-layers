@@ -201,7 +201,7 @@ describe('route 3D fly-along & glide handoff', () => {
 
   it('reads the height of a circling wing as it climbs', async () => {
     await open('route', 'route-load:stubai', 'relief');
-    const at = { metres: 0, timeMs: 0, groundM: 1000, groundSpeedMps: 10, headingDeg: 0, courseDeg: 0, varioMps: 2 };
+    const at = { metres: 0, timeMs: 0, groundM: 1000, groundSpeedMps: 10, headingDeg: 0, courseDeg: 0, varioMps: null };
     const still = { glideRatio: null, windSpeedMps: 3, windFromDeg: 180, verdict: 'ok' as const };
     const strip = async (altM: number) => {
       route3dStub.callbacks!.onTelemetry!({ ...at, ...still, altM, aglM: altM - 1000, phase: 'thermal' });

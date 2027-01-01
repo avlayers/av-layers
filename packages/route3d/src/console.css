@@ -92,11 +92,8 @@
     color: var(--r3d-ink-soft);
     font-size: var(--r3d-text-sm);
   }
-  .r3d-vario[data-vario='up'] b {
+  .r3d-vario[data-up] b {
     color: var(--r3d-up);
-  }
-  .r3d-vario[data-vario='down'] b {
-    color: var(--r3d-down);
   }
   .r3d-warn {
     display: inline-flex;
