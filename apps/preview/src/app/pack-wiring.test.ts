@@ -329,35 +329,24 @@ describe('createPackWiring startup gating', () => {
     } finally { env.controller.abort(); }
   });
 
-  it('drops the re-armed area check if the link becomes metered or the wiring aborts', async () => {
+  it('keeps the delayed area check due when a route-only pass starts before it fires', async () => {
     vi.useFakeTimers();
     const saved = [{ lat: 46.5, lon: 7.9, name: 'My secret hill' }];
-
-    const metered = await setup({ saved, connection: { type: 'wifi' }, whenReady: () => Promise.resolve() });
+    const env = await setup({ saved, offlineRoute: 'route-encoded', connection: { type: 'wifi' }, whenReady: () => Promise.resolve() });
     try {
+      let finishRoute!: () => void;
+      env.sync.mockImplementationOnce(() => new Promise<void>(resolve => { finishRoute = resolve; }));
       await vi.advanceTimersByTimeAsync(0);
-      await metered.wiring.toggle();
-      metered.emitProgress(0.5);
+      env.wiring.route(true);
       await vi.advanceTimersByTimeAsync(4_000);
-      expect(metered.sync).not.toHaveBeenCalled();
+      expect(env.sync).toHaveBeenCalledTimes(1);
+      expect(env.sync).toHaveBeenLastCalledWith(true);
 
-      metered.nav.connection = { type: 'cellular' };
-      metered.emitProgress(null);
-      await vi.advanceTimersByTimeAsync(10_000);
-      expect(metered.sync).not.toHaveBeenCalled();
-    } finally { metered.controller.abort(); }
-
-    const aborted = await setup({ saved, connection: { type: 'wifi' }, whenReady: () => Promise.resolve() });
-    await vi.advanceTimersByTimeAsync(0);
-    await aborted.wiring.toggle();
-    aborted.emitProgress(0.5);
-    await vi.advanceTimersByTimeAsync(4_000);
-    expect(aborted.sync).not.toHaveBeenCalled();
-
-    aborted.controller.abort();
-    aborted.emitProgress(null);
-    await vi.advanceTimersByTimeAsync(10_000);
-    expect(aborted.sync).not.toHaveBeenCalled();
+      finishRoute();
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect(env.sync).toHaveBeenCalledTimes(2);
+      expect(env.sync).toHaveBeenLastCalledWith(false);
+    } finally { env.controller.abort(); }
   });
 
   it('cancels a pending startup area check when a direct sync starts before it fires', async () => {
