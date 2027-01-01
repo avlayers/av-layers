@@ -680,7 +680,8 @@ async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSig
     let basemapFailure: unknown;
     const assets = await planAssets(deps, pack, await deps.store.getAll('packs'), signal).catch((error: unknown) => { signal.throwIfAborted(); basemapFailure = error; return null; });
     let pointSteps = points.length * wanted.length, done = 0;
-    const total = plans.reduce((sum, plan) => sum + plan.documents.length + plan.extras.length + plan.frames.length * plan.spans.length, (assets?.count ?? 0) + pointSteps);
+    // One step more for the launch tiles, fetched last: the bar ends once they are stored or left due.
+    const total = plans.reduce((sum, plan) => sum + plan.documents.length + plan.extras.length + plan.frames.length * plan.spans.length, (assets?.count ?? 0) + pointSteps + 1);
     const step = () => { done++; onProgress({ done, total }); };
     onProgress({ done, total });
     // The basemap downloads beside the forecasts: its failure waits until they are stored, and theirs stops it.
@@ -795,6 +796,7 @@ async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSig
     // The area is saved whole: a failure here leaves the tiles due instead of marking the download failed.
     const fetched = (buildId: string) => runOptional('launches', buildId).catch(() => { signal.throwIfAborted(); return false; });
     for (const build of swept.builds) if (build.held && build.pendingOptional?.launches && await fetched(build.buildId)) cleared.add(build.buildId);
+    step();
     if (!cleared.size) return swept;
     await save(current => current.map(build => cleared.has(build.buildId) ? withoutPending(build, 'launches') : build));
     return pack;
