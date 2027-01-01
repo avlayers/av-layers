@@ -1,4 +1,4 @@
-import { gustWindowHours, type ApiClient, type GeoPoint, type PinnedBuild } from '@av/client';
+import { gustWindowHours, type GeoPoint, type PinnedBuild } from '@av/client';
 import { KPH_PER_MPS } from '@av/contracts/units';
 import type { ExpressionSpecification, GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl';
 import type { ChannelView, MapChannel } from '../../channels/channel';
@@ -11,7 +11,7 @@ import { ALOFT_M, FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, LAUNCH_GREEN, LAUNCH_IN
 import { metresPerPixel } from '../map/mercator';
 import { spotKey, type SavedPlace } from './saved-places';
 import type { SearchWind } from './site-search';
-import { SiteHazards, type GustReader, type LaunchHazard } from './site-hazards';
+import { SiteHazards, type GustReader, type LaunchHazard, type SiteSampleApi } from './site-hazards';
 import { liftViewOf } from '../lift-map/lift-map-overlay';
 
 const SOURCE = 'av-sites', DOT = SITE_DOT_LAYER_ID, DISC = 'av-sites-disc', ICON = 'av-sites-icon', ICON_ON = 'av-sites-icon-on';
@@ -93,6 +93,7 @@ export class SitesChannel implements MapChannel {
   private destroyed = false;
   private windVisible: boolean;
   private readonly hazards: SiteHazards | null;
+  private readonly stopWithdrawals?: () => void;
   private readonly hazardStates = new Map<number, LaunchHazard>();
   private hazardFrame: { build: PinnedBuild; frame: string } | null = null;
   /** Feature id per site, by 5-decimal coordinates, so ids and fits survive a style reload. */
@@ -118,12 +119,13 @@ export class SitesChannel implements MapChannel {
    */
   constructor(private readonly map: MapLibreMap, view: ChannelView, private readonly catalog: SiteCatalog, private readonly snapPx = 24, private readonly onSites: () => void = () => {},
     private readonly wind: () => LaunchWind | null = () => null,
-    private readonly weather?: { api: Pick<ApiClient, 'samples'>; current(): { build: PinnedBuild; frame: string } | null; gust?: () => Promise<GustReader>; selected?: () => GeoPoint | null }) {
+    private readonly weather?: { api: SiteSampleApi; current(): { build: PinnedBuild; frame: string } | null; gust?: () => Promise<GustReader>; selected?: () => GeoPoint | null }) {
     this.hazards = weather ? new SiteHazards(weather.api, () => {
       this.refit();
       // A sampled gust can arrive without changing the mark on a saved pin.
       if (this.savedKeys.size) siteMarksVersion.value++;
     }, Date.now, weather.gust) : null;
+    this.stopWithdrawals = weather?.api.onWithdrawal?.(this.refit);
     this.theme = view.theme;
     this.peeking = view.peeking;
     this.launches = view.sitesVisible !== false;
@@ -237,6 +239,7 @@ export class SitesChannel implements MapChannel {
 
   destroy(): void {
     this.destroyed = true;
+    this.stopWithdrawals?.();
     this.hazards?.cancel();
     this.map.off('moveend', this.load); this.map.off('moveend', this.refit);
     this.map.off('style.load', this.install);
