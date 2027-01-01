@@ -1,6 +1,6 @@
 /** The forecast of a place for its days, each hour from the finest run that has it. */
 import type { LatLon } from '@av/pilot';
-import type { Hour } from '@av/air';
+import { atTime, type Hour } from '@av/air';
 import { Cache } from '@av/air/cache';
 import { hourOfDay, type Clock } from '../clock.ts';
 import { choiceKey, DAYS, type Choice, type Week } from '../feed.ts';
@@ -27,9 +27,9 @@ export function createHourOf(): HourOf {
     const key = inInterval(build, next.id, ms);
     const cached = made.get(key);
     const hour = hourOfDay(clock, ms);
-    if (cached === null || (cached?.at === ms && cached.hour === hour)) return cached;
+    if (cached === null) return null;
     const weather = cached
-      ? { ...cached, at: ms, hour }
+      ? atTime(cached, ms, hour)
       : hourFrom(frames, build, {
           at: ms,
           hour,

@@ -5,7 +5,7 @@ import { waitingFeed } from '@av/feed';
 import { xy } from '@av/pilot';
 import { createSampleFeed } from '@av/sample';
 import { sampleAssets } from '@av/sample/assets';
-import { act, connect, reset, runBeforeDraw, S, syncClock } from '@av/state';
+import { act, connect, placeText, reset, runBeforeDraw, S, syncClock } from '@av/state';
 import '../register.ts';
 import { requestPlace } from '../places/open.ts';
 import { writeBack } from '../shell/writeback.ts';
@@ -21,7 +21,7 @@ it('updates the address after a single launch response with writeback installed 
   const lat = 47.0986;
   const lon = 11.3243;
   requestPlace({ lat, lon });
-  act(`glide-from:${xy(lat, lon).join()}`);
+  act(`glide-from:${placeText(xy(lat, lon))}`);
   await vi.dynamicImportSettled();
   syncClock();
   runBeforeDraw();

@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { step, xy } from '@av/pilot';
-import type { Hour } from '@av/air';
+import { read, type Hour } from '@av/air';
 import { buildOf, CYCLE, firstHours, frameOf, HOUR, NOW } from '../../test/served.ts';
 import { clockAt } from '../clock.ts';
 import { ready, valueOf } from '../reading.ts';
@@ -34,6 +34,10 @@ it('shares the profile across arrivals without sharing their timestamp, clock or
   expect([after.at, later.at, later.hour, there.hour]).toEqual([boundary + 1, boundary + 2, 10, 13.75]);
   expect(later.levels).toBe(after.levels);
   expect(there.levels).toBe(after.levels);
+  expect(read(there).hour).toBe(there);
+  expect(read(there).decks).toBe(read(after).decks);
+  expect(read(there)).toEqual(read({ ...there }));
+  expect(read(before).decks).not.toBe(read(after).decks);
   expect(standIn(later)).toBe(later);
   withdrawn = true;
   expect(standIn(later)).toBeUndefined();
@@ -56,10 +60,13 @@ it('bounds arrivals across speed changes and revisits without discarding profile
   dayOf.mockClear();
   const profiles = new Set<Hour['levels']>();
   // Revisit the original speed after two passes over the daylight hours.
+  // The first sample in an interval can be the shared profile itself. Probe a distinct instant.
+  const profile = arrival(20.2);
   for (const base of [20, 30]) {
     const first = arrival(20.1);
     expect(arrival(20.1)).toBe(first);
-    expect(arrival(20.2).levels).toBe(first.levels);
+    expect(first.levels).toBe(profile.levels);
+    expect(read(first).decks).toBe(read(profile).decks);
     for (let i = 2; i <= 100; i++) {
       for (let t = 7; t < 20; t++) profiles.add(arrival(base + i / 10, t).levels);
     }
