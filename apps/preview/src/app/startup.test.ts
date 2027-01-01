@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { FIX_KEY, RECENT_SITES_KEY, VIEW_KEY, WIPE_KEY } from '@av/versions';
 import { previewQuery, previewUrl } from '../features/navigation/url-state';
 import { WIND_STORAGE_KEY } from '../features/wind/wind-model';
 import { FIELDS_STORAGE_KEY } from '../features/controls/field-overlays';
@@ -7,8 +8,50 @@ import { createStartup, localeUnits, resolveDisplay } from './startup';
 
 function memoryStorage(entries: Record<string, string>) {
   const map = new Map(Object.entries(entries));
-  return { getItem: (key: string) => map.get(key) ?? null, setItem: (key: string, value: string) => { map.set(key, value); } };
+  return { getItem: (key: string) => map.get(key) ?? null, setItem: (key: string, value: string) => { map.set(key, value); }, removeItem: (key: string) => { map.delete(key); } };
 }
+
+it.each([null, 'previous'])('keeps delayed fixes, camera moves and recent sites out of storage after a device wipe from %s', previous => {
+  const device = memoryStorage(previous ? { [WIPE_KEY]: previous } : {});
+  const old = createStartup('', device);
+  const site = { lat: 46, lon: 7, name: 'Ridge' };
+  const camera = new URLSearchParams('lat=46&lon=7&z=10');
+  const finish = ({ fixes, preferences }: ReturnType<typeof createStartup>) => {
+    fixes.remember({ lat: site.lat, lon: site.lon, accuracy: 5, atMs: Date.now() });
+    preferences.setView(camera, null);
+    preferences.rememberSite(1, site);
+  };
+  // The old window has yet to receive its storage event.
+  device.setItem(WIPE_KEY, 'next');
+  finish(old);
+  const saved = () => [FIX_KEY, VIEW_KEY, RECENT_SITES_KEY].map(device.getItem);
+  expect(saved()).toEqual([null, null, null]);
+
+  finish(createStartup('', device));
+  const fresh = saved();
+  expect(fresh.every(Boolean)).toBe(true);
+  old.fixes.forget();
+  old.preferences.clearView(camera);
+  old.preferences.clearRecentSites();
+  expect(saved()).toEqual(fresh);
+});
+
+it.each(['startup', 'write'])('keeps a fix in memory when reading the wipe marker fails at %s', when => {
+  const device = memoryStorage({});
+  let blocked = when === 'startup';
+  const visit = createStartup('', {
+    ...device,
+    getItem(key) {
+      if (key === WIPE_KEY && blocked) throw new Error('blocked');
+      return device.getItem(key);
+    }
+  });
+  blocked = when === 'write';
+  const fix = { lat: 46, lon: 7, accuracy: 5, atMs: Date.now() };
+  visit.fixes.remember(fix);
+  expect(visit.fixes.last()).toEqual(fix);
+  expect(device.getItem(FIX_KEY)).toBeNull();
+});
 
 const stored = memoryStorage({
   'av.units': 'imperial',

@@ -1,6 +1,6 @@
 /** The line of values above the side view of a glide: at the wing, and beside them the glide ratios. */
 import type { Glide } from '@av/pilot';
-import { format } from '@av/state';
+import { format } from '@av/state/view';
 import { Icon } from '@av/ui';
 import { WindValue } from '@av/charts';
 import { useBeat } from '../parts/hooks.ts';

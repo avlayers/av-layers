@@ -15,19 +15,16 @@ export const glideOpen = signal(false);
 export function installExclusivePanels(
   store: { readonly view: { readonly point: ReadonlySignal<{ readonly open: boolean }> } },
   point: { close(): void },
-  route: (Pick<RouteWiring, 'encoded' | 'restore'> & Partial<Pick<RouteWiring, 'suspend'>>) | null,
+  route: Pick<RouteWiring, 'suspend'> | null,
   packs: { close(): void } | null,
-  writeUrl: () => void,
   signal: AbortSignal,
   glide: { close(): void } | null = null
 ): { clearAside(): void } {
-  let pointWas = false, routeWas = false, packsWas = false, glideWas = false, aside: string | null = null;
-  const keep = (encoded: string | null) => { aside = encoded; routeAside.value = encoded !== null; };
-  const setAside = () => {
-    keep(route?.encoded() ?? null);
-    if (route?.suspend) route.suspend(false);
-    else route?.restore(null, false);
-  };
+  let pointWas = false, routeWas = false, packsWas = false, glideWas = false;
+  // The session owns the whole briefing. Restoring the line as a new link would lose its warnings.
+  let aside: ReturnType<RouteWiring['suspend']>;
+  const keep = (resume?: typeof aside) => { aside = resume; routeAside.value = !!resume; };
+  const setAside = () => keep(route?.suspend(false));
   const stop = effect(() => {
     const pointOpen = store.view.point.value.open, planning = routeOpen.value, downloading = packsOpen.value, gliding = glideOpen.value;
     const pointNew = pointOpen && !pointWas, routeNew = planning && !routeWas, packsNew = downloading && !packsWas, glideNew = gliding && !glideWas;
@@ -49,25 +46,24 @@ export function installExclusivePanels(
     if (gliding && (pointNew || routeNew)) {
       glide?.close();
       if (pointOpen && planning) {
-        if (routeNew || !pointNew) { keep(null); point.close(); }
+        if (routeNew || !pointNew) { keep(); point.close(); }
         else setAside();
       }
       return;
     }
     if (pointOpen && planning) {
       // Both at once (a link carrying both): the route wins.
-      if (routeNew || !pointNew) { keep(null); point.close(); return; }
+      if (routeNew || !pointNew) { keep(); point.close(); return; }
       setAside();
       return;
     }
-    if (planning) keep(null);
-    if (closed && aside !== null && !planning && !pointOpen && !downloading && !gliding) {
+    if (planning) keep();
+    if (closed && aside && !planning && !pointOpen && !downloading && !gliding) {
       const back = aside;
-      keep(null);
-      route?.restore(back, false);
-      writeUrl();
+      keep();
+      back(false);
     }
   });
-  signal.addEventListener('abort', stop, { once: true });
-  return { clearAside: () => { keep(null); } };
+  signal.addEventListener('abort', () => { stop(); keep(); }, { once: true });
+  return { clearAside: () => { keep(); } };
 }

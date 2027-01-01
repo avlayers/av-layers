@@ -93,8 +93,15 @@ Stacking follows the `--av-z-*` ladder. Chrome keeps clear of the right column w
 ## Models, views, commands
 
 - A model is pure and tested in Node: labels, lists, notes.
-- A view takes `{ store, commands }`, reads its slice of the store, formats it, and
-  calls `PreviewCommands`.
+- The [app](src/app/create-preview-app.ts) wires the store, services and
+  commands. [The shell](src/shell/app.tsx) passes read-only
+  [`PreviewView`](src/stores/app-store.ts) signals down to features. Narrow
+  them with `Pick`. A leaf takes the values it shows and a named callback
+  for each action. Keep the writer in the owning controller.
+- Derive labels, button state and legends during render. A lazy view
+  loads code once and uses the current props each time it draws. Release
+  subscriptions on close and ignore old loads after the selection changes.
+  See the [frontend conventions](../../AGENTS.md#frontend-conventions).
 - Closing the popover of a choice belongs to the dismiss stack.
 - The Clock, the map readouts, the route editor and the 3D view stay imperative, because
   they draw every frame while they move. ESLint lists the few that may set `innerHTML`.

@@ -1,29 +1,19 @@
 /** Buttons over the map that the layouts and panes share. */
-import type { ComponentType } from 'preact';
-import { closeRelief, isIn3d, isReliefLast, lazy, loaded, openPlace, S, type Lazy } from '@av/state';
+import { isIn3d, isReliefLast, openPlace, S } from '@av/state/view';
 import { Fab } from '@av/ui';
+import { reliefView } from './panes.ts';
 
 export const LayersButton = () => <Fab act="layers" icon="layers" label="Layers" on={S.isPicking} word="Layers" />;
 export const ReliefButton = () => <Fab act="relief" icon="cube" label="3D view" on={isIn3d()} word="3D" />;
 
-interface ReliefParts {
-  readonly Relief: ComponentType;
-  readonly Compass: ComponentType;
-}
-let view: Lazy<ReliefParts> | null = null;
-/** The 3D view registers itself here and loads on first use. */
-export const registerRelief = (load: () => Promise<ReliefParts>): void => {
-  view = lazy(load);
-};
 export function ReliefView() {
-  if (!S.relief || !view) return null;
-  const part = loaded(view, closeRelief);
+  const part = reliefView();
   return part && <part.Relief />;
 }
 /** Buttons of the 3D view: the compass and, at a launch, the view from the ground. */
 export function ReliefTools() {
   if (!isIn3d()) return null;
-  const Compass = view?.value?.Compass;
+  const Compass = reliefView()?.Compass;
   return (
     <>
       {Compass && <Compass />}

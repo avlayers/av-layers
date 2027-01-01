@@ -141,6 +141,8 @@ it('stops waiting for a height tile that never arrives', async () => {
     return terrain.isCovered;
   };
   expect([await isCoveredAfter(0), await isCoveredAfter(1000), await isCoveredAfter(10_000)]).toEqual([false, false, true]);
+  expect(terrain.sampleElevationM(47, 11)).toBe(500);
+  expect(terrain.knownElevationM(47, 11)).toBeNull();
   terrain.dispose();
   vi.useRealTimers();
 });
@@ -373,6 +375,7 @@ it('reads a height tile that another view brought, where the fallback stood in b
   const row = ((1 - Math.log(Math.tan(Math.PI / 4 + (47 * Math.PI) / 360)) / Math.PI) / 2) * 64 - 22;
   await vi.waitFor(() => expect(loading.sampleElevationM(47, 11)).toBeCloseTo(1000 + row * 511, 3));
   expect(idle.sampleElevationM(47, 11)).toBe(loading.sampleElevationM(47, 11));
+  expect(idle.knownElevationM(47, 11)).toBe(loading.sampleElevationM(47, 11));
   idle.dispose();
   loading.dispose();
 });

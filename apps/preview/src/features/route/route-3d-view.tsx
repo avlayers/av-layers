@@ -1,3 +1,4 @@
+import { coverMap } from '../../app/dismiss-stack';
 /** Unified V1 (`apps/preview`) 3D Explorer & Fly-Along for Routes, Points, Launches & Glides via `@av/route3d`. */
 import { useComputed } from '@preact/signals';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
@@ -18,6 +19,7 @@ import {
   type Route3DCameraMode,
   type Route3DController,
   type Route3DData,
+  type Route3DGround,
   type Route3DImagery,
   type Route3DLandmark,
   type Route3DQuality,
@@ -26,20 +28,19 @@ import {
   type Route3DTurnpoint
 } from '@av/route3d/contract';
 import type { PreviewCommands } from '../../app/preview-commands';
-import type { Services } from '../../app/services';
 import { setSnowglobeMenuCloser, snowglobeGlide, snowglobeRoute, snowglobeZoom, type SnowglobeRouteState } from '../../app/snowglobe-state';
 import type { AltitudeReference } from '../../layers/lift';
-import { dismissMenuOn, type Route3DMenu } from '@av/route3d/console';
+import { dismissMenuOn, Route3DConsole, sceneGaps, type Route3DMenu } from '@av/route3d/console';
 import { sinkMs } from '../glide/glide-model';
 import { glideSettings, type GlideSettings } from '../glide/glide-settings';
 import { modelCreditHtml, SATELLITE_TILES, satelliteCreditsForView, satelliteImagery } from '../map/basemap';
 import { prefersReducedMotion } from '../../platform/layout';
 import { online } from '../../platform/network';
-import type { PreviewStore } from '../../stores/app-store';
+import type { PreviewView } from '../../stores/app-store';
 import type { SiteCatalog } from '../sites/site-catalog';
 import { distanceText } from '../../ui/distance';
 import { Glyph } from '../../ui/glyphs';
-import { V1FlightConsole, v1Readout } from './route-3d-console';
+import { consoleIcon, v1Readout } from './route-3d-console';
 import {
   buildV1Point3DData,
   fraction,
@@ -85,10 +86,10 @@ function Credit3D({ data, at, model }: { readonly data: Route3DData | null; read
 }
 
 /** Wind at a height from the route's multi-height winds (`RouteWind`) over one sample: nearest level below, null above. */
-function windAtFrom(levels: readonly RouteWind[]): Route3DSample['windAtAlt'] {
-  if (levels.length === 0) return null;
+function windAtFrom(levels: readonly RouteWind[]): Pick<Route3DSample, 'windProfile' | 'windAtAlt'> {
+  if (levels.length === 0) return {};
   const vectors = levels.map(w => [w.heightM, ...windVectorFrom(w.mps, w.fromDeg)] as const);
-  return altM => {
+  const windAtAlt: Route3DSample['windAtAlt'] = altM => {
     if (altM > vectors.at(-1)![0]) return null;
     const hi = vectors.findIndex(([h]) => h >= altM);
     if (hi <= 0) return [vectors[0]![1], vectors[0]![2]];
@@ -97,6 +98,7 @@ function windAtFrom(levels: readonly RouteWind[]): Route3DSample['windAtAlt'] {
     const t = (altM - h0) / Math.max(1, h1 - h0);
     return [u0 + (u1 - u0) * t, v0 + (v1 - v0) * t];
   };
+  return { windAtAlt, windProfile: vectors.flat() };
 }
 
 /** The ground (m MSL) nearest `atM` that has loaded; null until any has. */
@@ -226,7 +228,7 @@ function buildV1Route3DData(
       groundM: gnd,
       speedMps: groundSpeedAt(profile, sp.atM),
       altM: Math.max(gnd + 90, Math.min((lift.lclM ?? Infinity) - 60, v?.liftMslM ?? lift.topM ?? gnd + 90)),
-      windAtAlt: windAtFrom(windsAt.get(sp.atM) ?? []),
+      ...windAtFrom(windsAt.get(sp.atM) ?? []),
       ...lift,
       windU: wind?.[0] ?? null,
       windV: wind?.[1] ?? null,
@@ -311,24 +313,42 @@ function buildV1Route3DData(
   };
 }
 
+type AirspaceResult = Awaited<ReturnType<typeof loadV1AirspaceZones>>;
+const PENDING_AIRSPACE = { zones: [], isComplete: false } as const;
+
+function useAirspace(places: string, levels: Parameters<typeof loadV1AirspaceZones>[1], online: boolean) {
+  const query = useMemo(() => ({ places, levels, online }), [places, levels, online]);
+  const [held, setHeld] = useState<{ query: typeof query; result: AirspaceResult } | null>(null);
+  useEffect(() => {
+    const ctrl = new AbortController();
+    const receive = (result: AirspaceResult) => {
+      if (!ctrl.signal.aborted) setHeld({ query, result });
+    };
+    void loadV1AirspaceZones(JSON.parse(query.places) as GeoPoint[], query.levels, ctrl.signal)
+      .then(receive, () => receive(PENDING_AIRSPACE));
+    return () => ctrl.abort();
+  }, [query]);
+  return held?.query === query ? held.result : null;
+}
+
 export function Route3DV1View({
-  store,
+  view,
   commands,
   services,
   onClose
 }: {
-  readonly store: PreviewStore;
-  readonly commands?: PreviewCommands;
-  readonly services?: Pick<Services, 'api' | 'mapSource'> & { readonly sites?: () => SiteCatalog | null };
+  readonly view: Pick<PreviewView, 'point' | 'forecast' | 'intent'>;
+  readonly commands?: Pick<PreviewCommands, 'selectFrameId' | 'openSite' | 'pickPoint' | 'hint'>;
+  readonly services?: { readonly sites?: () => SiteCatalog | null };
   readonly onClose: () => void;
 }) {
-  const route = useComputed(() => snowglobeRoute.value).value;
-  const glide = useComputed(() => snowglobeGlide.value).value;
-  const point = useComputed(() => store.view.point.value).value;
-  const forecast = useComputed(() => store.view.forecast.value).value;
-  const intent = useComputed(() => store.view.intent.value).value;
-  const isOnline = useComputed(() => online.value).value;
-  const wing = useComputed(() => glideSettings.value).value;
+  const route = snowglobeRoute.value;
+  const glide = snowglobeGlide.value;
+  const point = view.point.value;
+  const forecast = view.forecast.value;
+  const intent = view.intent.value;
+  const isOnline = online.value;
+  const wing = glideSettings.value;
 
   const isRoute = Boolean(route && route.points.length >= 2);
   /** The tiles' description arrives after the view opens. */
@@ -344,10 +364,12 @@ export function Route3DV1View({
     return { lat: 46.418, lon: 8.117 };
   }, [route, glide?.from, point.at, forecast.mapCenter]);
 
+  const overlayRef = useRef<HTMLElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
   const ctrlRef = useRef<Route3DController | null>(null);
   const hoursRef = useRef<readonly { frameId: string; metres: number }[]>([]);
-  const frameRef = useRef<string | null>(null);
+  const frameRef = useRef(forecast.selectedFrame);
   const playingRef = useRef(false);
   const commandsRef = useRef(commands);
   const onCloseRef = useRef(onClose);
@@ -364,11 +386,10 @@ export function Route3DV1View({
   const [basemap, setBasemap] = useState<Route3DBasemap>('satellite');
   const [showLift, setShowLift] = useState(true);
   const [activeAnchor, setActiveAnchor] = useState('overview');
-  const [hasGround, setHasGround] = useState(true);
+  const [groundStatus, setGroundStatus] = useState<Route3DGround>('loading');
   const [menu, setMenu] = useState<Route3DMenu>(null);
   const [telemetry, setTelemetry] = useState<Route3DTelemetry | null>(null);
   const [footPx, setFootPx] = useState(0);
-  const [airspace, setAirspace] = useState<Awaited<ReturnType<typeof loadV1AirspaceZones>>>({ zones: [], isComplete: true });
   const initOptsRef = useRef({ speedX, quality, metres: 0 });
   playingRef.current = playing;
   /** Opens the point or launch at `at`, as a tap on the 2D map does. Route playback keeps its own point. */
@@ -407,10 +428,18 @@ export function Route3DV1View({
     };
   }, [isRoute]);
 
+  useLayoutEffect(() => {
+    closeRef.current?.focus({ preventScroll: true });
+  }, []);
+  useLayoutEffect(() => {
+    const stage = overlayRef.current;
+    return stage ? coverMap(stage, !isRoute && footPx > 0 ? 'point' : 'route') : undefined;
+  }, [isRoute, footPx, point.open]);
+
   // Before paint, so an Escape right after opening closes the popover and keeps the view.
   useLayoutEffect(() => {
     if (!menu) return;
-    const host = hostRef.current?.parentElement;
+    const host = overlayRef.current;
     const close = () => setMenu(null);
     setSnowglobeMenuCloser(() => {
       close();
@@ -426,14 +455,9 @@ export function Route3DV1View({
   /** By value: a new forecast for the same route keeps its airspace. */
   const airspacePlaces = JSON.stringify(isRoute && route ? alongRoute(route.points) : [{ lat: centerAt.lat, lon: centerAt.lon }]);
   /** One point's flight levels do not fit a whole route. */
-  const airspaceLevels = isRoute ? undefined : point.levels;
-  useEffect(() => {
-    const ctrl = new AbortController();
-    void loadV1AirspaceZones(JSON.parse(airspacePlaces) as GeoPoint[], airspaceLevels, ctrl.signal).then(next => {
-      if (!ctrl.signal.aborted) setAirspace(next);
-    });
-    return () => ctrl.abort();
-  }, [airspacePlaces, airspaceLevels, isOnline]);
+  const pointHere = !glide || (!!point.at && distanceM(point.at, glide.from) < 1);
+  const result = useAirspace(airspacePlaces, isRoute || !pointHere ? undefined : point.levels, isOnline);
+  const airspace = result ?? PENDING_AIRSPACE;
 
   const units: DisplayUnits = intent.units;
   const { reference } = intent;
@@ -445,18 +469,18 @@ export function Route3DV1View({
 
   const builtPoint = useMemo(() => {
     if (isRoute) return null;
-    const isPointHere = !glide || (!!point.at && distanceM(point.at, glide.from) < 1);
-    const series = glide?.series ?? (isPointHere ? point.series : null) ?? null;
+    const sameBuild = !point.seriesBuild || point.seriesBuild.manifest.buildId === forecast.build?.manifest.buildId;
+    const series = forecast.expired ? null : glide?.series ?? (pointHere && sameBuild ? point.series : null) ?? null;
     const frame = forecast.build?.manifest.frames.find(f => f.id === forecast.selectedFrame);
     return buildV1Point3DData({
       at: centerAt,
       name: glide?.from.name || point.location || 'Launch',
-      elevationM: point.elevationM ?? null,
+      elevationM: pointHere ? point.elevationM ?? null : null,
       series,
-      isLoading: !series && (forecast.resolving || (glide ? glide.series === undefined : point.busy)),
+      isLoading: forecast.resolving || (glide ? glide.series === undefined : point.busy),
       build: forecast.expired ? null : forecast.build,
       selectedFrameId: forecast.selectedFrame,
-      validMs: frame ? Date.parse(frame.validTime) : (point.validMs ?? null),
+      validMs: frame ? Date.parse(frame.validTime) : pointHere && sameBuild ? point.validMs ?? null : null,
       timeZone: tz,
       units,
       reference,
@@ -469,7 +493,7 @@ export function Route3DV1View({
       landmarks,
       airspace: airspace.zones
     });
-  }, [isRoute, centerAt, glide, point, forecast, tz, units, reference, basemap, isOnline, intent, showLift, landmarks, airspace, imagery]);
+  }, [isRoute, centerAt, glide, point, pointHere, forecast, tz, units, reference, basemap, isOnline, intent, showLift, landmarks, airspace, imagery]);
 
   hoursRef.current = builtPoint?.hours ?? [];
   initOptsRef.current.metres = builtPoint?.selectedMetres ?? 0;
@@ -482,12 +506,19 @@ export function Route3DV1View({
     [isRoute, route, units, reference, basemap, isOnline, showLift, wing, airspace, landmarks, builtPoint, imagery]
   );
 
+  const pausePoint = (metres: number) => {
+    playingRef.current = false;
+    setPlaying(false);
+    ctrlRef.current?.setState({ playing: false, metres });
+  };
   const selectedPointMetres = builtPoint?.selectedMetres;
-  useEffect(() => {
-    if (!isRoute && selectedPointMetres !== undefined && ctrlRef.current && !playing) {
-      ctrlRef.current.setState({ metres: selectedPointMetres });
-    }
-  }, [isRoute, selectedPointMetres, playing]);
+  useLayoutEffect(() => {
+    if (selectedPointMetres === undefined) return;
+    if (playing && frameRef.current === forecast.selectedFrame) return;
+    // The exposed clock moved. A synchronous pause callback must not restore the previous frame.
+    frameRef.current = forecast.selectedFrame;
+    pausePoint(selectedPointMetres);
+  }, [selectedPointMetres, forecast.selectedFrame, playing]);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -500,19 +531,19 @@ export function Route3DV1View({
           onMetresChange(metres, timeMs) {
             if (snowglobeRoute.peek()) {
               snowglobeRoute.peek()?.scrub?.(metres, timeMs);
-            } else if (hoursRef.current.length > 0) {
+            } else if (playingRef.current && view.forecast.peek().selectedFrame === frameRef.current && hoursRef.current.length > 0) {
               const nearest = hoursRef.current.reduce(
                 (best, h) => (Math.abs(h.metres - metres) < Math.abs(best.metres - metres) ? h : best),
                 hoursRef.current[0]!
               );
-              keepFrame(nearest.frameId, playingRef.current);
+              keepFrame(nearest.frameId, true);
             }
           },
           onTelemetry: setTelemetry,
           onPlayingChange(next) {
+            if (!next && playingRef.current && frameRef.current && !snowglobeRoute.peek()) keepFrame(frameRef.current, false);
             playingRef.current = next;
             setPlaying(next);
-            if (!next && frameRef.current) keepFrame(frameRef.current, false);
           },
           onCameraChange: snap => setCameraMode(snap.mode),
           onAnchorClick: id => setActiveAnchor(id),
@@ -525,7 +556,7 @@ export function Route3DV1View({
             onCloseRef.current();
           },
           onDrawn: () => setDrawn(true),
-          onGround: setHasGround
+          onGround: setGroundStatus
         });
         if (!ctrl.works3d) return;
         ctrlRef.current = ctrl;
@@ -557,14 +588,14 @@ export function Route3DV1View({
       ctrlRef.current?.dispose();
       ctrlRef.current = null;
     };
-  }, []);
+  }, [view]);
 
   const hasPlayback = !isRoute || data?.mode === 'route';
 
   // The camera centres its target above the console, which folds.
   useEffect(() => {
-    const stage = hostRef.current, overlay = stage?.parentElement;
-    const dock = overlay?.querySelector('.r3d-console');
+    const stage = hostRef.current;
+    const dock = overlayRef.current?.querySelector('.r3d-console');
     if (!stage || !dock || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(() =>
       ctrlRef.current?.setState({ padding: { bottom: stage.getBoundingClientRect().bottom - dock.getBoundingClientRect().top } }));
@@ -581,7 +612,8 @@ export function Route3DV1View({
     }
   }, [ready, data, dataSig]);
 
-  const lacks = hasGround ? (data?.lacks ?? (airspace.isComplete ? null : 'No airspace data')) : LACKS.terrain;
+  const airGap = !result ? 'Loading airspace' : result.isComplete ? null : result.zones.length ? 'Partial airspace' : 'No airspace data';
+  const lacks = sceneGaps(data, groundStatus, airGap);
   const model = forecast.expired ? null : (forecast.build?.manifest.model ?? null);
   const pickMode = (mode: Route3DCameraMode) => {
     setCameraMode(mode);
@@ -614,8 +646,12 @@ export function Route3DV1View({
       if (!a) return;
       setActiveAnchor(a.id);
       setMenu(null);
+      const hour = builtPoint?.hours.find(h => h.metres === a.metres);
       if (a.kind === 'overview') pickMode('overview');
-      else ctrlRef.current?.jumpTo({ metres: a.metres });
+      else if (hour) {
+        pausePoint(hour.metres);
+        keepFrame(hour.frameId, false);
+      } else ctrlRef.current?.jumpTo({ metres: a.metres });
     } else if (name === 'relief-menu') {
       const next = (arg || null) as Route3DMenu;
       setMenu(m => (m === next ? null : next));
@@ -629,6 +665,7 @@ export function Route3DV1View({
 
   return (
     <section
+      ref={overlayRef}
       class="v1-r3d-overlay"
       aria-label={isRoute ? '3D route' : '3D view'}
       aria-busy={!drawn}
@@ -642,7 +679,7 @@ export function Route3DV1View({
       )}
 
       <header class="v1-r3d-top">
-        <button type="button" class="v1-r3d-close" aria-label="Close 3D view" onClick={onClose}>
+        <button ref={closeRef} type="button" class="v1-r3d-close" aria-label="Close 3D view" onClick={onClose}>
           <Glyph id="close" width={13} height={13} />
           <span>Map</span>
         </button>
@@ -650,13 +687,14 @@ export function Route3DV1View({
       </header>
 
       {ready && drawn && hasPlayback && (
-        <V1FlightConsole
+        <Route3DConsole
+          icon={consoleIcon}
           isPoint={!isRoute}
           width={width}
           anchors={data?.anchors ?? []}
           activeAnchor={activeAnchor === 'overview' && cameraMode !== 'overview' ? '' : activeAnchor}
           metres={builtPoint?.selectedMetres ?? 0}
-          telemetry={telemetry}
+          telemetry={builtPoint && !builtPoint.hours.length ? null : telemetry}
           readout={v1Readout(units, tz, reference, data?.startMs)}
           playing={playing}
           speedX={speedX}
@@ -669,7 +707,7 @@ export function Route3DV1View({
           onAct={onAct}
         >
           <Credit3D data={data} at={centerAt} model={model} />
-        </V1FlightConsole>
+        </Route3DConsole>
       )}
     </section>
   );

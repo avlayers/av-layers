@@ -17,8 +17,8 @@ it('opens the hit a pilot clicks, a place without a launch mark', async () => {
   const town: SiteHit = { name: 'Annecy', lat: 45.9, lon: 6.117, region: 'Haute-Savoie', country: 'FR', distanceM: 2500, bearing: 320, place: true };
   mount({ onFind: () => [{ title: 'Places', hits: [town] }], onMarks: () => ({ hour: '13:00', mark: () => FIT_ON }), onOpen });
   host.querySelector<HTMLButtonElement>('#site-search-open')!.click();
-  await waitFor(() => expect(host.querySelector('#site-result-0')).not.toBeNull());
-  const option = host.querySelector<HTMLButtonElement>('#site-result-0')!;
+  await waitFor(() => expect(host.querySelector('[role="option"]')).not.toBeNull());
+  const option = host.querySelector<HTMLButtonElement>('[role="option"]')!;
   expect(option.querySelector('[data-mark]')).toBeNull();
   option.click();
   expect(onOpen).toHaveBeenCalledWith(town);
@@ -58,7 +58,7 @@ it('shared FIT_CROSS ring uses neutral Check accessible text', async () => {
     expect(host.querySelectorAll('#site-search-results .site-result-mark')).toHaveLength(cases.length);
   });
   cases.forEach((c, index) => {
-    const option = host.querySelector<HTMLButtonElement>(`#site-result-${index}`)!;
+    const option = host.querySelectorAll<HTMLButtonElement>('[role="option"]')[index]!;
     const ring = option.querySelector<HTMLSpanElement>('.site-result-mark')!;
     const sr = option.querySelector<HTMLSpanElement>('.sr-only');
     expect(ring.getAttribute('data-mark')).toBe(c.mark);
@@ -84,11 +84,73 @@ it.each([
   const readings = () => Array.from(host.querySelectorAll('.site-result-away b'), item => item.textContent);
   await waitFor(() => expect(readings()).toEqual([ridge, valley, '–']));
   expect(host.querySelector('[role="group"]')?.getAttribute('aria-label')).toBe(`Favourites, 13:00, SFC ${unit} · G 1h max`);
-  expect(host.querySelector('#site-result-0 [data-hazard="hazard"]')).toBeTruthy();
-  expect(host.querySelector('#site-result-0 [data-mark]')).toBeNull();
-  expect(host.querySelector('#site-result-2 [data-hazard="unknown"]')).toBeTruthy();
+  expect(host.querySelectorAll('[role="option"]')[0]!.querySelector('[data-hazard="hazard"]')).toBeTruthy();
+  expect(host.querySelectorAll('[role="option"]')[0]!.querySelector('[data-mark]')).toBeNull();
+  expect(host.querySelectorAll('[role="option"]')[2]!.querySelector('[data-hazard="unknown"]')).toBeTruthy();
   current = false;
   siteMarksVersion.value++;
   await waitFor(() => expect(readings()).toEqual([]));
   expect(host.textContent).not.toContain('13:00');
+});
+
+it('tracks a selected launch by identity through a catalog rerank', async () => {
+  const a = { name: 'A', lat: 45, lon: 7, distanceM: 4000, bearing: 20 };
+  const b = { ...a, name: 'B', lat: 46 };
+  let hits = [a, b];
+  const onOpen = vi.fn();
+  let finish!: () => void;
+  const response = new Promise<boolean>(resolve => { finish = () => resolve(true); });
+  mount({ onPrepare: () => response, onFind: () => [{ title: 'Nearby', hits }], onOpen });
+  host.querySelector<HTMLButtonElement>('#site-search-open')!.click();
+  await waitFor(() => expect(host.querySelector('input')).toBeTruthy());
+  const input = host.querySelector('input')!;
+  const key = (key: string) => input.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key }));
+  key('ArrowDown');
+  await waitFor(() => expect(host.querySelector('[aria-selected="true"]')?.textContent).toContain('B'));
+  const id = input.getAttribute('aria-activedescendant');
+  hits = [b, a];
+  finish();
+  await waitFor(() => expect(host.querySelector('[role="option"]')?.textContent).toContain('B'));
+  expect(input.getAttribute('aria-activedescendant')).toBe(id);
+  key('Enter');
+  expect(onOpen).toHaveBeenCalledExactlyOnceWith(b);
+});
+
+it('leaves Retry in the keyboard path after catalog failure', async () => {
+  const onPrepare = vi.fn(async () => false);
+  mount({ onPrepare });
+  host.querySelector<HTMLButtonElement>('#site-search-open')!.click();
+  await waitFor(() => expect(host.querySelector('.site-search-retry')).toBeTruthy());
+  host.querySelector('input')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+  await Promise.resolve();
+  const button = host.querySelector<HTMLButtonElement>('.site-search-retry')!;
+  button.focus();
+  button.click();
+  expect(document.activeElement).toBe(host.querySelector('input'));
+  expect(onPrepare).toHaveBeenCalledTimes(2);
+});
+
+it('keeps the row under the pointer while a fresh location reorders nearby sites', async () => {
+  const a = { name: 'A', lat: 45, lon: 7, distanceM: 4000, bearing: 20 };
+  const b = { ...a, name: 'B', lat: 46 };
+  const onOpen = vi.fn();
+  let answer!: (point: typeof a) => void;
+  mount({
+    onFind: (_query, from) => from ? [{ title: 'Nearby', hits: from.lat === a.lat ? [a, b] : [b, a] }] : [],
+    onLocate: reply => { answer = reply; }, onOpen
+  });
+  host.querySelector<HTMLButtonElement>('#site-search-open')!.click();
+  await waitFor(() => expect(host.querySelector('[role="option"]')).toBeTruthy());
+  host.querySelector<HTMLButtonElement>('[role="option"]')!.click();
+  answer(a);
+  await waitFor(() => expect(host.querySelector('[role="option"]')?.textContent).toContain('A'));
+  const first = host.querySelector<HTMLButtonElement>('[role="option"]')!;
+  first.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+  await Promise.resolve();
+  answer(b);
+  await Promise.resolve();
+  expect(host.querySelector('[role="option"]')).toBe(first);
+  first.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+  first.click();
+  expect(onOpen).toHaveBeenCalledExactlyOnceWith(a);
 });

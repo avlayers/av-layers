@@ -2,8 +2,8 @@
 import { valueOf } from '@av/feed';
 import { isRoughAt, isWarning, nameOf, passingAt, REASONS, wayReason, type Flight } from '@av/pilot';
 import { climbAt } from '@av/air';
-import { format, S } from '@av/state';
-import { Sign } from '@av/ui';
+import { format, S } from '@av/state/view';
+import { Icon, Sign, Word } from '@av/ui';
 import { WindValue } from '@av/charts';
 import { RoughTime } from '../parts/Head.tsx';
 import { useBeat } from '../parts/hooks.ts';
@@ -83,6 +83,7 @@ function Warnings({ flown, of }: { readonly flown: Flight; readonly of: ReturnTy
     return (
       <button
         key={name}
+        data-hold={name}
         data-act={`route-at:${Math.round(metres)}`}
         aria-label={
           at === null
@@ -90,7 +91,10 @@ function Warnings({ flown, of }: { readonly flown: Flight; readonly of: ReturnTy
             : `${name}, ${roughText(clockTime, rough, true)}, ${distance(metres)}`
         }
       >
-        <Sign icon={REASONS[reason!].icon} name={name} verdict={isWarning(verdict) ? verdict : undefined} />
+        <span class="sign" data-verdict={isWarning(verdict) ? verdict : undefined}>
+          <Icon id={REASONS[reason!].icon} size="sm" />
+          <Word is={name} />
+        </span>
         <span>{roughText(clockTime, rough)}</span>
       </button>
     );

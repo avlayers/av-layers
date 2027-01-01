@@ -1,4 +1,5 @@
 import { glideOpen, installExclusivePanels } from '../../app/exclusive-panels';
+import { resetSnowglobeState, snowglobeRoute } from '../../app/snowglobe-state';
 import { signal } from '@preact/signals';
 import { createRouteWiring, routeAside, routeOpen } from '../../app/route-wiring';
 import { waitFor } from '~tests/wait-for.js';
@@ -10,8 +11,8 @@ import { CLIMB_BANDS, climbBandForNet, thermalVelocityForNetClimb } from '@av/co
 import { starReasonCode } from '@av/soaring';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Window } from 'happy-dom';
-import { ROUTE_CONTROLLED_KEY, ROUTE_KEY, ROUTE_RECENT_KEY } from '@av/versions';
-import { offlineRoute, setOfflineRoute } from '../../app/pack-wiring';
+import { ROUTE_CONTROLLED_KEY, ROUTE_KEY, ROUTE_MODE_KEY, ROUTE_RECENT_KEY, ROUTE_SPEED_KEY } from '@av/versions';
+import { offlineRoute, packStates, ROUTE_PACK, setOfflineRoute } from '../../app/pack-wiring';
 import { northbound, departureBuild, delayedStorm } from '~tests/route-flight-fixture';
 import { mockMap, viewBounds } from '~tests/route-map-fixture';
 import { fixtureBuild } from '~tests/forecast-fixture';
@@ -34,8 +35,9 @@ import * as routeExport from './route-export';
 import * as routeGround from './route-ground';
 import * as routeParents from '@av/client/route/parent';
 import { integrateRoute } from '@av/client/route/reading';
-import { createRouteSession } from './route-planner';
-import type { RouteHost, RoutePlanner } from './route-types';
+import type { RoutePlanner } from './route-planner';
+import { createRouteSession } from './route-session';
+import type { RouteHost } from './route-types';
 
 // Any dependency on the Field renderer would prevent Route controls and estimates from loading.
 vi.mock('../xc/xc-field', () => { throw new Error('XC Field imported by Route'); });
@@ -63,7 +65,7 @@ afterEach(() => win.happyDOM.close());
 
 function routeContext(store: ReturnType<typeof createPreviewStore>, map: object, request?: RouteHost['request']) {
   return {
-    store, aborted: () => false, intent: () => store.view.intent.peek(), state: { routeRun: false },
+    store, startup: createStartup('', win.localStorage, false), aborted: () => false, intent: () => store.view.intent.peek(), state: { routeRun: false },
     services: { api: { routePack: () => new Promise(() => {}) }, mapSource: { request }, windCache: {}, forecastScheduler: { fetch: () => new Promise(() => {}) } },
     live: { map, channels: [], camera: { zoneAt: () => ({ timeZone: 'Europe/Paris', fallback: false }) } }
   } as unknown as PreviewContext;
@@ -230,6 +232,26 @@ it('appends to a suspended in-view route on fromPoint instead of wiping it, and 
   }
 });
 
+it('starts a fresh line from the next point after Back abandons a suspended route', () => {
+  const store = createPreviewStore(createStartup('', null, false).initial);
+  const session = createRouteSession(routeContext(store, mockMap(root)), { writeUrl: vi.fn() }, {
+    root, hint: vi.fn(), snap: () => null, launch: () => null,
+    selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+  });
+  const start = { lat: 41, lon: 44.7 };
+  try {
+    session.restore(encodeRoute(northbound), false);
+    const resume = session.suspend(false);
+    session.restore(null, false);
+    resume?.();
+    expect(session.encoded()).toBeNull();
+    session.fromPoint(start);
+    expect(decodeRoute(session.encoded()!)?.[0]).toEqual(start);
+  } finally {
+    session.restore(null, false);
+  }
+});
+
 it('counts a leg across the screen as the route in view, and an empty corner of an L-shaped route as out of view', () => {
   const store = createPreviewStore(createStartup('', null, false).initial), map = mockMap(root);
   const session = createRouteSession(routeContext(store, map), { writeUrl: vi.fn() }, {
@@ -273,7 +295,7 @@ it('adds a point to a route set aside off the screen, and brings that route back
     selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), load: () => Promise.resolve({ createRouteSession })
   } as unknown as Parameters<typeof createRouteWiring>[2]);
   const point = signal({ open: false }), close = () => { point.value = { open: false }; }, stop = new AbortController();
-  installExclusivePanels({ view: { point } }, { close }, route, null, () => {}, stop.signal);
+  installExclusivePanels({ view: { point } }, { close }, route, null, stop.signal);
   const a = { lat: 45, lon: 8 }, b = { lat: 45.5, lon: 8.5 }, far = { lat: 46, lon: 9 };
   try {
     await route.restore(encodeRoute([a, b]), false);
@@ -293,6 +315,68 @@ it('adds a point to a route set aside off the screen, and brings that route back
   } finally {
     stop.abort();
     void route.restore(null, false);
+  }
+});
+
+it.each(['loaded', 'pending', 'early return', 'another link', 'Add', 'Back after Add', 'point after Add'] as const)('sets a linked briefing aside behind a forecast (%s)', async scenario => {
+  const store = createPreviewStore(createStartup('', null, false).initial), ctx = routeContext(store, mockMap(root));
+  const gate = deferred(), writeUrl = vi.fn();
+  const route = createRouteWiring(ctx, { writeUrl }, {
+    root, hint: vi.fn(), snap: () => null, launch: () => null,
+    selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), load: () => gate.promise.then(() => ({ createRouteSession }))
+  });
+  const point = signal({ open: false }), close = () => { point.value = { open: false }; }, stop = new AbortController();
+  const panels = installExclusivePanels({ view: { point } }, { close }, route, null, stop.signal);
+  const encoded = encodeRoute(northbound), other = encodeRoute([...northbound].reverse());
+  const briefing = { routeAt: '2026-03-30T12:15:00.000Z', routeSpeed: 55, routeSpeedMode: 'ground' as const, routeControlled: true };
+  const extra = { lat: 41, lon: 44.7 };
+  try {
+    const pending = route.restore(encoded, false, briefing);
+    if (scenario === 'loaded') { gate.resolve(); await pending; }
+    point.value = { open: true };
+    expect([route.encoded(), routeOpen.value, routeAside.value]).toEqual([null, false, true]);
+    if (scenario === 'another link') {
+      panels.clearAside();
+      close();
+      const next = route.restore(other, false);
+      gate.resolve();
+      await next;
+      expect(route.encoded()).toBe(other);
+      expect(route.briefing().routeControlled).toBeUndefined();
+      return;
+    }
+    if (scenario === 'pending') {
+      gate.resolve();
+      await pending;
+      expect([route.encoded(), routeOpen.value, ctx.live.channels.length]).toEqual([null, false, 0]);
+    }
+    if (scenario.endsWith('Add')) route.fromPoint(extra);
+    close();
+    if (scenario === 'Back after Add' || scenario === 'point after Add') {
+      if (scenario === 'Back after Add') {
+        panels.clearAside();
+        route.restore(null, false);
+      } else point.value = { open: true };
+      writeUrl.mockClear();
+      gate.resolve();
+      await pending;
+      await vi.dynamicImportSettled();
+      expect([route.encoded(), routeOpen.value, ctx.live.channels.length]).toEqual([null, false, 0]);
+      expect(writeUrl).not.toHaveBeenCalled();
+      return;
+    }
+    gate.resolve();
+    await pending;
+    await waitFor(() => expect(route.encoded()).toBe(scenario === 'Add' ? encodeRoute([...northbound, extra]) : encoded));
+    expect([routeOpen.value, routeAside.value, ctx.live.channels.length]).toEqual([true, false, 1]);
+    if (scenario !== 'Add') {
+      expect(route.briefing()).toEqual(briefing);
+      expect(writeUrl).toHaveBeenCalledExactlyOnceWith('replace');
+    }
+  } finally {
+    gate.resolve();
+    stop.abort();
+    route.restore(null, false);
   }
 });
 
@@ -402,6 +486,57 @@ it.each([
   }
 });
 
+it('restores a different link in the open planner, replacing both the briefing and the Undo history', async () => {
+  const store = createPreviewStore(createStartup('', null, false).initial);
+  const writeUrl = vi.fn(), opened = vi.fn();
+  const session = createRouteSession(routeContext(store, mockMap(root)), { writeUrl }, {
+    root, hint: vi.fn(), snap: () => null, launch: () => null,
+    selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened
+  });
+  const undo = () => host.querySelector<HTMLButtonElement>('[aria-label="Undo"]')!;
+  try {
+    session.restore(encodeRoute(northbound), false);
+    session.fromPoint({ lat: 41, lon: 44.7 }, true);
+    await waitFor(() => expect(undo().disabled).toBe(false));
+    writeUrl.mockClear();
+    const next = encodeRoute([...northbound].reverse());
+    const briefing = { routeAt: '2026-03-30T12:15:00.000Z', routeSpeed: 55, routeSpeedMode: 'ground' as const };
+    session.restore(next, false, briefing);
+    expect(session.encoded()).toBe(next);
+    expect(session.briefing()).toEqual(briefing);
+    await waitFor(() => expect(undo().disabled).toBe(true));
+    expect(opened).toHaveBeenCalledExactlyOnceWith(true);
+    expect(writeUrl).not.toHaveBeenCalled();
+  } finally {
+    session.restore(null, false);
+  }
+});
+
+it('keeps partial edits on the same line but starts a different one from the current hour and saved speed', () => {
+  vi.stubGlobal('localStorage', win.localStorage);
+  win.localStorage.setItem(ROUTE_SPEED_KEY, '37');
+  win.localStorage.setItem(ROUTE_MODE_KEY, 'ground');
+  const store = createPreviewStore(createStartup('', null, false).initial);
+  const build = makeBuild('gfs', '2026-03-30T00:00:00Z', 24, '20260330T000000Z-00000000-0000-4000-8000-000000000003');
+  store.writer.forecast({ build, selectedFrame: 'h12' });
+  const session = createRouteSession(routeContext(store, mockMap(root)), { writeUrl: vi.fn() }, {
+    root, hint: vi.fn(), snap: () => null, launch: () => null,
+    selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+  });
+  const first = encodeRoute(northbound), next = encodeRoute([...northbound].reverse());
+  const routeAt = '2026-03-30T12:15:00.000Z';
+  try {
+    session.restore(first, false, { routeAt, routeSpeed: 55, routeSpeedMode: 'ground', routeLaunchDwellS: 900, routeScheduleBuildId: build.manifest.buildId });
+    expect(session.briefing().routeLaunchDwellS).toBe(900);
+    session.restore(first, false, { routeSpeed: 33 });
+    expect(session.briefing()).toEqual({ routeAt, routeSpeed: 33, routeSpeedMode: 'air' });
+    session.restore(next, false, { routeAt: null, routeSpeed: null });
+    expect(session.briefing()).toEqual({ routeAt: build.manifest.frames[12]!.validTime, routeSpeed: 37, routeSpeedMode: 'ground' });
+  } finally {
+    session.restore(null, false);
+  }
+});
+
 it.each(['available', 'blocked', 'full'])('resumes an unchanged shared briefing until another departure or route, storage %s', storage => {
   vi.stubGlobal('localStorage', win.localStorage);
   if (storage === 'full') vi.stubGlobal('localStorage', {
@@ -493,8 +628,9 @@ describe('Recent routes (#2014)', () => {
     };
     let torn = false;
     const ctx = { ...routeContext(createPreviewStore(createStartup('', null, false).initial), map), aborted: () => torn };
+    const hint = vi.fn();
     const session = createRouteSession(ctx, { writeUrl: vi.fn() }, {
-      root, hint: vi.fn(), snap: () => null, launch: () => null,
+      root, hint, snap: () => null, launch: () => null,
       selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
     });
     const elsewhere = (i: number) => { at.lat = 10 + i * 5; at.lon = 20 + i * 5; };
@@ -503,9 +639,52 @@ describe('Recent routes (#2014)', () => {
     const look = () => { session.toggle(); expect(session.encoded()).not.toBeNull(); session.toggle(); };
     const edit = () => session.fromPoint({ lat: at.lat + 0.1, lon: at.lon }, true);
     const tearDown = () => { torn = true; session.restore(null, false); torn = false; };
-    return { session, elsewhere, home, look, edit, tearDown };
+    return { session, elsewhere, home, look, edit, tearDown, hint };
   }
   afterEach(() => { win.localStorage.clear(); vi.unstubAllGlobals(); });
+
+  it('reports a failed coordinate copy when the browser has no clipboard', async () => {
+    const { session, hint } = recentSession();
+    Object.defineProperty(win.navigator, 'clipboard', { value: undefined });
+    try {
+      session.restore(line(0), false);
+      await vi.waitFor(() => expect(root.querySelector('[title="Copy coordinates"]')).toBeTruthy());
+      root.querySelector<HTMLButtonElement>('[title="Copy coordinates"]')!.click();
+      expect(hint).toHaveBeenCalledWith('Couldn\'t copy');
+    } finally { session.restore(null, false); }
+  });
+
+  it('shows Downloaded only for the selected route and keeps a failed storage write unchecked', async () => {
+    const { session } = recentSession();
+    vi.stubEnv('PROD', true);
+    vi.stubGlobal('indexedDB', {});
+    vi.stubGlobal('caches', {});
+    Object.defineProperty(win.navigator, 'serviceWorker', { value: { controller: {} } });
+    const pack = (route: string) => { packStates.value = new Map([[ROUTE_PACK, { status: 'whole', route }]]); };
+    const toggle = () => root.querySelector<HTMLButtonElement>('#route-offline')!;
+    const downloaded = () => toggle().querySelector('[aria-label="Downloaded"]');
+    try {
+      setOfflineRoute(line(0));
+      session.restore(line(0), false);
+      pack(line(0));
+      await vi.waitFor(() => expect(downloaded()).toBeTruthy());
+      pack(line(1));
+      await vi.waitFor(() => expect(downloaded()).toBeNull());
+      session.restore(line(1), false);
+      await vi.waitFor(() => expect(toggle().getAttribute('aria-checked')).toBe('false'));
+      const write = vi.spyOn(win.localStorage, 'setItem').mockImplementation(() => { throw new Error('quota'); });
+      toggle().click();
+      await Promise.resolve();
+      expect(write).toHaveBeenCalled();
+      expect(toggle().getAttribute('aria-checked')).toBe('false');
+      expect(downloaded()).toBeNull();
+      write.mockRestore();
+    } finally {
+      session.restore(null, false);
+      vi.unstubAllEnvs();
+      packStates.value = new Map();
+    }
+  });
 
   it('keeps five planned routes through five looks elsewhere, and one entry for a route edited around point cards', () => {
     const { session, elsewhere, home, look, edit, tearDown } = recentSession();
@@ -643,6 +822,16 @@ it('discards cancelled or two-finger strokes while keeping the route and Undo', 
     expect(session.escape()).toBe(true);
     await waitFor(() => expect(strip.getAttribute('data-sheet')).toBe('half'));
     expect(enable).toHaveBeenCalledTimes(3);
+
+    // A history entry wins over a stroke that started on the preceding route.
+    host.querySelector<HTMLButtonElement>('[aria-label="Draw"]')!.click();
+    touch('pointerdown', 80); touch('pointermove', 120);
+    const replacement = encodeRoute([...northbound].reverse());
+    session.restore(replacement, false);
+    touch('pointerup', 120);
+    expect(session.encoded()).toBe(replacement);
+    expect(root.querySelector('.route-draw')).toBeNull();
+    expect(enable).toHaveBeenCalledTimes(4);
   } finally {
     session.restore(null, false);
   }
@@ -1006,6 +1195,34 @@ it.each(['flown', 'blocked', 'blocked origin', 'missing wind', 'past horizon', '
   } finally {
     session.restore(null, false);
     read.mockRestore(); ground.mockRestore();
+  }
+});
+
+it('keeps a complete route in 3D during a recheck, then replaces it and clears it on close', async () => {
+  vi.stubGlobal('HTMLElement', win.HTMLElement);
+  const store = createPreviewStore(createStartup('', null, false).initial);
+  const session = createRouteSession(routeContext(store, mockMap(root)), { writeUrl: vi.fn() }, {
+    root, hint: vi.fn(), snap: () => null, launch: () => null, selectFrame: vi.fn(),
+    openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+  });
+  try {
+    session.restore(encodeRoute(northbound), false);
+    const button = host.querySelector<HTMLButtonElement>('.route-3d')!;
+    button.click();
+    const opened = snowglobeRoute.peek();
+    expect(opened?.points).toEqual(northbound);
+    store.writer.forecast({ build: departureBuild, selectedFrame: 'f2' });
+    await waitFor(() => expect(button.disabled).toBe(true));
+    expect(snowglobeRoute.peek()).toBe(opened);
+    store.writer.forecast({ build: null, selectedFrame: null });
+    session.fromPoint({ lat: 41, lon: 44.7 });
+    await waitFor(() => expect(button.disabled).toBe(false));
+    expect(snowglobeRoute.peek()?.points).toHaveLength(northbound.length + 1);
+    session.restore(null, false);
+    expect(snowglobeRoute.peek()).toBeNull();
+  } finally {
+    session.restore(null, false);
+    resetSnowglobeState();
   }
 });
 
@@ -1896,7 +2113,7 @@ describe('XC route suggestions', () => {
       selectFrame, openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
     });
     session.fromPoint({ lat: 45, lon: 8, name: 'A', altitude: 0 });
-    const planner = ctx.live.channels[0] as unknown as RoutePlanner;
+    const planner = ctx.live.channels[0] as RoutePlanner;
     const button = (selector: string) => host.querySelector<HTMLButtonElement>(selector)!;
     const settled = (km: number) => waitFor(() => {
       expect(button('.route-suggest-pill[data-mode=open]')?.textContent).toContain(`${km} km`);
@@ -2388,7 +2605,7 @@ describe('XC route suggestions', () => {
       expect(selectFrame).toHaveBeenLastCalledWith('h15');
 
       // Moving launch to B and failing B's estimate clears A's stale suggestion immediately
-      const planner = ctx.live.channels[0] as unknown as RoutePlanner;
+      const planner = ctx.live.channels[0] as RoutePlanner;
       planner.edit([B, { lat: 45, lon: 10.1 }]);
       await new Promise(resolve => setTimeout(resolve, 30));
       expect(host.querySelector('.route-suggest-pill[data-mode=open]')).toBeNull();
@@ -2506,7 +2723,7 @@ describe('XC route suggestions', () => {
       expect(session.briefing().routeLaunchDwellS).toBe(1800);
       expect(session.briefing().routeScheduleBuildId).toBe(initial.manifest.buildId);
       const schedule = session.briefing();
-      const planner = ctx.live.channels[0] as unknown as RoutePlanner;
+      const planner = ctx.live.channels[0] as RoutePlanner;
       planner.edit([A, TP1]);
       expect(session.briefing().routeScheduleBuildId).toBeUndefined();
       await waitFor(() => expect(host.querySelector<HTMLButtonElement>('[aria-label="Undo"]')?.disabled).toBe(false));
@@ -2749,7 +2966,7 @@ describe('XC route suggestions', () => {
 
     try {
       session.fromPoint({ lat: 45, lon: 8, name: 'Annecy', altitude: 600 });
-      const planner = ctx.live.channels[0] as unknown as RoutePlanner;
+      const planner = ctx.live.channels[0] as RoutePlanner;
       const button = (sel: string) => host.querySelector<HTMLButtonElement>(sel)!;
       await waitFor(() => expect(button('.route-suggest-pill[data-mode=open]')?.textContent).toContain('111 km'));
       const alpsPts = planner.points();
@@ -3022,7 +3239,7 @@ describe('XC route suggestions', () => {
       const pickedWing = store.view.intent.peek().xcPolar ?? 'pg-sport';
       const pickedArrival = host.querySelector('.route-times')?.textContent ?? '';
 
-      const planner = ctx.live.channels[0] as unknown as RoutePlanner;
+      const planner = ctx.live.channels[0] as RoutePlanner;
       groundSpy.mockClear();
       planner.edit([...planner.points(), { lat: 45.2, lon: 8.3 }]);
       await waitFor(() => {
@@ -3047,6 +3264,7 @@ describe('XC route suggestions', () => {
 
       expect(session.briefing()).toEqual(pickedBriefing);
       expect(store.view.intent.peek().xcPolar ?? 'pg-sport').toBe(pickedWing);
+      if (label === 'another wing') expect(ctx.startup.preferences.fields().xcPolar).toBe('hang-glider');
       await waitFor(() => {
         expect(host.querySelector('.route-times')?.textContent).toBe(pickedArrival);
         expect(host.querySelector('.route-suggest-pill[data-mode=oar]')?.getAttribute('aria-pressed')).toBe('true');
@@ -3084,7 +3302,7 @@ describe('XC route suggestions', () => {
 
     try {
       session.restore(encodeRoute([A, B]), false, { routeAt: '2026-03-30T10:00:00.000Z', routeSpeed: 20, routeSpeedMode: 'air' });
-      const planner = ctx.live.channels[0] as unknown as RoutePlanner;
+      const planner = ctx.live.channels[0] as RoutePlanner;
       groundSpy.mockClear();
       planner.edit([A, B, C]);
       await waitFor(() => {

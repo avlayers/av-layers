@@ -41,8 +41,12 @@ let isOwn = false;
 export const isOwnSection = (): boolean => isOwn;
 /** Where the map was before its places moved out from under a pane that has grown, and what was free of it then. */
 let pushed: { readonly free: string; readonly from: View } | null = null;
+/** Changes once per camera command or user movement, never during a frame of its animation. */
+let movement = 0;
+export const cameraVersion = (): number => movement;
 /** The pilot moves the map. */
 export function handOver(): void {
+  movement++;
   stopAnimation('camera');
   isOwn = false;
   pushed = null;
@@ -91,6 +95,7 @@ function markRoom(): Insets {
 export const inSight = (at: Pos): boolean => isFree(at, markRoom());
 
 function move({ x, y, k }: View, ms: number): void {
+  movement++;
   isOwn = true;
   pushed = null;
   const view = S.map;

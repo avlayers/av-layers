@@ -1,5 +1,5 @@
 /** An open pane whose code is still loading. */
-import { S } from '@av/state';
+import { S } from '@av/state/view';
 import { Head } from './Head.tsx';
 import { Nothing } from './Nothing.tsx';
 

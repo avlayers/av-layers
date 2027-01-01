@@ -2,6 +2,7 @@
 import { latLon } from '@av/pilot';
 import { format, glideWing, runAt, S, timeText } from '@av/state';
 import { glideNow, type GlideNow } from '../../glide/model.ts';
+import { glideGround } from '../../glide/start.ts';
 import { glideProfile } from '../../glide/profile.ts';
 import { arrivalText, glideReason, lengthText } from '../../glide/texts.ts';
 import { limitsText } from '../limits.ts';
@@ -23,10 +24,9 @@ function sideOf({ line, start, map, zones }: GlideNow): readonly (readonly [stri
   const along = line.hasWind ? line.metres * WING_AT : undefined;
   return [[glideProfile(line, land, SHOT_W, SIDE_H, { along, hasHandle: false }), SIDE_H]];
 }
-/** Null while it is loading. */
-export function glideShot(): Shot | null {
+export function glideShot(): Shot | null | undefined {
   const now = glideNow();
-  if (!now) return null;
+  if (!now) return glideGround()?.state === 'blank' ? null : undefined;
   const { start } = now;
   const { wind, units } = format();
   const { ratio, speed } = glideWing(S);

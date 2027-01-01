@@ -1,7 +1,6 @@
 /** Lazy XC route finder page (`fai`, `flat`, `oar`, `open`) in the Route pane. */
 import { FORECAST_CUT_CAUSES } from '@av/contracts/xc-causes';
 import {
-  LOADING,
   type Reading,
   type XcEstimate,
   type XcMode,
@@ -21,15 +20,15 @@ import {
   S,
   XC_WING_OPTIONS,
   type Command
-} from '@av/state';
+} from '@av/state/view';
 import type { IconRef } from '@av/tokens/icons';
 import { Blank, Icon, Mark, Segments, Svg, Toggle } from '@av/ui';
 import { useEffect, useRef } from 'preact/hooks';
 import { useLoadedRows } from '../parts/loadedRows.ts';
-import { xcOrigin, type NamedStanding } from './commands.ts';
+import type { NamedStanding } from './selection.ts';
 import { verdictAlong } from './flight.ts';
 import { thumb } from './Saved.tsx';
-import { callOf, heading, isActiveEstimate, rowsOf, startClock, xcEstimate } from './xc.ts';
+import { callOf, heading, isActiveEstimate, rowsOf, startClock, xcSearch } from './xc.ts';
 import { XcWait } from './XcWait.tsx';
 import { paneIcons } from '@av/tokens/pane-icons';
 
@@ -162,9 +161,10 @@ function finderBody(
     const pressed =
       active && (!S.route.suggestedMode || S.route.suggestedMode === m) && isSameLine(S.route.points, line);
     const call = pressed ? verdictAlong(S.route.points) : callOf(r.value, task, isLoaded(row));
+    // A different task can take this rank between pointer down and click. Replace the button with it.
     return (
       <button
-        key={id}
+        key={[id, task.startMs, controlled, ...line].join(':')}
         class="xc-task"
         data-act={`route-xc:${id}`}
         aria-pressed={pressed}
@@ -203,7 +203,6 @@ const ROW_H = 54;
 const CONTROLS = 2;
 const INCLUDE = 'Include controlled airspace';
 export function XcFinder() {
-  const [origin, inView] = xcOrigin();
   const { list: rows, isLoaded } = useLoadedRows(ROW_H);
   /* marks that are loaded stay when the connection gets slow */
   const isSaving = useRef(true);
@@ -212,6 +211,9 @@ export function XcFinder() {
   useEffect(() => {
     if (!isWide()) rows.current?.querySelector('.xc-task[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' });
   }, [rows]);
+  const result = xcSearch();
+  if (!result) return <XcWait />;
+  const { origin, inView, estimate } = result;
   return (
     <div class="rows" data-scroll ref={rows}>
       <div class="xc-wing">
@@ -223,7 +225,7 @@ export function XcFinder() {
           {INCLUDE}
         </Toggle>
       </div>
-      {finderBody(origin ? xcEstimate(origin) : LOADING, !inView && origin?.name, origin, row =>
+      {finderBody(estimate, !inView && origin?.name, origin, row =>
         isSaving.current ? undefined : isLoaded(row + CONTROLS)
       )}
     </div>

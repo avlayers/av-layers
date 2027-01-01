@@ -3,7 +3,7 @@ import { valueOf } from '@av/feed';
 import { passingAt, pointName, signed } from '@av/pilot';
 import { Route3DConsole, type Route3DIcon, type Route3DReadout } from '@av/route3d/console';
 import type { Route3DTelemetry } from '@av/route3d/contract';
-import { format, S } from '@av/state';
+import { format, S } from '@av/state/view';
 import { paneIcons } from '@av/tokens/pane-icons';
 import { Icon } from '@av/ui';
 import { Credit } from '../map/Credit.tsx';

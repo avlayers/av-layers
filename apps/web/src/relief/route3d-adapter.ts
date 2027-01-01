@@ -1,10 +1,12 @@
 /** Maps Windmark v2's live Flight, Airspace, Relief, Launches, and Map Names into `@av/route3d`'s `Route3DData`. */
 import { windAt, type Air, type Hour } from '@av/air';
+import { perObject } from '@av/air/cache';
 import { vector } from '@av/air/math';
-import { bordersOf, HEIGHT_TILES, valueOf, type Airspace } from '@av/feed';
+import { bordersOf, HEIGHT_TILES, valueOf, type Airspace, type Reading } from '@av/feed';
 import { isSummit } from '@av/map';
 import {
   distance,
+  isOnlyNamed,
   latLon,
   lengthOf,
   meanHeight,
@@ -34,29 +36,37 @@ import { feed, format, msOf, S, TURNPOINT_M } from '@av/state';
 import { LAYERS } from '../map/layers.ts';
 import { launchesInView } from '../map/launches.ts';
 import { airspaceInks } from '../map/lines.ts';
-import { mapStage } from '../map/MapView.tsx';
+import { mapStage } from '../map/stage.ts';
 import { nameOfTurn } from '../map/near.ts';
 import { photoTiles } from '../map/photo.ts';
-import { reasonAt, reliefOf, routeNow, timeAt, turnTime, warningsOn, zonesOf } from '../route/flight.ts';
+import { airspaceOf, reasonAt, reliefOf, routeNow, timeAt, turnTime, warningsOn } from '../route/flight.ts';
 
 type Stretch = Flight['stretches'][number];
 
-export function toAirspaceZones(zones: readonly Airspace[]): readonly Route3DAirspaceZone[] {
-  return zones.map(zone => ({
-    id: zone.id,
-    name: zone.name,
-    kind: zone.kind,
-    floorM: zone.floor.metres,
-    ceilingM: zone.ceiling.metres,
-    floorAgl: zone.floor.overGround,
-    ceilingAgl: zone.ceiling.overGround,
-    rings: bordersOf(zone).map(border =>
-      border.map(pt => {
-        const ll = latLon(pt);
-        return [ll.lon, ll.lat] as const;
-      })
-    )
-  }));
+const zoneOf = perObject((zone: Airspace): Route3DAirspaceZone => ({
+  id: zone.id,
+  name: zone.name,
+  kind: zone.kind,
+  floorM: zone.floor.metres,
+  ceilingM: zone.ceiling.metres,
+  floorAgl: zone.floor.overGround,
+  ceilingAgl: zone.ceiling.overGround,
+  rings: bordersOf(zone).map(border =>
+    border.map(pt => {
+      const ll = latLon(pt);
+      return [ll.lon, ll.lat] as const;
+    })
+  )
+}));
+
+/** Partial coverage draws its known borders and keeps the gap visible alongside weather gaps. */
+export function sceneAirspace(reading: Reading<readonly Airspace[]>) {
+  const airspace = (valueOf(reading) ?? []).map(zoneOf);
+  let airspaceLack: string | null = null;
+  if (reading.state === 'loading') airspaceLack = 'Loading airspace';
+  else if (reading.state === 'blank') airspaceLack = REASONS['air-unchecked'].name;
+  else if (reading.rest) airspaceLack = 'Partial airspace';
+  return { airspace, airspaceLack };
 }
 
 function windComponents(st: Stretch): readonly [number, number] | null {
@@ -66,13 +76,16 @@ function windComponents(st: Stretch): readonly [number, number] | null {
 }
 
 /** Wind of an hour at a height, or null where it has none there. */
-export function windAtOf(hr: Hour | null | undefined): Route3DSample['windAtAlt'] {
-  return hr
-    ? (altM: number) => {
-        const w = windAt(hr, altM);
-        return w ? [w.u, w.v] : null;
-      }
-    : null;
+const profileOf = perObject((hr: Hour): Pick<Route3DSample, 'windProfile' | 'windAtAlt'> => ({
+  windProfile: [hr.ground, hr.u, hr.v, ...hr.levels.flatMap(({ z, u, v }) => [z, u, v])],
+  windAtAlt: altM => {
+    const w = windAt(hr, altM);
+    return w ? [w.u, w.v] : null;
+  }
+}));
+
+export function windAtOf(hr: Hour | null | undefined) {
+  return hr ? profileOf(hr) : {};
 }
 
 /** Low cover, 0..1, from which the condensation level stands in for a cloud base the forecast lacks. */
@@ -122,7 +135,7 @@ function sampleFromStretch(flown: Flight, st: Stretch, fallbackGround: number): 
     timeMs: msOf(passingAt(flown, st.metres + st.length * 0.5).t),
     groundM,
     speedMps: st.speed,
-    windAtAlt: windAtOf(hr),
+    ...windAtOf(hr),
     groundWind: hr && hr.u !== null && hr.v !== null ? [hr.u, hr.v] : null,
     gustMps: hr?.gust ?? null,
     altM: st.heights ? meanHeight(st.heights) : Math.max(groundM + 120, st.top ?? groundM + 400),
@@ -273,12 +286,12 @@ export function buildLaunchLandmarks(mid: Pos, maxSpanM: number, hasTops: boolea
     out.push({
       id: `launch-${spot.id}`,
       name: spot.name,
-      sub: `${fmt.height(spot.alt)} ${fmt.units.height}`,
+      sub: isOnlyNamed(spot) ? '' : `${fmt.height(spot.alt)} ${fmt.units.height}`,
       kind: 'launch',
       lat: ll.lat,
       lon: ll.lon,
       elevM: spot.alt,
-      topM: hasTops ? (assessment.facts?.top ?? null) : null,
+      topM: hasTops && !(S.above && isOnlyNamed(spot)) ? (assessment.facts?.top ?? null) : null,
       climbMps: assessment.facts?.climb ?? null,
       verdict: assessment.call.verdict,
       priority: 72
@@ -336,7 +349,7 @@ export function buildV2Theme(basemapOverride: Route3DBasemap | null, relief: Rel
 function groundOf(
   points: readonly Pos[],
   relief: Relief | null,
-  airspace: readonly Route3DAirspaceZone[],
+  airspace: Reading<readonly Airspace[]>,
   basemapOverride: Route3DBasemap | null
 ): Route3DData {
   const fmt = format();
@@ -361,9 +374,9 @@ function groundOf(
         distLabel: idx === 0 ? 'Launch' : fmt.distance(metres)
       };
     }),
-    airspace,
-    landmarks: [],
+    ...sceneAirspace(airspace),
     lacks: (feed().online ? REASONS.missing : REASONS.offline).name,
+    landmarks: [],
     theme: buildV2Theme(basemapOverride, relief)
   });
 }
@@ -374,8 +387,8 @@ export function buildV2Route3DData(basemapOverride: Route3DBasemap | null, showL
   if (points.length < 2) return null;
 
   const relief = valueOf(reliefOf(points)) ?? null;
-  const { zones } = zonesOf(points);
-  if (!flown || flown.stretches.length === 0) return groundOf(points, relief, toAirspaceZones(zones), basemapOverride);
+  const airspace = airspaceOf(points);
+  if (!flown || flown.stretches.length === 0) return groundOf(points, relief, airspace, basemapOverride);
   const turnpoints = buildTurnpoints(points, flown, relief);
   const samples = buildSamples(flown, turnpoints);
   const anchors = buildAnchors(turnpoints, flown);
@@ -402,10 +415,10 @@ export function buildV2Route3DData(basemapOverride: Route3DBasemap | null, showL
     format: v2Format(),
     turnpoints,
     samples,
-    airspace: toAirspaceZones(zones),
+    ...sceneAirspace(airspace),
+    lacks: resolveLackMessage(flown),
     landmarks,
     anchors,
-    lacks: resolveLackMessage(flown),
     theme: buildV2Theme(basemapOverride, relief),
     layers: {
       clouds: true,

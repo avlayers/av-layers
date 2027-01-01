@@ -62,7 +62,7 @@ function pinnedBuild(waveCapable: boolean): PinnedBuild {
 function stubActions(overrides: Partial<RouteActions> = {}): RouteActions {
   return {
     undo: vi.fn(), retry: vi.fn(), draw: vi.fn(), add: vi.fn(), recent: () => [], openRecent: vi.fn(),
-    closeLoop: vi.fn(), reverse: vi.fn(), clear: vi.fn(), fit: vi.fn(), speed: vi.fn(), scrub: vi.fn(), fly: vi.fn(),
+    closeLoop: vi.fn(), reverse: vi.fn(), clear: vi.fn(), fit: vi.fn(), speed: vi.fn(), scrub: vi.fn(),
     sheet: vi.fn(), startAt: vi.fn(), shiftDeparture: vi.fn(), close: vi.fn(), hint: vi.fn(),
     waypoints: async () => null, mode: vi.fn(), ...overrides
   };
@@ -81,7 +81,7 @@ function mountWaveStrip() {
   const points = [{ lat: 46, lon: 7.8 }, { lat: 46, lon: 8.05 }];
   const draw = (sheet: 'half' | 'peek', frameId = 'h001', route = points) => render(
     <RouteStrip points={route} profile={null} verdict={null}
-      current={false} taskBlocked={false} loading={false} speedKmh={25} units="metric" theme="paper"
+      taskBlocked={false} loading={false} speedKmh={25} units="metric" theme="paper"
       airspace={false} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet={sheet}
       hours={{ day: null, days: [], hours: [] }} selectedFrame={frameId} hourConditions={null} hoursStale={false}
       mode="wave" waveAvailable wave={{ build, frameId, baseUrl: '' }} actions={actions} />, host
@@ -387,7 +387,6 @@ describe('WaveTransect & RouteStrip [XC | Wave] toggle', () => {
         points={[{ lat: 46.0, lon: 7.8 }, { lat: 46.0, lon: 8.1 }]}
         profile={null}
         verdict={null}
-        current={false}
         taskBlocked={false}
         loading={false}
         speedKmh={25}

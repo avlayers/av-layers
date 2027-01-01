@@ -15,5 +15,5 @@ export function useScrollBack(page: RefObject<HTMLElement>): void {
       const next = S.full ? S.fullHistory.length : -1;
       left = next > depth ? [...left.slice(0, depth), list?.scrollTop ?? 0] : left.slice(0, next + 1);
     };
-  }, []);
+  }, [page]);
 }

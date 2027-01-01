@@ -85,7 +85,10 @@ function follow(stage: Stage, trails: Flow, { x, y, k }: Seen): boolean {
   c.globalCompositeOperation = 'copy';
   c.drawImage(c.canvas, dx, dy, w, h);
   c.restore();
-  if (kept) kept = kept.map((v, i) => clamp(v + (i & 1 ? dy : dx), 0, i & 1 ? h : w)) as unknown as Rect;
+  if (kept) {
+    const [left, top, right, bottom] = kept;
+    kept = [clamp(left + dx, 0, w), clamp(top + dy, 0, h), clamp(right + dx, 0, w), clamp(bottom + dy, 0, h)];
+  }
   return true;
 }
 /** The wind on a grid of the screen, where down is south. */

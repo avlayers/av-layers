@@ -1,9 +1,7 @@
 /** The parts that load on first use, each from its own bundle. */
-import { loadWithRetry } from '@av/feed';
 import { defineLazy, defineRest } from '@av/state';
 import type { MorePage } from './pages/more/index.ts';
-import { registerRelief } from './parts/doors.tsx';
-import { fillAll, registerPages, registerPanes } from './parts/panes.ts';
+import { fillAll, registerPages, registerPanes, registerRelief } from './parts/panes.ts';
 
 const launch = () => import('./launch/Launch.tsx').then(({ launchPane }) => launchPane);
 const board = () => import('./board/Board.tsx').then(({ boardPane }) => boardPane);
@@ -13,7 +11,6 @@ const route = () => import('./route/Route.tsx').then(({ routePane }) => routePan
 const zone = () => import('./zone/Zone.tsx').then(({ zonePane }) => zonePane);
 const frame = () => import('./offline/Frame.tsx').then(({ framePane }) => framePane);
 const relief = () => import('./relief/Relief.tsx').then(({ reliefParts }) => reliefParts);
-const keys = () => import('./shell/keys.ts');
 const onDemand = () => import('./map/ondemand.ts');
 const settings = () => import('./pages/settings/Settings.tsx').then(({ Settings }) => Settings);
 const guide = () => import('./guide/Guide.tsx').then(({ Guide }) => Guide);
@@ -45,15 +42,11 @@ defineLazy(['route-xc'], () => Promise.all([route(), import('./route/XcFinder.ts
 defineLazy(['zone'], zone);
 defineLazy(['frame'], frame);
 defineLazy(['relief', 'stand', 'north', 'relief-aim', 'relief-zoom', 'relief-step', 'relief-tap'], relief);
-defineLazy(['zoom', 'drag', 'charts', 'whole'], keys);
 defineLazy(['units', 'words'], settings);
 defineLazy(['guide'], guide);
 defineLazy(['wipe'], () => import('./shell/wipe.ts'));
 defineRest(() => Promise.all([fillAll(), relief()]));
 
-/** The shortcuts. A failed load is tried again, and stays missing for the reload at the next online event. */
-export const listenKeysLater = (root: HTMLElement): Promise<void> =>
-  loadWithRetry(async () => (await import('./shell/keys.ts')).listenKeys).then(listenKeys => listenKeys(root));
 /** Loads one after the other while the app is idle, so they open at once and work offline. */
 export async function warmUp(): Promise<void> {
   await fillAll();

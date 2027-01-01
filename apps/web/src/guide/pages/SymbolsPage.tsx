@@ -3,7 +3,7 @@ import type { ComponentType } from 'preact';
 import { REASONS, VERDICTS } from '@av/pilot';
 import { rose, shapes } from '@av/sky';
 import { path } from '@av/sky/svg';
-import { format } from '@av/state';
+import { format } from '@av/state/view';
 import { Icon, markSvg, Svg, type MarkKind } from '@av/ui';
 import { soundingSample, wing } from '@av/charts';
 import { ClimbRate } from '../../parts/Climb.tsx';

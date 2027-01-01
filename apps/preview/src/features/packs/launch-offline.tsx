@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { automatic, onPolicyChange } from './pack-policy';
 import { online } from '../../platform/network';
 import { launchPacks } from './browser-packs';
@@ -43,11 +43,22 @@ async function ready(pack: Pack, all: readonly Pack[], site: Site, buildId?: str
   return await withPackStore(db => hasPoint(db, buildId, site)) ? keptUntil(run) : 0;
 }
 
-export function LaunchDownload({ site, slug, api, starred, buildId }: { site: Site; slug: string; api: string; starred: boolean; buildId?: string }) {
+interface DownloadProps { site: Site; slug: string; api: string; starred: boolean; buildId?: string }
+
+export function LaunchDownload(props: DownloadProps) {
+  const [packs, setPacks] = useState<ReturnType<typeof launchPacks>>();
+  useLayoutEffect(() => {
+    const session = launchPacks(props.api);
+    setPacks(session);
+    return () => session.dispose();
+  }, [props.api]);
+  return packs ? <Download {...props} packs={packs} /> : null;
+}
+
+function Download({ site, slug, starred, buildId, packs }: DownloadProps & { packs: ReturnType<typeof launchPacks> }) {
   const [held, setHeld] = useState<string>();
   const [toasted, setToasted] = useState(false);
   const started = useRef(false), warned = useRef(false), armed = useRef(false);
-  const packs = useMemo(() => launchPacks(api), [api]);
   const { packs: areas, busy, active, failed } = packs.state.value;
   const id = launchPack(site), tab = iosBrowserTab();
   const start = useCallback((explicit: boolean) => {
@@ -91,7 +102,6 @@ export function LaunchDownload({ site, slug, api, starred, buildId }: { site: Si
       window.removeEventListener('focus', check);
     };
   }, [areas, id, site, buildId]);
-  useEffect(() => () => packs.dispose(), [packs]);
   useEffect(() => {
     const sync = () => {
       if (!automatic()) {

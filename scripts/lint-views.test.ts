@@ -3,49 +3,75 @@ import { ESLint } from 'eslint';
 import { expect, it } from 'vitest';
 
 const eslint = new ESLint({ cwd: fileURLToPath(new URL('..', import.meta.url)) });
-async function problems(filePath: string, code: string): Promise<string[]> {
-  const [result] = await eslint.lintText(code, { filePath });
-  return result!.messages.filter(({ ruleId }) => ruleId === 'av/views').map(({ message }) => message);
-}
 const VIEW = 'apps/web/src/launch/Launch.tsx';
+async function problems(code: string, filePath = VIEW) {
+  const [result] = await eslint.lintText(code, { filePath });
+  return result!.messages.map(({ ruleId }) => ruleId);
+}
 
 it.each([
+  "import { S } from '@av/state';",
+  "import { closeRelief } from '@av/state';",
   "import { feed } from '@av/state';",
   "import { define as add } from '@av/state';",
   "import * as state from '@av/state';",
   "export { feed } from '@av/state';",
+  "export * from '@av/state';",
   "import { choose } from '@av/state/store';",
   "import { slider } from '../dom/touch.ts';",
-  "import { tool } from '../map/tools.ts';",
-  'S.t = 1;',
-  "S.map.layer = 'top';",
-  "const { map } = S; map.layer = 'top';",
-  "const map = S.map; map.layer = 'top';",
-  "S.map['layer'] = 'top';",
-  'S.t++;',
-  '[S.t] = [3];',
-  '({ t: S.t } = { t: 3 });',
-  'delete S.site;',
-  'Object.assign(map, { layer: null });',
-  'export const B = () => <button onClick={() => undefined} />;',
-  "void fetch('/v1/catalog');",
-  "localStorage.setItem('a', 'b');"
-])('a view does not contain %s', async code => {
-  expect(await problems(VIEW, code)).toEqual([expect.stringContaining('A view only draws')]);
-  expect(await problems('apps/web/src/launch/commands.ts', code.includes('<') ? '' : code)).toEqual([]);
+  "import { explain as label } from '../dom/touch.ts';",
+  "import { tool } from '../map/tools.ts';"
+])('keeps shared actions out of a view: %s', async code => {
+  expect(await problems(code)).toContain('no-restricted-imports');
+  expect(await problems(code, 'apps/web/src/launch/commands.ts')).not.toContain('no-restricted-imports');
+});
+
+it.each(['Object.assign(map, { layer: null });', "Reflect.set(map, 'layer', null);"])('keeps %s out of views', async code => {
+  expect(await problems(code)).toEqual(['no-restricted-properties']);
+  expect(await problems(code, 'apps/web/src/launch/commands.ts')).toEqual([]);
+});
+
+it('also prevents a view from importing the writer on demand', async () => {
+  expect(await problems("void import('@av/state');")).toContain('no-restricted-syntax');
+  expect(await problems("void import('@av/state/view');")).toEqual([]);
+});
+
+it.each(["void fetch('/v1/catalog');", "localStorage.setItem('a', 'b');", "sessionStorage.getItem('a');"])('keeps %s out of views', async code => {
+  expect(await problems(code)).toEqual(['no-restricted-globals']);
+  expect(await problems(code, 'apps/web/src/launch/commands.ts')).toEqual([]);
 });
 
 it.each([
-  "import { isOnline, S } from '@av/state'; export const t = isOnline() ? S.t : 0;",
-  'let n = 0; n++; n = 2;',
+  "import { isOnline, S } from '@av/state/view'; export const t = isOnline() ? S.t : 0;",
+  'export const B = () => <button onClick={() => undefined} />;',
+  'let n = 0; n++; n = 2; export { n };',
   'const next = [0, 1]; next[0] = 2;',
   'last.current = 1;',
   'el.scrollLeft = 10;',
   "days.style.transform = '';"
 ])('a view can contain %s', async code => {
-  expect(await problems(VIEW, code)).toEqual([]);
+  expect(await problems(code)).toEqual([]);
 });
 
-it.each(['map/scene', 'map/MapView'])('%s holds a canvas, and can change the state', async file => {
-  expect(await problems(`apps/web/src/${file}.tsx`, 'S.t = 1;')).toEqual([]);
+it('gives the map view the same read boundary as the other views', async () => {
+  const write = "import { setView } from '@av/state'; void setView;";
+  expect(await problems(write, 'apps/web/src/map/MapView.tsx')).toContain('no-restricted-imports');
+  expect(await problems(write, 'apps/web/src/map/stage.ts')).toEqual([]);
+});
+
+it.each([VIEW, 'apps/web/src/map/MapView.tsx', 'apps/web/src/launch/commands.ts'])('preserves web restrictions in %s', async file => {
+  expect(await problems('void caches; void indexedDB;', file)).toEqual(['no-restricted-globals', 'no-restricted-globals']);
+  expect(await problems("import '@av/preview';", file)).toContain('no-restricted-imports');
+});
+
+it('keeps writers in v1 wiring and the existing client restrictions in its views', async () => {
+  const leaf = 'apps/preview/src/features/point/point-card.tsx';
+  for (const symbol of ['PreviewStore', 'PreviewWriter', 'createPreviewStore']) {
+    const code = `import { ${symbol} as owner } from '../../stores/app-store';`;
+    expect(await problems(code, leaf)).toContain('no-restricted-imports');
+    expect(await problems(code, 'apps/preview/src/app/context.ts')).not.toContain('no-restricted-imports');
+  }
+  expect(await problems("import type { PreviewView } from '../../stores/app-store';", leaf)).not.toContain('no-restricted-imports');
+  for (const path of ['@av/web', '@av/forecast', '@av/contracts/models'])
+    expect(await problems(`import '${path}';`, leaf)).toContain('no-restricted-imports');
 });

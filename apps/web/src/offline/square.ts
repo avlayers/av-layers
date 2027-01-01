@@ -5,7 +5,7 @@ import { squareAround, type Box } from '@av/pilot';
 import { clamp } from '@av/air/math';
 import { clockNow, closeAll, dayLabel, dayOf, define, feed, isOnline, openPage, openPane, S } from '@av/state';
 import { drawn } from '@av/tokens';
-import { mapStage } from '../map/MapView.tsx';
+import { mapStage } from '../map/stage.ts';
 import { townNear } from '../map/near.ts';
 import { tool } from '../map/tools.ts';
 

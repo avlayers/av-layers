@@ -1,17 +1,146 @@
 /** The unified V2 3D view (`@av/route3d`): lifecycle, camera/compass/stand controls, route playback, and glide handoff. */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { blank, LOADING, ready } from '@av/feed';
 import { xy } from '@av/pilot';
+import { HOUR_METRES } from '@av/route3d/contract';
 import { assessAt, S } from '@av/state';
-import { mapStage } from '../src/map/MapView.tsx';
+import { isScreenLoading } from '../src/map/loading.ts';
+import { mapStage } from '../src/map/stage.ts';
 import { buildFlightTrack, elapsedForMetres, interpolateTrackByTime } from '../../../packages/route3d/src/track.ts';
 import { route3dController } from '../src/relief/bridge.ts';
 import { openView } from '../src/relief/open.ts';
-import { find, go, has, open, press, route3dStub, said, settle, tap } from './app.ts';
+import { changed, find, go, has, open, pass, press, route3dStub, said, settle, tap, use } from './app.ts';
 
 const compass = (): number =>
   Number(/rotate\((-?\d+)/.exec(find('[data-act=north] g').getAttribute('transform') ?? '')?.[1] ?? 0);
 
 describe('opens and closes', () => {
+  it('does not wait for the flat map overlay when rain is enabled in 3D', async () => {
+    await open();
+    S.map.cloud = false;
+    await go('relief');
+    S.map.rain = true;
+    await settle();
+    expect(isScreenLoading()).toBe(false);
+  });
+
+  it('distinguishes loading and partial airspace from a clear sky on points and routes', async () => {
+    use(changed({ airspace: () => LOADING }));
+    await open();
+    S.map.airspace = true;
+    await go('relief');
+    expect(find('.relief-lack').textContent).toContain('Loading airspace');
+    use(changed({ airspace: () => ready([], LOADING) }));
+    await settle();
+    expect(find('.relief-lack').textContent).toContain('Partial airspace');
+    S.map.airspace = false;
+    await settle();
+    expect(document.querySelector('.relief-lack')?.textContent ?? '').not.toContain('airspace');
+    S.map.airspace = true;
+    use(changed({ airspace: () => blank('failed') }));
+    await go('relief', 'route', 'route-load:stubai', 'relief');
+    expect(find('.relief-lack').textContent).toContain('No airspace data');
+    use(changed({ airspace: () => ready([]) }));
+    await settle();
+    expect(document.querySelector('.relief-lack')?.textContent ?? '').not.toContain('airspace');
+  });
+
+  it('warns while loaded walls wait for terrain, on bare ground and when terrain reloads', async () => {
+    await open('open:elfer');
+    S.map.airspace = true;
+    await go('relief');
+    const gap = () => document.querySelector('.relief-lack')?.textContent ?? '';
+    expect(route3dStub.data!.airspace.some(z => z.floorAgl || z.ceilingAgl)).toBe(true);
+    expect(gap()).toContain('Loading airspace');
+    route3dStub.callbacks!.onGround!('partial');
+    await settle();
+    expect(gap()).toContain('Partial airspace');
+    expect(gap()).not.toContain('No terrain data');
+    route3dStub.callbacks!.onGround!('ready');
+    await settle();
+    expect(gap()).not.toContain('airspace');
+    route3dStub.callbacks!.onGround!('loading');
+    await settle();
+    expect(gap()).toContain('Loading airspace');
+    route3dStub.callbacks!.onGround!('absent');
+    await settle();
+    expect(gap()).toContain('Partial airspace');
+    expect(gap()).toContain('No terrain data');
+  });
+
+  it('keeps the forecast and airspace gaps visible when the ground fails and recovers', async () => {
+    use(changed({ airspace: () => blank('failed'), week: () => blank('failed') }));
+    await open();
+    S.map.airspace = true;
+    await go('relief');
+    const gaps = () => find('.relief-lack').textContent;
+    expect(gaps()).toBe('No forecast · No airspace data');
+    route3dStub.callbacks!.onGround!('absent');
+    await settle();
+    expect(gaps()).toBe('No terrain data · No forecast · No airspace data');
+    S.map.airspace = false;
+    await settle();
+    expect(gaps()).toBe('No terrain data · No forecast');
+    route3dStub.callbacks!.onGround!('ready');
+    await settle();
+    expect(gaps()).toBe('No forecast');
+  });
+
+  it('omits an unknown map elevation and AGL lift until the ground loads, including at sea level', async () => {
+    use(changed({ relief: () => LOADING }));
+    await open();
+    S.above = true;
+    await go('relief');
+    expect(route3dStub.data?.turnpoints[0]?.distLabel).toBe('');
+    expect(route3dStub.data?.samples.every(s => s.topM === null)).toBe(true);
+    use(changed({ relief: () => ready({ at: () => 0 }) }));
+    await settle();
+    expect(route3dStub.data?.turnpoints[0]?.distLabel).toContain('0');
+  });
+
+  it('ends the full feed draw even when the 3D data is unchanged', async () => {
+    const calls: string[] = [];
+    use(changed({ beginDraw: () => calls.push('begin'), endDraw: () => calls.push('end') }));
+    await open('open:elfer', 'relief');
+    calls.length = 0;
+    await settle();
+    expect(calls).toEqual(['begin', 'end']);
+  });
+
+  it('stops the flat map clock before entering the point viewer', async () => {
+    await open('play');
+    expect(S.play).toBe(true);
+    await go('relief');
+    expect(S.play).toBe(false);
+    await go('relief');
+    const t = S.t;
+    await pass(1000);
+    expect([S.play, S.t]).toEqual([false, t]);
+  });
+
+  it('keeps viewer ticks playing and pauses on a keyboard hour or a new day', async () => {
+    await open('open:elfer', 'relief', 'relief-play');
+    const tick = route3dStub.callbacks!.onMetresChange!;
+    const first = route3dStub.metres;
+    const t = S.t;
+    tick(first + HOUR_METRES, 0);
+    await settle();
+    expect([S.t, route3dStub.playing]).toEqual([t + 1, true]);
+    await press('ArrowRight');
+    expect([S.t, route3dStub.playing, route3dStub.metres]).toEqual([t + 2, false, first + 2 * HOUR_METRES]);
+    tick(first + HOUR_METRES + 1, 0);
+    await settle();
+    expect(S.t).toBe(t + 2);
+    await go('relief-play', 'day:3');
+    expect([S.t, route3dStub.playing]).toEqual([t + 2 + 72, false]);
+    tick(first + 1, 0);
+    await settle();
+    expect(S.t).toBe(t + 2 + 72);
+    const hour = route3dStub.data!.anchors.find(a => a.id.startsWith('hr-'))!;
+    await go(`relief-anchor:${hour.id}`);
+    expect([S.t, route3dStub.metres]).toEqual([Number(hour.id.slice(3)), hour.metres]);
+  });
+
   it('opens and closes via the 3D button and back navigation, covering the flat map cleanly', async () => {
     await open('open:elfer', 'relief');
     expect([S.relief, mapStage()!.marks.inert, has('.route3d-stage')]).toEqual(['open', true, true]);
@@ -149,6 +278,27 @@ describe('route 3D fly-along & glide handoff', () => {
     expect(S.relief).toBeNull();
   });
 
+  it('hands a playing route to 3D and stops it when closing', async () => {
+    await open('route', 'route-load:stubai', 'play');
+    expect(S.play).toBe(true);
+    await go('relief');
+    expect([S.play, route3dStub.playing]).toEqual([true, true]);
+    await go('relief');
+    await pass(1000);
+    expect(S.play).toBe(false);
+  });
+
+  it('ends a 3D flight with its controller, leaving the flat map ready to play', async () => {
+    await open('route', 'route-load:stubai', 'relief');
+    await tap('.r3d-play');
+    expect(S.play).toBe(true);
+    await go('relief');
+    await pass(1000);
+    expect([S.play, route3dStub.disposed]).toEqual([false, true]);
+    await go('play');
+    expect(S.play).toBe(true);
+  });
+
   it('moves the wing with the 2D line and flies over every turnpoint', async () => {
     await open('route', 'route-load:stubai', 'relief');
     const { samples, turnpoints } = route3dStub.data!;
@@ -203,12 +353,19 @@ describe('route 3D fly-along & glide handoff', () => {
     await open('route', 'route-load:stubai', 'relief');
     const at = { metres: 0, timeMs: 0, groundM: 1000, groundSpeedMps: 10, headingDeg: 0, courseDeg: 0, varioMps: null };
     const still = { glideRatio: null, windSpeedMps: 3, windFromDeg: 180, verdict: 'ok' as const };
+    await pass(200);
+    const measure = vi.spyOn(mapStage()!, 'measure');
     const strip = async (altM: number) => {
       route3dStub.callbacks!.onTelemetry!({ ...at, ...still, altM, aglM: altM - 1000, phase: 'thermal' });
-      await settle();
+      await pass(100);
       return find('.r3d-strip').textContent;
     };
-    expect(await strip(1500)).not.toBe(await strip(2500));
+    try {
+      expect(await strip(1500)).not.toBe(await strip(2500));
+      expect(measure).not.toHaveBeenCalled();
+    } finally {
+      measure.mockRestore();
+    }
   });
 
   it('passes glide path and draped ground overlay in Glide 3D mode without NaN elevations', async () => {

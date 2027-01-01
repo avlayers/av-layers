@@ -12,7 +12,16 @@ export interface Touch {
   readonly dy: number;
   readonly clientX: number;
 }
+/** Snapshot just the fields owned by one gesture, before its first move. */
+export function rollback<T extends object, K extends keyof T>(target: T, ...keys: K[]): () => void {
+  const before = keys.map(key => [key, target[key]] as const);
+  return () => {
+    for (const [key, value] of before) target[key] = value;
+  };
+}
 export interface Slider {
+  /** Returns the undo for a system-cancelled touch. */
+  snapshot?(arg: string): () => void;
   /** Without it the start counts as the first move. */
   start?(touch: Touch): void;
   move(touch: Touch): void;

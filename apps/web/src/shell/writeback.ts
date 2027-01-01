@@ -3,6 +3,7 @@ import { loadWithRetry } from '@av/feed';
 import { beforeDraw, clockNow, invalidate, isMapMoving, render, reset, routeRun, S, toast, watch } from '@av/state';
 import { save, stopSaving, syncWindows, type Store } from '@av/state/store';
 import { WIPE_KEY } from '@av/versions';
+import { isSliding } from './input/index.ts';
 
 const REST_MS = 260;
 type WriteLink = typeof import('@av/state/link/write').writeLink;
@@ -12,16 +13,31 @@ export function writeBack(root: HTMLElement, store: Store | null): void {
   /* no first paint writes a link: the writer loads with the first change, and the address keeps the opened link until then */
   let writeLink: WriteLink | undefined;
   let loading: Promise<void> | undefined;
+  const refresh = (): void => {
+    invalidate();
+    render();
+  };
+  let missed = false;
+  const follow = (): void => {
+    missed = document.hidden || isSliding();
+    if (!missed && syncWindows(store)) refresh();
+  };
   const write = (): void => {
+    if (missed) follow();
     waiting = undefined;
-    if (!save(store)) toast('save', 'Saving failed on this device');
+    if (!save(store, refresh)) toast('save', 'Saving failed on this device');
     /* the address of an opened link stays as it is */
     if (S.full === 'shared' || S.full === 'pickup') return;
     const run = routeRun();
     pending = run === undefined;
     if (pending) return;
-    if (writeLink) history.replaceState(history.state, '', `${location.pathname}${writeLink(S, clockNow(), { run })}`);
-    else void loading!.then(soon);
+    if (!writeLink) return void loading!.then(soon);
+    const address = `${location.pathname}${writeLink(S, clockNow(), { run })}`;
+    try {
+      history.replaceState(history.state, '', address);
+    } catch {
+      /* Rate-limited. The next change writes the current address. */
+    }
   };
   function soon(): void {
     clearTimeout(waiting);
@@ -29,14 +45,8 @@ export function writeBack(root: HTMLElement, store: Store | null): void {
       writeLink = loaded;
     });
     /* until the map has come to rest, after a throw or on its way back */
-    waiting = setTimeout(() => (isMapMoving() ? soon : write)(), REST_MS);
+    waiting = setTimeout(() => (isMapMoving() || isSliding() ? soon : write)(), REST_MS);
   }
-  const follow = (): void => {
-    if (!document.hidden && syncWindows(store)) {
-      invalidate();
-      render();
-    }
-  };
   // Keep the original URL until the departure forecast resolves, even on a slow cold load.
   beforeDraw(() => {
     if (pending && routeRun() !== undefined) {
@@ -56,7 +66,8 @@ export function writeBack(root: HTMLElement, store: Store | null): void {
   });
   document.addEventListener('visibilitychange', follow);
   /* gestures and sliders change the state without a command */
-  root.addEventListener('pointerup', soon);
+  addEventListener('pointerup', soon);
+  addEventListener('pointercancel', soon);
   root.addEventListener('keyup', soon);
   root.addEventListener('wheel', soon, { passive: true });
   addEventListener('pagehide', () => {

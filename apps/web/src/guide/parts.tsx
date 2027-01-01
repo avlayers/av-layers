@@ -2,7 +2,7 @@
 import type { ComponentChildren } from 'preact';
 import { fillQuantities } from '@av/pilot';
 import { drawing } from '@av/sky/svg';
-import { format } from '@av/state';
+import { format } from '@av/state/view';
 import type { IconRef } from '@av/tokens/icons';
 import { Icon, Svg } from '@av/ui';
 import { barbSamples, type Entry } from '@av/charts';

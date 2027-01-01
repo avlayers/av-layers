@@ -43,13 +43,15 @@ export const PLACES: Entry = {
   formerKey: LEGACY_PLACES_KEY,
   isShared: true,
   isUserData: true,
+  merge: rows.merge(placeId),
   write: () => rows.write(S.saved.map(spot => ({ ...stored.get(placeId(spot)), ...rowOf(spot) }))),
   read(text) {
     const places = rows.read(text);
     stored = new Map(places.map(place => [placeId(place), place]));
     const known = new Map(S.saved.map(spot => [placeId(spot), spot]));
     S.saved = places.map(place => {
-      const spot = known.get(placeId(place)) ?? placeholder(place);
+      const spot = known.get(placeId(place));
+      if (!spot || (spot.kind === 'pin') !== (place.own === true)) return placeholder(place);
       return spot.name === place.name ? spot : { ...spot, name: place.name };
     });
   }

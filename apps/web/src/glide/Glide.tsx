@@ -1,7 +1,7 @@
 /** The glide pane: the path over the ground from the side, the needed and the available glide ratio, and the settings. */
 import { UNKNOWN } from '@av/air';
 import { signed, type Glide as Line } from '@av/pilot';
-import { format, hasRouteBelow, isShort, isWide, S, type Command } from '@av/state';
+import { format, hasRouteBelow, isShort, isWide, S, type Command } from '@av/state/view';
 import { IconButton, Loading, Svg } from '@av/ui';
 import { Head, judged } from '../parts/Head.tsx';
 import { useBeat } from '../parts/hooks.ts';

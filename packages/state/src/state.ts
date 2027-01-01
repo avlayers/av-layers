@@ -157,19 +157,9 @@ export interface RouteState {
   /** Earlier versions for undo, newest last. */
   history: readonly RouteStep[];
 }
-export interface RouteStep {
-  readonly controlled?: XcEstimate['controlled'];
-  readonly points: readonly Pos[];
-  readonly along: number | null;
-  readonly speed: number;
-  readonly overGround: boolean;
-  readonly own: Pick<RouteState, 'speed' | 'overGround'> | null;
-  readonly legSpeeds: readonly number[] | null;
-  readonly launchDwellS: number;
-  readonly scheduledStartMs: number | null;
-  readonly scheduledRun: Pick<Run, 'model' | 'cycle' | 'buildId'> | null;
-  readonly scheduledPolar: XcPolar | null;
-  readonly suggestedMode: XcMode | null;
+type RouteInteraction = 'selected' | 'drawing' | 'isDragged' | 'includeControlled' | 'history';
+/** Undo stores the line, its chosen start and its schedule. Interaction state stays in the pane. */
+export interface RouteStep extends Readonly<Omit<RouteState, RouteInteraction>> {
   /** Restored only when the step changed time (e.g. applying a suggested XC task). */
   readonly t?: number;
   /** The saved route that this step deleted. */
@@ -444,20 +434,6 @@ export const S: State = initial();
 export const assign = <T extends object>(target: T, values: Partial<T>): void => {
   Object.assign(target, values);
 };
-/** Remembers the state. The returned function puts it back, after a touch that the system has cancelled. */
-export function remembered(): () => void {
-  const { map, glide, route, xc } = S;
-  const before = { all: { ...S }, map: { ...map }, glide: { ...glide }, route: { ...route }, xc: { ...xc } };
-  return () => {
-    /* the film has stopped, and a message may be over by now */
-    const { play, message } = S;
-    assign(S, { ...before.all, play, message, xc: before.xc });
-    /* these are changed in place */
-    assign(S.map, before.map);
-    assign(S.glide, before.glide);
-    assign(S.route, before.route);
-  };
-}
 /** Puts everything back to how a first visit starts, then applies `change`. @internal */
 export function reset(change: Partial<State> = {}): void {
   /* the map on the page reads this object, so it is not replaced */

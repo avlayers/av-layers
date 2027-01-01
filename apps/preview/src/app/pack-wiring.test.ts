@@ -74,10 +74,10 @@ describe('createPackWiring startup gating', () => {
     const hint = vi.fn();
     let reportProgress: PackSessionDeps['progress'] | null = null;
     const load = vi.fn(async () => ({
-      createPackSession: (sessionDeps: PackSessionDeps) => {
+      createPackSession: vi.fn((sessionDeps: PackSessionDeps) => {
         reportProgress = sessionDeps.progress;
         return { toggle() {}, escape: () => false, sync, retitle, retry: async () => {}, resume };
-      }
+      })
     }));
     const emitPacks = (ids: string[]) => {
       reportProgress?.(null, false, ids.length > 0, new Map(ids.map(id => [id, { status: 'whole' as const }])), new Set());
@@ -98,6 +98,45 @@ describe('createPackWiring startup gating', () => {
     });
     return { wiring, load, sync, retitle, resume, hint, emitPacks, emitProgress, controller, win, doc, nav, stored };
   }
+
+  it('updates a held route even when its status is unchanged and observes other tabs', async () => {
+    const { wiring, controller, win, stored, load } = await setup({ offlineRoute: 'starting' });
+    const { routeDownload, ROUTE_PACK } = await import('./pack-wiring');
+    expect(routeDownload('starting').offline).toBe(true);
+    await wiring.toggle();
+    const module = await load.mock.results[0]!.value;
+    const progress = module.createPackSession.mock.calls[0]![0].progress;
+    for (const route of ['A', 'B']) {
+      stored.set('av.route.offline', route);
+      win.dispatchEvent(Object.assign(new Event('storage'), { key: 'av.route.offline' }));
+      expect(routeDownload(route)).toEqual({ offline: true, offlinePack: null });
+      progress(null, false, true, new Map([[ROUTE_PACK, { status: 'whole', route }]]), new Set());
+      expect(routeDownload(route).offlinePack?.route).toBe(route);
+    }
+    controller.abort();
+  });
+
+  it('allows another attempt after pack session initialization throws', async () => {
+    const { wiring, controller, load, hint, retitle } = await setup();
+    load.mockResolvedValueOnce({ createPackSession: vi.fn(() => { throw new Error('unavailable'); }) });
+    await wiring.toggle();
+    expect(hint).toHaveBeenCalledOnce();
+    await wiring.toggle();
+    expect(load).toHaveBeenCalledTimes(2);
+    wiring.retitle();
+    await waitFor(() => expect(retitle).toHaveBeenCalledOnce());
+    controller.abort();
+  });
+
+  it('does not create a pack session if the app was removed during import', async () => {
+    const { wiring, controller, load, hint } = await setup({});
+    const opened = wiring.toggle();
+    controller.abort();
+    const module = await load.mock.results[0]!.value;
+    await opened;
+    expect(module.createPackSession).not.toHaveBeenCalled();
+    expect(hint).not.toHaveBeenCalled();
+  });
 
   it('bounds the default startup wait to PRESENTED_WAIT_MS when av:presented never fires', async () => {
     vi.useFakeTimers();

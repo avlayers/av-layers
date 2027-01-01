@@ -2,7 +2,7 @@
 import type { WindHeight as Height } from '@av/feed';
 import { clamp } from '@av/air/math';
 import { render, S } from '@av/state';
-import { slider } from '../dom/touch.ts';
+import { rollback, slider } from '../dom/touch.ts';
 import { heightAbove, heightBeside, RANGE, reference, setHeight } from './height.ts';
 
 /** Height of its two ends, which select the top of the lift and the surface, px. */
@@ -22,6 +22,14 @@ function heightAt(y: number, h: number): Height {
   return heightAbove(from + share ** (1 / power) * (to - from));
 }
 slider('height', {
+  snapshot() {
+    const probe = rollback(S, 'probe');
+    const height = rollback(S.map, 'height');
+    return () => {
+      height();
+      probe();
+    };
+  },
   move({ y, el }) {
     const h = el.offsetHeight;
     setHeight(heightAt(y * h, h));

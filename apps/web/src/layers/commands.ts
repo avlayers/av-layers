@@ -17,7 +17,7 @@ import {
 } from '@av/state';
 import { choose } from '@av/state/store';
 import { land, plainLand } from '@av/tokens';
-import { inSteps, slider } from '../dom/touch.ts';
+import { inSteps, rollback, slider } from '../dom/touch.ts';
 import { COLOURS, type Colour } from '../map/layers.ts';
 import { mapStyles } from '../map/photo.ts';
 import { turnHeights } from './height.ts';
@@ -112,7 +112,14 @@ define({
 
 /** Length of a swipe to the next layer, px. */
 const SWIPE = 52;
-slider(
-  'key',
-  inSteps(SWIPE, steps => act(`next-layer:${-Math.sign(steps)}`))
-);
+slider('key', {
+  snapshot() {
+    const previous = before;
+    const layer = rollback(S.map, 'layer', 'hidesLayer', 'wind', 'flow');
+    return () => {
+      before = previous;
+      layer();
+    };
+  },
+  ...inSteps(SWIPE, steps => act(`next-layer:${-Math.sign(steps)}`))
+});

@@ -2,7 +2,7 @@
 import type { WindHeight as Height } from '@av/feed';
 import { f } from '@av/air/math';
 import { asSlider, drawing, path, placed, words } from '@av/sky/svg';
-import { format, frame, isIn3d, isLandscape, isWindShown, S } from '@av/state';
+import { format, frame, isIn3d, isLandscape, isWindShown, S } from '@av/state/view';
 import { Svg } from '@av/ui';
 import { wing } from '@av/charts';
 import { belowButtons } from '../map/camera.ts';

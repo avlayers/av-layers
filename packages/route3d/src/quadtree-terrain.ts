@@ -548,7 +548,12 @@ export class QuadtreeTerrain {
     );
   }
 
+  /** The camera and mesh need a position even where the terrain is missing. */
   sampleElevationM(lat: number, lon: number): number {
+    return this.knownElevationM(lat, lon) ?? 500;
+  }
+
+  knownElevationM(lat: number, lon: number): number | null {
     const fx = lonToTileX(lon, DEM_Z_MAX);
     const fy = latToTileY(lat, DEM_Z_MAX);
     const tx = Math.floor(fx);
@@ -567,7 +572,7 @@ export class QuadtreeTerrain {
     // A held tile's coordinates are not negative.
     if (dem) return this.sampleFromDemTile(dem, (fx / 2 ** (DEM_Z_MAX - z)) % 1, (fy / 2 ** (DEM_Z_MAX - z)) % 1);
     const fb = this.fallbackElevation()?.(lat, lon);
-    return fb !== null && fb !== undefined && Number.isFinite(fb) ? Math.max(0, fb) : 500;
+    return fb !== null && fb !== undefined && Number.isFinite(fb) ? Math.max(0, fb) : null;
   }
 
   /** Runs `again` once `node`'s wait is over and there is a network. */

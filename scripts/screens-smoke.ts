@@ -17,7 +17,11 @@ const SIZES = [
 ] as const;
 /** The objects that `demo.html` provides to scripts. */
 interface Demo {
-  readonly S: { readonly routes: unknown; readonly message: { readonly words: string; readonly done: boolean } | null };
+  readonly S: {
+    readonly t: number;
+    readonly routes: unknown;
+    readonly message: { readonly words: string; readonly done: boolean } | null;
+  };
   act(text: string): void;
   isCommand(text: string): boolean;
   follow(search: string): void;
@@ -196,6 +200,19 @@ async function checkOn(size: (typeof SIZES)[number], browser: Browser, url: stri
     for (const check of [cutOff, covered, stuck, resized])
       for (const problem of await page.evaluate(check)) add(problem);
     if (!isPhone) for (const problem of await clickOnSliders(page)) add(problem);
+    if (name === 'windgram') {
+      const hour = await demo.evaluate(app => app.S.t);
+      await page.locator('[role=tab][data-act="page:windgram"]').press('ArrowRight');
+      await page.locator('[data-act="page:meteogram"][aria-selected=true]:focus').waitFor();
+      if ((await demo.evaluate(app => app.S.t)) !== hour) add('Moving between chart tabs changed the hour');
+    }
+    if (isPhone && name === 'route') {
+      await run('later:-2'); // Stubai has a cloud warning at 10:00.
+      const warning = page.locator('.values [data-act^="route-at:"]').first();
+      const metres = (await warning.getAttribute('data-act'))!.split(':')[1];
+      await warning.locator('.sign').tap();
+      await page.locator(`.route-side[aria-valuenow="${metres}"]`).waitFor();
+    }
   }
   await page.close();
   return problems;

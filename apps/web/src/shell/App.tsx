@@ -13,7 +13,7 @@ import {
   paneWidth,
   S,
   type Message
-} from '@av/state';
+} from '@av/state/view';
 import { land } from '@av/tokens';
 import { Icon, Loading } from '@av/ui';
 import { MapView } from '../map/MapView.tsx';

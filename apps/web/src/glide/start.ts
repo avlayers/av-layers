@@ -1,5 +1,5 @@
 /** The start of a glide. */
-import { missing, ready, valueOf, type Reading } from '@av/feed';
+import { blank, missing, ready, valueOf, type Reading } from '@av/feed';
 import {
   boxAround,
   distance,
@@ -81,7 +81,11 @@ function launchUnder({ at, spot }: NonNullable<typeof S.glide.from>): Reading<Sp
 /** The launch or ground the glide is waiting for; null without a start. */
 export function glideGround(): Reading<unknown> | null {
   const { from } = S.glide;
-  return from && (missing(launchUnder(from)) ?? reliefAround(from.at));
+  if (!from) return null;
+  const ground = missing(launchUnder(from)) ?? reliefAround(from.at);
+  // Surrounding tiles can be ready while the start itself is missing.
+  if (ground.state === 'ready' && ground.value.at(...from.at) === null) return ground.rest ?? blank('failed');
+  return ground;
 }
 /** The launch or the slope at a place. Null while loading. */
 function placeUnder(at: Pos, launch: Spot | null): Spot | null {

@@ -47,7 +47,9 @@ export function xcLegend(
   };
 }
 
-function XcKeyControls({ intent, commands }: { readonly intent: PreviewIntent; readonly commands: PreviewCommands }) {
+export type XcKeyCommands = Pick<PreviewCommands, 'setXcPolar' | 'setXcShape' | 'setXcWindow'>;
+
+function XcKeyControls({ intent, commands }: { readonly intent: PreviewIntent; readonly commands: XcKeyCommands }) {
   const xc = resolveXcSettings(intent);
   return (
     <>
@@ -63,7 +65,7 @@ function XcKeyControls({ intent, commands }: { readonly intent: PreviewIntent; r
 
 export function xcKey(intent: Parameters<typeof xcLegend>[0], xcFailed?: XcFailureState): {
   model: LegendModel;
-  Ctrl: ComponentType<{ readonly intent: PreviewIntent; readonly commands: PreviewCommands }>;
+  Ctrl: ComponentType<{ readonly intent: PreviewIntent; readonly commands: XcKeyCommands }>;
   note: string;
 } {
   return { model: xcLegend(intent), Ctrl: XcKeyControls, note: xcStatusFor(true, xcFailed) ?? '' };

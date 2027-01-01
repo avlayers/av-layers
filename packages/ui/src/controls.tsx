@@ -145,6 +145,7 @@ export function Segments<T extends string>({
           key={option.value}
           role="radio"
           aria-checked={option.value === value}
+          tabIndex={option.value === value ? 0 : -1}
           aria-label={option.label}
           data-act={act(option.value)}
         >

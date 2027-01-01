@@ -2,7 +2,7 @@
 import { valueOf } from '@av/feed';
 import { compass } from '@av/air/math';
 import { define, openPane, positionIn, render, S } from '@av/state';
-import { slider } from '../dom/touch.ts';
+import { rollback, slider } from '../dom/touch.ts';
 import { cutNow, zoneIn } from './cut.ts';
 
 const pick = (id: string): void => {
@@ -32,6 +32,7 @@ export const turnTo = (degrees: number): void => {
   if (S.zone) S.zone = { ...S.zone, azimuth: (Math.round(degrees / TURN) * TURN + 360) % 360 };
 };
 slider('azimuth', {
+  snapshot: () => rollback(S, 'zone'),
   move({ x, y }) {
     turnTo(compass(x - 0.5, 0.5 - y));
     render();

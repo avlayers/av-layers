@@ -1,6 +1,8 @@
 /** The versions of the app that a deploy serves. scripts/fronts.ts writes the list; the settings of every version show it (docs/swap.md). */
+const NAMES = ['v1', 'v2'] as const;
+export type Front = (typeof NAMES)[number];
 export interface AppVersion {
-  readonly name: string;
+  readonly name: Front;
   /** Its address, `/` for the one in front. */
   readonly path: string;
 }
@@ -80,10 +82,24 @@ export function formatGlidePolar(polar: GlidePolarTuple): string {
   return polar.map((value, i) => String(roundPolar(value, i))).join(',');
 }
 
-/** Empty without a connection, and where a page is served in place of the list, as in a development server. */
-export const loadVersions = (): Promise<readonly AppVersion[]> =>
-  fetch(`/${VERSIONS_FILE}`)
-    .then(response => response.json() as Promise<readonly AppVersion[]>)
-    .catch(() => []);
+/** The deployment writes this list oldest first. Both clients accept only a complete deployment. */
+export const versionsWith = (front: Front): readonly AppVersion[] =>
+  NAMES.map(name => ({ name, path: name === front ? '/' : `/${name}/` }));
+
+export async function loadVersions(): Promise<readonly AppVersion[]> {
+  try {
+    const response = await fetch(`/${VERSIONS_FILE}`);
+    if (!response.ok) return [];
+    const data: unknown = await response.json();
+    if (!Array.isArray(data) || data.length !== NAMES.length) return [];
+    for (const front of NAMES) {
+      const versions = versionsWith(front);
+      if (versions.every(({ name, path }, i) => data[i]?.name === name && data[i]?.path === path)) return versions;
+    }
+    return [];
+  } catch {
+    return [];
+  }
+}
 
 export { linkAltitudeM } from './altitude.ts';

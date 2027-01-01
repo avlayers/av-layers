@@ -2,18 +2,17 @@
 import { forecastPlace, middle, momentText, msOf, runAt, S } from '@av/state';
 import { CONTACT } from '../contact.ts';
 
-/** An email with the open view, its forecast and the browser. */
+/** Read the current view directly. Its URL may be stale and contain private coordinates or a route. */
 export function reportLink(): string {
-  const { site, t } = S;
+  const { pane, page, t } = S;
   const run = runAt(forecastPlace() ?? middle(), t);
   const fields = new URLSearchParams({
-    subject: ['Windmark', site?.name, momentText(msOf(t))].filter(Boolean).join(', '),
+    subject: `Windmark, ${momentText(msOf(t))}`,
     body: [
       '',
       '',
-      location.href,
-      run ? `${run.name}, ${new Date(run.forced).toISOString()}` : 'No forecast',
-      navigator.userAgent
+      [pane ?? 'map', page].filter(Boolean).join(' / '),
+      run ? `${run.name}, ${new Date(run.forced).toISOString()}` : 'No forecast'
     ].join('\n')
   });
   /* mail apps do not read a plus as a space */

@@ -2,9 +2,9 @@
 import { FORECAST_CREDITS } from '@av/contracts/credits';
 import { daysOf, type Run } from '@av/feed';
 import type { Credit } from '@av/map';
-import { isInvented, momentText, runsAtMiddle } from '@av/state';
+import { isInvented, momentText, runsAtMiddle } from '@av/state/view';
 import { Icon } from '@av/ui';
-import { mapStage } from '../../map/MapView.tsx';
+import { mapStage } from '../../map/stage.ts';
 import { photoCredits } from '../../map/photo.ts';
 import { PageHead } from '../../parts/Head.tsx';
 import { LinkLine } from '../../parts/Line.tsx';

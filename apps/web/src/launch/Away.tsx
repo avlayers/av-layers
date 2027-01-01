@@ -1,6 +1,6 @@
 /** The button back to the open place, with an arrow to it, while the place is outside of the picture. */
 import { bearing, type Pos } from '@av/pilot';
-import { isIn3d, isInView, S, viewNorth } from '@av/state';
+import { isIn3d, isInView, S, viewNorth } from '@av/state/view';
 import { Fab, Icon } from '@av/ui';
 import { inSight } from '../map/camera.ts';
 import { paneIcons } from '@av/tokens/pane-icons';
