@@ -72,11 +72,11 @@ describe('a chart', () => {
       await open('open:elfer', `page:${page}`, 'step');
       const story = find('.story');
       Object.defineProperty(story, 'scrollHeight', { value: 3000 });
-      finger(find(`[data-section=${page}] [data-grip]`))
-        .down(200, 500)
-        .to(201, 480)
-        .to(202, 300)
-        .up();
+      const ring = () => find(`[data-section=${page}] [data-grip]`);
+      const cursor = ring();
+      finger(cursor).down(200, 500).to(201, 480).to(202, 300).up();
+      await settle();
+      expect(ring()).toBe(cursor);
       expect([S.tall, S.probe! > S.site!.alt], page).toEqual([true, true]);
     }
   });
@@ -118,6 +118,21 @@ describe('a chart', () => {
     pointer(root, 'pointermove', 220, 202);
     pointer(root, 'pointerup', 220, 202);
     expect(S.t).toBe(t);
+  });
+  it('never continues a drag on a new chart with the same slider name', async () => {
+    await open('open:elfer', 'page:meteogram');
+    const old = chart();
+    finger(old).down(100, 200).to(180, 202);
+    await go('close');
+    await go('open:elfer', 'page:meteogram');
+    expect(old.isConnected).toBe(false);
+    expect(chart().dataset['slide']).toBe(old.dataset['slide']);
+    const { t } = S;
+    pointer(root, 'pointermove', 380, 202);
+    pointer(root, 'pointerup', 380, 202);
+    expect(S.t).toBe(t);
+    finger(chart()).down(320, 200).up();
+    expect(S.t).not.toBe(t);
   });
   it('scrolls by touch and changes the time with the mouse in the wide layout', async () => {
     resize(DESKTOP);
@@ -266,13 +281,32 @@ describe('a slider', () => {
   it('follows the finger during redraws', async () => {
     await open('open:elfer', 'glide', 'tap:195912,129480');
     const { startHeight } = S.glide;
-    const pull = finger(find('[data-slide="glide-start"]')).down(380, 500);
+    const grip = find('[data-slide="glide-start"]');
+    const pull = finger(grip).down(380, 500);
     for (const y of [490, 470, 450]) {
       pull.to(380, y);
       await settle();
+      expect(grip.isConnected).toBe(true);
+      expect(grip.getAttribute('aria-valuenow')).toBe(String(Math.round(S.glide.startHeight)));
     }
     pull.up();
     expect([S.glide.startHeight > startHeight, S.glide.startHeight < startHeight + 400]).toEqual([true, true]);
+  });
+  it('does not follow a replaced dial and still rolls back the original edit on cancellation', async () => {
+    await open('open:elfer', 'glide');
+    const ratio = S.wing.ratio;
+    const dial = find('[data-slide="dial:ratio"]');
+    finger(dial).down(20, 720).to(95, 720);
+    const during = S.wing.ratio;
+    expect(during).not.toBe(ratio);
+    await go('close');
+    await go('open:elfer', 'glide');
+    expect(dial.isConnected).toBe(false);
+    const other = find('[data-slide="dial:ratio"]');
+    pointer(other, 'pointermove', 180, 720);
+    expect(S.wing.ratio).toBe(during);
+    pointer(other, 'pointercancel', 180, 720);
+    expect(S.wing.ratio).toBe(ratio);
   });
   it('turns the cut through the airspace to the side of the compass that is touched', async () => {
     await open('open:elfer', 'zone:');

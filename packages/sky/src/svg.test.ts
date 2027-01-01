@@ -26,3 +26,13 @@ it('draws a gradient from top to bottom, or between two points', () => {
   expect(gradient('a', [['top', 0]])).toContain('id="a" x1="0" x2="0" y1="0" y2="1"');
   expect(gradient('a', [['top', 0]], { x2: 40 })).toContain('gradientUnits="userSpaceOnUse" x1="0" x2="40"');
 });
+
+it('keeps classes, paths, keys and local references inside their attributes', () => {
+  const text = 'A"><b> &amp;';
+  const safe = 'A&quot;&gt;&lt;b&gt; &amp;amp;';
+  const art = path(text, text, { [text]: true, 'x:1;y': 1, constructor: 'text', fill: 'a)&"b' });
+  expect(art).toBe(`<path class="${safe}" data-constructor="text" fill="url(#a%29%26%22b)" d="${safe}"/>`);
+  expect(gradient('a)&"b', [[text, 0]])).toContain('id="a)&amp;&quot;b"');
+  const inside = drawing('', { width: 5, height: 5 }, art);
+  expect(drawing('', { width: 10, height: 10, label: text }, inside)).toContain(`aria-label="${safe}">${inside}</svg>`);
+});

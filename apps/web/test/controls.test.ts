@@ -67,7 +67,7 @@ it('keeps the covered windgram and controls of a folded pane outside the tab ord
 it('steps the sounding height within its limits and names the reference', async () => {
   await open('open:elfer', 'page:sounding');
   const height = cursorOver(S.site!);
-  const slider = find('[data-slide^="column:"][role=slider]');
+  const slider = find('[data-slide^="column:"] [role=slider]');
   slider.focus();
   await press('ArrowUp');
   expect(S.probe).toBe(height + 50);
@@ -82,4 +82,27 @@ it('steps the sounding height within its limits and names the reference', async 
   await settle();
   await press('ArrowDown');
   expect(S.probe).toBe(Number(slider.getAttribute('aria-valuemin')));
+});
+
+it('keeps focus and updates the slider value on repeated steps in a drawing', async () => {
+  await open('open:elfer', 'glide', 'tap:195912,129480');
+  const step = async (id: string, key: string, value: () => number) => {
+    const grip = find(`[data-slide="${id}"]`);
+    expect(grip.parentElement!.closest('[role=slider],[role=button],[role=img],[aria-hidden=true]')).toBeNull();
+    const name = grip.getAttribute('aria-label');
+    expect(name).toBeTruthy();
+    grip.focus();
+    for (let i = 0; i < 3; i++) {
+      const was = value();
+      await press(key);
+      expect(value()).not.toBe(was);
+      expect(grip.isConnected && document.activeElement === grip).toBe(true);
+      expect(grip.getAttribute('aria-label')).toBe(name);
+      expect(grip.getAttribute('aria-valuenow')).toBe(String(value()));
+      expect(grip.getAttribute('aria-valuetext')).toBeTruthy();
+    }
+  };
+  await step('glide-start', 'ArrowUp', () => Math.round(S.glide.startHeight));
+  await open('open:elfer', 'zone:');
+  await step('azimuth', 'ArrowRight', () => S.zone!.azimuth);
 });

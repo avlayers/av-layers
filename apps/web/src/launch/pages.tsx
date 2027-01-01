@@ -1,5 +1,6 @@
 /** The pages of a launch. */
 import type { ComponentType } from 'preact';
+import type { Hits } from '@av/sky/svg';
 import type { Spot } from '@av/pilot';
 import { isLandscape, LAUNCH_PAGES, type LaunchPage } from '@av/state/view';
 import { Svg } from '@av/ui';
@@ -20,7 +21,10 @@ interface PageView {
   readonly label: string;
   readonly Body: ComponentType<PageProps>;
 }
-const Meteogram = ({ spot, w }: PageProps) => <Svg of={meteogram(spot, w)} />;
+function Meteogram({ spot, w }: PageProps) {
+  const hits: Hits = [];
+  return <Svg of={meteogram(spot, w, hits)} hits={hits} />;
+}
 const PAGES: Readonly<Record<LaunchPage, PageView>> = {
   windgram: { name: 'Windgram', label: 'Wind, thermals and cloud by height', Body: Sky },
   meteogram: { name: 'Meteogram', label: 'Hourly values and limits', Body: Meteogram },

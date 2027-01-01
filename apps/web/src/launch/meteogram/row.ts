@@ -1,7 +1,7 @@
 /** The rows of the meteogram. */
 import type { CheckId, Spot, Verdict } from '@av/pilot';
 import { shapes } from '@av/sky';
-import { circle, rect, words } from '@av/sky/svg';
+import { circle, rect, words, type Hits } from '@av/sky/svg';
 import { NOTHING_THERE, type Assessment } from '@av/state';
 import type { IconRef } from '@av/tokens/icons';
 import { blankAt } from '@av/ui';
@@ -11,6 +11,7 @@ import { dots } from '../../paint/hills.ts';
 import { valueWidth, type Value } from './value.ts';
 
 export interface Day {
+  readonly hits?: Hits | undefined;
   readonly spot: Spot;
   /** Midnight in hours of the app's clock. */
   readonly midnight: number;

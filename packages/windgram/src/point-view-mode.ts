@@ -5,17 +5,6 @@ export type PointViewMode = '1d' | '3d';
 export const DEFAULT_POINT_VIEW_MODE: PointViewMode = '3d';
 export const DEFAULT_MULTI_DAY_SPAN = 3;
 
-const SHORT_WEEKDAY = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short' });
-
-/** Formats 'YYYY-MM-DD' into 'Sat 21'. */
-export function formatShortDayLabel(dateKey: string): string {
-  const ms = Date.parse(`${dateKey}T00:00:00Z`);
-  if (!Number.isFinite(ms)) return dateKey;
-  const weekday = SHORT_WEEKDAY.format(new Date(ms));
-  const dayNum = Number(dateKey.slice(8, 10));
-  return Number.isFinite(dayNum) && dayNum > 0 ? `${weekday} ${dayNum}` : weekday;
-}
-
 interface StitchedDayWindow {
   readonly windowDays: readonly string[];
   readonly startIndex: number;

@@ -133,7 +133,7 @@ function onChoice(key: string, target: Element): Action {
 const ARROWS: Readonly<Record<string, 1 | -1>> = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 };
 function onSlider(key: string, focus: Element): Action {
   const by = ARROWS[key];
-  const el = focus.closest<HTMLElement>('[role=slider]');
+  const el = focus.closest('[role=slider]')?.closest<HTMLElement>('[data-slide]');
   const [slider, arg] = (el && sliderOf(el)) ?? [];
   if (!by || !slider?.step) return null;
   return () => {

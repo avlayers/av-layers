@@ -93,7 +93,9 @@ describe('the limits of a zone', () => {
       await open('open:elfer', 'page:windgram');
       const [area, chip] = [find('.pane-page .airspace-area'), find('.pane-page .zone-chip')];
       const [top, high] = ['y', 'height'].map(name => Number(area.getAttribute(name))) as [number, number];
-      return { text: chip.textContent, label: chip.getAttribute('data-hold'), foot: top + high };
+      const hit = find('.pane-page .sky-art > [data-act^="zone:"]');
+      expect(hit.getAttribute('aria-label')).toBe(hit.getAttribute('data-hold'));
+      return { text: chip.textContent, label: hit.getAttribute('data-hold'), foot: top + high };
     };
     const [ground, sea, above] = [await drawn(fromGround(0)), await drawn(fromSea(0)), await drawn(fromGround(400))];
     const said = { text: 'D to 3000', label: 'Stubai, GND–3000 m MSL' };

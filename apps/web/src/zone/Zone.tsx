@@ -78,7 +78,7 @@ function Zone({ w }: { readonly w: number }) {
     <>
       <Head {...judged(callAt(cut, S.t))} title={nameNow()} />
       {zone && <ZoneRow zone={zone}>{cut.zones.length > 1 && <Others />}</ZoneRow>}
-      <Svg of={cutPicture(cut, w, isWide() ? WIDE_HIGH : HIGH)} />
+      <Svg {...cutPicture(cut, w, isWide() ? WIDE_HIGH : HIGH)} />
     </>
   );
 }

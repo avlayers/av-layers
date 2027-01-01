@@ -63,17 +63,21 @@
   [hidden] {
     display: none;
   }
-  :focus-visible {
+  :focus-visible,
+  svg:has(> g[tabindex]:focus-visible) {
     border-radius: var(--wm-radius-sm);
     outline: 3px solid var(--wm-plan-text);
     outline-offset: 1px;
   }
   /* a page or a list that got the focus so that its keys work */
-  :not(button)[tabindex='-1']:focus-visible {
+  :not(button)[tabindex='-1']:focus-visible,
+  svg > g[tabindex]:focus-visible {
     outline: none;
   }
   /* in boxes that clip their content */
-  :is(.sky, .guide-card > button):focus-visible {
+  svg .touch:focus-visible,
+  svg:has(> g[tabindex]:focus-visible),
+  .guide-card > button:focus-visible {
     outline-offset: -3px;
   }
   .tap {

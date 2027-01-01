@@ -3,7 +3,7 @@ export { noHour } from './hour.ts';
 export { placeFor } from './place.ts';
 export { momentOf, windBetween } from './moment.ts';
 export { sky } from './sky.ts';
-export { cameraAt, stripAt, type Change, type Shown, type Strip } from './camera.ts';
+export { cameraAt, stripAt, type Change, type Shown } from './camera.ts';
 export { heightAt, peakOf, scaleOf, touchedAt } from './paper.ts';
 export { axis } from './axis.ts';
 export { hourRow } from './hours.ts';

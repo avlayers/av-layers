@@ -29,7 +29,7 @@ import { inViewRoute, xcSpot } from './selection.ts';
 import { awaited, landsAt, metresNow, reliefOf, routeNow, verdictAlong, zonesOf } from './flight.ts';
 import { Legs } from './Legs.tsx';
 import './onmap.ts';
-import { routeProfile, routeWing } from './profile.ts';
+import { routeProfile } from './profile.ts';
 import { Saved } from './Saved.tsx';
 import { Send } from './Send.tsx';
 import { Tools } from './Tools.tsx';
@@ -89,13 +89,13 @@ function Picture({ flown, w }: PageProps) {
   const relief = valueOf(reliefOf(points));
   if (!flown || !relief) return <NoPicture of={awaited(points)} />;
   const land = { points, relief, zones: zonesOf(points).zones };
-  const h = isWide() || S.page ? HIGH : undefined;
+  const { svg, hits, wing } = routeProfile(flown, land, w, isWide() || S.page ? HIGH : undefined);
   return (
     <>
       <RouteValues flown={flown} />
-      <div data-slide={`route:${w}`} class="route-side" {...asWing(flown)}>
-        <Svg of={routeProfile(flown, land, w, h)} />
-        <Svg of={routeWing(flown, land, metresNow(), w, h)} />
+      <div data-slide={`route:${w}`} class="route-side">
+        <Svg of={svg} hits={hits} surface={asWing(flown)} />
+        <Svg of={wing(metresNow())} />
       </div>
     </>
   );
