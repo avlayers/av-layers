@@ -121,28 +121,28 @@ describe('the run whose map ends last', () => {
     expect(valueOf(dayViewAt(BOX, CYCLE + 10 * HOUR, { model: null }, DAY))?.frame.run.buildId).toBe('hrdps-74');
   });
 
-  it('tells of the end of the map only once no later run may show the hour', async () => {
+  it('tells of the end of the map once no later run that may show the hour is loading', async () => {
     const at = CYCLE + 60 * HOUR;
-    const { api, runs, becomes } = server(runWith('hrdps', 74, 48), runWith('icon-eu', 77));
-    const { frameAt } = createFrameResolver({ runs, clockOf: () => clockAt('UTC', CYCLE) });
-    const baseLatest = api.latest.getMockImplementation()!;
-    let resolve!: () => void;
-    const later = new Promise<void>(done => {
-      resolve = done;
-    });
-    api.latest.mockImplementation(async (model: string) =>
-      model === 'icon-eu' ? later.then(() => Promise.reject(new Error('503'))) : baseLatest(model)
-    );
-    await becomes(['hrdps-74']);
-    expect(frameAt(PLACE, at, { model: null })).toBe(LOADING);
-    resolve();
-    await until(() => {
-      expect(frameAt(PLACE, at, { model: null })).toEqual(blank('failed'));
-    });
-    const { runs: alone, becomes: settles } = server(runWith('hrdps', 74, 48));
-    await settles(['hrdps-74']);
-    expect(
-      createFrameResolver({ runs: alone, clockOf: () => clockAt('UTC', CYCLE) }).frameAt(PLACE, at, { model: null })
-    ).toEqual(unserved('map-days'));
+    for (const shows of [true, false]) {
+      const longer = runWith('icon-eu', 77);
+      const { api, runs, becomes } = server(runWith('hrdps', 74, 48), longer);
+      const { frameAt } = createFrameResolver({ runs, clockOf: () => clockAt('UTC', CYCLE) });
+      const baseLatest = api.latest.getMockImplementation()!;
+      let resolve!: () => void;
+      const later = new Promise<void>(done => {
+        resolve = done;
+      });
+      api.latest.mockImplementation(async (model: string) =>
+        model === 'icon-eu' ? later.then(() => (shows ? longer : Promise.reject(new Error('503')))) : baseLatest(model)
+      );
+      await becomes(['hrdps-74']);
+      expect(frameAt(PLACE, at, { model: null })).toBe(LOADING);
+      resolve();
+      /* a failed one keeps the gap, so launches read their own forecasts */
+      await until(() => {
+        const frame = frameAt(PLACE, at, { model: null });
+        expect(shows ? valueOf(frame)?.run.buildId : frame).toEqual(shows ? 'icon-eu-77' : unserved('map-days'));
+      });
+    }
   });
 });
