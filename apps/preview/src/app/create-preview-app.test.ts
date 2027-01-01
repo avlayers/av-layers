@@ -1,3 +1,4 @@
+import { routeOpen, packsOpen } from './exclusive-panels';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { effect } from '@preact/signals';
 import { h, render } from 'preact';
@@ -130,8 +131,7 @@ vi.mock('../shell/clock', () => ({
 
 import { createPreviewApp } from './create-preview-app';
 import type { OverlayState } from '../channels/overlay-state';
-import { type PackSessionDeps, packsOpen, heldAreas, packsProgress } from './pack-wiring';
-import { routeOpen } from './route-wiring';
+import { type PackSessionDeps, heldAreas, packsProgress } from './pack-wiring';
 import { resetSnowglobeState, snowglobeOpen } from './snowglobe-state';
 
 let timelineOptions: ClockOptions;

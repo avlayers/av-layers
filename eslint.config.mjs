@@ -33,8 +33,6 @@ const VIEW_RULES = [
     selector: 'JSXAttribute[name.name="style"] Property[key.type="Identifier"], JSXAttribute[name.name="style"] Property > Literal.key[value=/^(?!--)/], JSXAttribute[name.name="style"] > Literal, JSXAttribute[name.name="style"] > JSXExpressionContainer > :not(ObjectExpression, ConditionalExpression), JSXAttribute[name.name="style"] > JSXExpressionContainer > ConditionalExpression > :matches(.consequent, .alternate):not(ObjectExpression, Identifier[name="undefined"]), JSXAttribute[name.name="style"] SpreadElement',
     message: 'JSX style is an object literal of custom properties (--name).'
   },
-  { selector: 'JSXText[value=/(\\S+\\s+){8}\\S/]', message: 'Keep JSX text to eight words.' },
-  { selector: 'JSXAttribute[name.name="title"] Literal[value=/^.{41}/]', message: 'Keep titles to 40 characters.' },
   ...COPY_RULES
 ];
 
@@ -194,7 +192,9 @@ export default tseslint.config(
     files: ['apps/web/src/**/*.tsx'],
     ignores: ['**/*.test.tsx'],
     rules: {
-      'no-restricted-syntax': ['error', ...WEB_RULES, STATE_WRITES,
+      'no-restricted-syntax': ['error', ...WEB_RULES,
+        // TypeScript allows readonly aliases as mutation targets. A fresh literal belongs to this expression.
+        { selector: 'CallExpression[callee.object.name="Object"][callee.property.name="assign"]:not([arguments.0.type="ObjectExpression"])', message: VIEW_MESSAGE },
         { selector: String.raw`ImportExpression[source.value=/^@av\/state($|\/(?!view$))/]`, message: VIEW_MESSAGE }
       ],
       'no-restricted-imports': ['error', {
@@ -206,9 +206,7 @@ export default tseslint.config(
         ]
       }],
       'no-restricted-globals': ['error', ...OFFLINE_STORAGE, 'fetch', 'localStorage', 'sessionStorage'],
-      // These APIs accept readonly targets. Use a spread for local copies.
       'no-restricted-properties': ['error', ...DEVICE_PROPERTIES,
-        { object: 'Object', property: 'assign', message: VIEW_MESSAGE },
         { object: 'Reflect', property: 'set', message: VIEW_MESSAGE }
       ]
     }

@@ -1,6 +1,6 @@
+import { routeOpen, packsOpen } from './exclusive-panels';
 import { effect } from '@preact/signals';
-import { heldAreas, packsOpen, packsProgress } from './pack-wiring';
-import { routeOpen } from './route-wiring';
+import { heldAreas, packsProgress } from './pack-wiring';
 import { AUTO_MODEL_ID, normalizePoint, type GeoPoint } from '@av/client';
 import { normalizeLon, withinGeographicBounds } from '@av/contracts/geometry';
 import { requestedModel } from '../features/forecast/forecast-model';

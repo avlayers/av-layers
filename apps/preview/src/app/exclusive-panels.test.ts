@@ -1,8 +1,6 @@
+import { installExclusivePanels, routeOpen, routeAside, glideOpen, packsOpen, reportPanel } from './exclusive-panels';
 import { signal } from '@preact/signals';
 import { describe, expect, it } from 'vitest';
-import { glideOpen, installExclusivePanels } from './exclusive-panels';
-import { packsOpen } from './pack-wiring';
-import { routeAside, routeOpen } from './route-wiring';
 
 function setup() {
   const point = signal({ open: false });
@@ -13,20 +11,20 @@ function setup() {
       const back = encoded;
       calls.push(`suspend:${push}`);
       encoded = null;
-      routeOpen.value = false;
+      reportPanel('route', false);
       return (fit?: boolean) => {
         calls.push(`resume:${back}:${fit}`);
         encoded = back;
-        routeOpen.value = true;
+        reportPanel('route', true);
       };
     }
   };
   const controller = new AbortController();
-  routeOpen.value = false; packsOpen.value = false; glideOpen.value = false;
-  const packs = { close() { calls.push('close-packs'); packsOpen.value = false; } };
-  const glide = { close() { calls.push('close-glide'); glideOpen.value = false; } };
+  reportPanel('route', false); reportPanel('packs', false); reportPanel('glide', false);
+  const packs = { close() { calls.push('close-packs'); reportPanel('packs', false); } };
+  const glide = { close() { calls.push('close-glide'); reportPanel('glide', false); } };
   const panels = installExclusivePanels({ view: { point } }, { close: () => { calls.push('close-point'); point.value = { open: false }; } }, route, packs, controller.signal, glide);
-  const openRoute = (value: string) => { encoded = value; routeOpen.value = true; };
+  const openRoute = (value: string) => { encoded = value; reportPanel('route', true); };
   return { point, calls, openRoute, clearAside: panels.clearAside, stop: () => controller.abort() };
 }
 
@@ -75,7 +73,7 @@ describe('exclusive panels', () => {
   it('closes the forecast when the download view opens', () => {
     const { point, calls, stop } = setup();
     point.value = { open: true };
-    packsOpen.value = true;
+    reportPanel('packs', true);
     expect(calls).toEqual(['close-point']);
     expect(packsOpen.value).toBe(true);
     stop();
@@ -84,9 +82,9 @@ describe('exclusive panels', () => {
   it('sets the route aside for the download view and brings it back when it closes', () => {
     const { calls, openRoute, stop } = setup();
     openRoute('abc');
-    packsOpen.value = true;
+    reportPanel('packs', true);
     expect(routeOpen.value).toBe(false);
-    packsOpen.value = false;
+    reportPanel('packs', false);
     expect(calls).toEqual(['suspend:false', 'resume:abc:false']);
     expect(routeOpen.value).toBe(true);
     stop();
@@ -95,7 +93,7 @@ describe('exclusive panels', () => {
   it('closes the download view when a forecast opens, keeping the route set aside under it', () => {
     const { point, calls, openRoute, stop } = setup();
     openRoute('abc');
-    packsOpen.value = true;
+    reportPanel('packs', true);
     point.value = { open: true };
     expect(packsOpen.value).toBe(false);
     expect(routeOpen.value).toBe(false);
@@ -106,7 +104,7 @@ describe('exclusive panels', () => {
 
   it('closes the download view when the route opens', () => {
     const { calls, openRoute, stop } = setup();
-    packsOpen.value = true;
+    reportPanel('packs', true);
     openRoute('abc');
     expect(calls).toEqual(['close-packs']);
     expect(routeOpen.value).toBe(true);
@@ -115,22 +113,22 @@ describe('exclusive panels', () => {
 
   it('actually closes Glide when switching to Route, Packs, or Point instead of leaving a zombie Glide behind', () => {
     const { point, calls, openRoute, stop } = setup();
-    glideOpen.value = true;
+    reportPanel('glide', true);
     openRoute('abc');
     expect(calls).toEqual(['close-glide']);
     expect(glideOpen.value).toBe(false);
     expect(routeOpen.value).toBe(true);
 
-    routeOpen.value = false;
+    reportPanel('route', false);
     expect(glideOpen.value).toBe(false);
 
-    glideOpen.value = true;
-    packsOpen.value = true;
+    reportPanel('glide', true);
+    reportPanel('packs', true);
     expect(glideOpen.value).toBe(false);
-    packsOpen.value = false;
+    reportPanel('packs', false);
     expect(glideOpen.value).toBe(false);
 
-    glideOpen.value = true;
+    reportPanel('glide', true);
     point.value = { open: true };
     expect(glideOpen.value).toBe(false);
     point.value = { open: false };

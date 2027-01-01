@@ -1,3 +1,4 @@
+import { packsOpen } from './exclusive-panels';
 import { AUTO_MODEL_ID, samePoint, type GeoPoint } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
 import { keptRequest, restoredCustomLayer, visibleCustomLayer } from '../features/forecast/forecast-model';
@@ -11,7 +12,6 @@ import { pinShownHour, type PreviewOps, type UrlOps } from './display-ops';
 import { resolveDisplay } from './startup';
 import { opacityKey } from '../stores/layer-opacity';
 import { cloudsPrecluded, convergenceLayer, fieldOf } from '../features/controls/field-overlays';
-import { packsOpen } from './pack-wiring';
 import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
 import { spotCameraTarget } from '../features/map/spot-camera';
 import { syncSnowglobeFromSearch, withSnowglobeUrl } from './snowglobe-state';

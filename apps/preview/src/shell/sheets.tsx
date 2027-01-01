@@ -1,3 +1,4 @@
+import { packsOpen } from '../app/exclusive-panels';
 import { resolvedClimbUnit, resolvedWindUnit } from '@av/client';
 import type { AppVersion } from '@av/versions';
 import type { ComponentChildren, ComponentProps } from 'preact';
@@ -5,7 +6,7 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { attachSheetDrag } from './sheet-drag';
 import { MODAL_CLOSE_PX } from './gesture-tokens';
 import { coverMap, register, trapModalFocus } from '../app/dismiss-stack';
-import { packsFailed, packsHeld, packsOpen, packsProgress } from '../app/pack-wiring';
+import { packsFailed, packsHeld, packsProgress } from '../app/pack-wiring';
 import type { PreviewCommands } from '../app/preview-commands';
 import { fixture } from '../app/services';
 import { AIRSPACE_TAG } from '../features/airspace/airspace-release';

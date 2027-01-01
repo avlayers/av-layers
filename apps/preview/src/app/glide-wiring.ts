@@ -1,3 +1,4 @@
+import { routeOpen, reportPanel } from './exclusive-panels';
 import { computed, effect, untracked } from '@preact/signals';
 import { samePoint, type GeoPoint } from '@av/client';
 import { WindDataSource } from '@av/client/wind';
@@ -11,8 +12,6 @@ import { lonNear, METRES_PER_DEGREE } from '../features/map/mercator';
 import { groundTile, releaseGround } from '../features/route/route-ground';
 import { encodeRoute, MAX_TURNPOINTS, simplify } from '@av/client/route/model';
 import type { PreviewContext } from './context';
-import { glideOpen } from './exclusive-panels';
-import { routeOpen } from './route-wiring';
 import { apiBaseUrl } from './services';
 import { snowglobe3D } from './snowglobe-state';
 
@@ -102,7 +101,7 @@ export function createGlideWiring(
 
   let visible = false;
   const stop = effect(() => {
-    glideOpen.value = glide.isOpen.value;
+    reportPanel('glide', glide.isOpen.value);
     if (routeOpen.value) glide.dismissLeg();
     if (visible === glide.active.value) return;
     visible = glide.active.value;
@@ -112,7 +111,7 @@ export function createGlideWiring(
       syncChannels();
     });
   });
-  signal.addEventListener('abort', () => { stop(); glideOpen.value = false; if (visible) releaseGround(); }, { once: true });
+  signal.addEventListener('abort', () => { stop(); reportPanel('glide', false); if (visible) releaseGround(); }, { once: true });
   return {
     ...glide,
     open(from: Launch, to?: GeoPoint, openOptions?: GlideOpenOptions) {

@@ -1,11 +1,16 @@
 import { effect, signal } from '@preact/signals';
 import type { ReadonlySignal } from '@preact/signals';
 import type { RouteWiring } from '../features/route/route-types';
-import { packsOpen } from './pack-wiring';
-import { routeAside, routeOpen } from './route-wiring';
 
-/** Whether the glide planner is open; lives here so startup never imports the glide chunk. */
-export const glideOpen = signal(false);
+/** The shell can observe every panel before the lazy planners load. Only wiring reports visibility. */
+const visibility = { route: signal(false), aside: signal(false), packs: signal(false), glide: signal(false) };
+export const routeOpen: ReadonlySignal<boolean> = visibility.route;
+export const routeAside: ReadonlySignal<boolean> = visibility.aside;
+export const packsOpen: ReadonlySignal<boolean> = visibility.packs;
+export const glideOpen: ReadonlySignal<boolean> = visibility.glide;
+export function reportPanel(panel: keyof typeof visibility, open: boolean): void {
+  visibility[panel].value = open;
+}
 
 type Panel = 'point' | 'route' | 'packs' | 'glide';
 
@@ -47,7 +52,7 @@ export function installExclusivePanels(
   let active: Panel | null = null;
   // The session owns the whole briefing. Restoring the line as a new link would lose its warnings.
   let aside: ReturnType<RouteWiring['suspend']>;
-  const keep = (resume?: typeof aside) => { aside = resume; routeAside.value = !!resume; };
+  const keep = (resume?: typeof aside) => { aside = resume; visibility.aside.value = !!resume; };
   const stop = effect(() => {
     const visible = { point: store.view.point.value.open, route: routeOpen.value, packs: packsOpen.value, glide: glideOpen.value };
     // A link that initially opens both the route and the point gives priority to the route.

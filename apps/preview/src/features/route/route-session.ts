@@ -1,9 +1,9 @@
+import { routeAside, glideOpen } from '../../app/exclusive-panels';
 import { decodeRoute, encodeRoute, pointAlong, type Turnpoint } from '@av/client/route/model';
 import { ROUTE_CONTROLLED_KEY, ROUTE_KEY, ROUTE_RECENT_KEY, routeRecord, storedRoute } from '@av/versions';
 import type { Map } from 'maplibre-gl';
-import { glideOpen } from '../../app/exclusive-panels';
 import { offlineAfter, offlineRoute, routePackBounds, setOfflineRoute } from '../../app/pack-wiring';
-import { clearStoredRoutes, routeAside } from '../../app/route-wiring';
+import { clearStoredRoutes } from '../../app/route-wiring';
 import { apiBaseUrl } from '../../app/services';
 import { readStored, safeStorage, writeStored } from '../../platform/storage';
 import { distanceM } from '../map/mercator';

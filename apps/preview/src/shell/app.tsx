@@ -1,3 +1,4 @@
+import { routeOpen } from '../app/exclusive-panels';
 import { loadVersions, type AppVersion } from '@av/versions';
 import { createRef, render, type RefObject, type ComponentChildren, type ComponentProps } from 'preact';
 import { effect, useComputed } from '@preact/signals';
@@ -7,7 +8,6 @@ import { packsFailed, packsProgress } from '../app/pack-wiring';
 import type { PreviewCommands } from '../app/preview-commands';
 import { offlineFixture } from '../app/services';
 import { closeSnowglobe, openSnowglobe, snowglobeOpen } from '../app/snowglobe-state';
-import { routeOpen } from '../app/route-wiring';
 import { PeekButton } from '../features/controls/peek-button';
 import { DayViewSwitch } from '../features/point/day-view-switch';
 import { ModelPicker } from '../features/controls/model-picker';

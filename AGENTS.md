@@ -65,6 +65,9 @@ Use ordinary TypeScript and Preact patterns in both clients. Follow
   needs a recurring project-specific failure, examples of valid and invalid
   code, and a reason existing checks cannot catch it. Test the behavior
   directly when possible. Keep style preferences in the formatter.
+  Check copy in the rendered control at phone and desktop widths, including
+  long names and units. Count lines, clipping and hidden actions in the UI.
+  Source word counts can change when the same label moves into a variable.
 - During review trace one action from input to the owner and back to the
   rendered result. Verify the keyboard, pointer and link agree. Exercise
   a stale completion after the user switched or closed the view.

@@ -1,7 +1,7 @@
-import { glideOpen, installExclusivePanels } from '../../app/exclusive-panels';
+import { installExclusivePanels, routeOpen, routeAside, reportPanel } from '../../app/exclusive-panels';
 import { resetSnowglobeState, snowglobeRoute } from '../../app/snowglobe-state';
 import { signal } from '@preact/signals';
-import { createRouteWiring, routeAside, routeOpen } from '../../app/route-wiring';
+import { createRouteWiring } from '../../app/route-wiring';
 import { waitFor } from '~tests/wait-for.js';
 import { deferred } from '~tests/client-fetch';
 import { PointSeriesController, routeSampleValues, type ForecastRequestSpec, type RouteSampleValues } from '@av/client';
@@ -579,7 +579,7 @@ it('forgets the closed route on Clear location data, so the Route button opens a
   const store = createPreviewStore(createStartup('', null, false).initial);
   const session = createRouteSession(routeContext(store, mockMap(root)), { writeUrl: vi.fn() }, {
     root, hint: vi.fn(), snap: () => null, launch: () => null,
-    selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened: open => { routeOpen.value = open; }
+    selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened: open => { reportPanel('route', open); }
   });
   const route = encodeRoute(northbound);
   try {
@@ -595,14 +595,14 @@ it('forgets the closed route on Clear location data, so the Route button opens a
     expect(session.encoded()).not.toBe(route);
     // Glide over the route: its Back still brings the route back.
     session.restore(route, false);
-    glideOpen.value = true;
+    reportPanel('glide', true);
     const back = session.suspend(false)!;
     session.forget();
-    glideOpen.value = false;
+    reportPanel('glide', false);
     back();
     expect([stored()?.line, session.encoded()]).toEqual([route, route]);
   } finally {
-    glideOpen.value = false;
+    reportPanel('glide', false);
     session.restore(null, false);
     win.localStorage.clear();
     vi.unstubAllGlobals();

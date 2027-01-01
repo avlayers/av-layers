@@ -1,8 +1,8 @@
+import { routeAside, packsOpen } from './exclusive-panels';
 import { copyText } from '../features/navigation/share-link';
 import type { XcSettings } from '../features/xc/xc-settings';
 import { RIDGE_BUILD } from '../features/ridge/ridge-release';
-import { packsOpen } from './pack-wiring';
-import { clearStoredRoutes, routeAside } from './route-wiring';
+import { clearStoredRoutes } from './route-wiring';
 import { asStartField, CLOUD_COVER_OVERLAY, cloudsPrecluded, convergenceLayer, DEFAULT_OVERLAYS, fieldOf, overlayIntent, overlaysOf, type MoreSet } from '../features/controls/field-overlays';
 import { AUTO_MODEL_ID, drawableFrames, normalizePoint, type GeoPoint, type PointHorizon } from '@av/client';
 import { withinGeographicBounds } from '@av/contracts/geometry';

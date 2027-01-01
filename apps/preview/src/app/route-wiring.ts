@@ -1,16 +1,10 @@
-import { signal } from '@preact/signals';
+import { routeOpen, routeAside, reportPanel } from './exclusive-panels';
 import type { RouteBriefing, RoutePlannerModule, RouteSessionDeps, RouteWiring } from '../features/route/route-types';
 import type { PreviewContext } from './context';
 import type { PreviewOps } from './display-ops';
 import { ROUTE_CONTROLLED_KEY, ROUTE_KEY, ROUTE_RECENT_KEY } from '@av/versions';
 import { removeStored, safeStorage } from '../platform/storage';
 import { offlineRoute } from './pack-wiring';
-
-/** Whether the planner is open, for the Route button. */
-export const routeOpen = signal(false);
-
-/** Whether a route waits behind an open forecast: the card then adds to it. */
-export const routeAside = signal(false);
 
 /** Clear location data: removes the recent routes and, unless `keep` (a route shows or waits behind a panel), the stored one. */
 export function clearStoredRoutes(keep: boolean): boolean {
@@ -42,7 +36,7 @@ export function createRouteWiring(ctx: PreviewContext, ops: Pick<PreviewOps, 'wr
   const reserve = (on: boolean) => {
     if (reserved === on) return;
     reserved = on;
-    routeOpen.value = on;
+    reportPanel('route', on);
     deps.root.toggleAttribute?.('data-route', on);
     const style = deps.root.style;
     if (!style) return;
@@ -72,7 +66,7 @@ export function createRouteWiring(ctx: PreviewContext, ops: Pick<PreviewOps, 'wr
     if (!session) {
       deps.root.style?.removeProperty('--route-strip-foot');
       try {
-        session = module.createRouteSession(ctx, ops, { ...deps, opened: open => { reserved = false; routeOpen.value = open; deps.root.toggleAttribute('data-route', open); } });
+        session = module.createRouteSession(ctx, ops, { ...deps, opened: open => { reserved = false; reportPanel('route', open); deps.root.toggleAttribute('data-route', open); } });
       } catch {
         pending = null;
         reserve(false);
