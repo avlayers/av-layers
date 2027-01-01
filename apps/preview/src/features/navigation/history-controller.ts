@@ -14,6 +14,8 @@ export type PreviewViewState =
       readonly full?: boolean;
       readonly span?: '1d' | '3d';
       readonly windOpen?: boolean;
+      /** Point transitions with real entries behind this one. Replacements retain their owner's steps. */
+      readonly pushed?: { readonly card: boolean; readonly expanded: boolean; readonly full: boolean };
     }
   | { readonly kind: 'route'; readonly encoded: string }
   | ({ readonly kind: 'glide' } & GlideUrlState)
@@ -51,10 +53,12 @@ export function readPreviewView(raw: unknown): PreviewViewState | null {
     return typeof encoded === 'string' && encoded.length > 0 ? { kind: 'route', encoded } : null;
   }
   if (kind === 'point') {
-    const { at, mode, chart, full, span, windOpen } = view as { at?: unknown; mode?: unknown; chart?: unknown; full?: unknown; span?: unknown; windOpen?: unknown };
+    const { at, mode, chart, full, span, windOpen, pushed } = view as { pushed?: unknown; at?: unknown; mode?: unknown; chart?: unknown; full?: unknown; span?: unknown; windOpen?: unknown };
     if (!isPoint(at) || (mode !== 'card' && mode !== 'expanded' && mode !== 'windgram')) return null;
+    const steps = pushed && typeof pushed === 'object' ? pushed as Record<string, unknown> : null;
     return {
       kind: 'point',
+      ...(steps ? { pushed: { card: steps.card === true, expanded: mode === 'expanded' && steps.expanded === true, full: full === true && steps.full === true } } : {}),
       at: { lat: at.lat, lon: at.lon },
       mode,
       ...(isChartView(chart) ? { chart } : {}),
@@ -77,6 +81,16 @@ export function readPreviewView(raw: unknown): PreviewViewState | null {
     };
   }
   return null;
+}
+
+/** A point earns a Back step only when a push adds the next panel to the same visit.
+ * A link, a second point over a card and a suppressed or rejected write create no such step. */
+function withPointSteps(view: Extract<PreviewViewState, { kind: 'point' }>, previous: PreviewViewState | null, push: boolean) {
+  const prior = previous?.kind === 'point' && samePoint(previous.at, view.at) ? previous : null;
+  const card = push && view.mode === 'card' ? previous?.kind !== 'point' : !!prior?.pushed?.card;
+  const expanded = view.mode === 'expanded' && (push && !view.full ? prior?.mode === 'card' : !!prior?.pushed?.expanded);
+  const full = !!view.full && (push ? !!prior && prior.mode !== 'card' && !prior.full : !!prior?.pushed?.full);
+  return card || expanded || full ? { ...view, pushed: { card, expanded, full } } : view;
 }
 
 function sameView(a: PreviewViewState | null, b: PreviewViewState | null): boolean {
@@ -176,13 +190,15 @@ export function createHistoryController(host: HistoryHost, offline: boolean): Hi
     if (later(() => { write(state, !armed && view?.kind === 'point' ? 'replace' : mode, view, committed); })) return false;
     const next = previewUrl(host.pathname(), state);
     const sameUrl = next === here();
-    if (sameUrl && (view === undefined || sameView(currentView(), view))) return false;
-    const data = view !== undefined ? { avView: view } : undefined;
+    const previous = currentView();
+    if (sameUrl && (view === undefined || sameView(previous, view))) return false;
+    const entry = view?.kind === 'point' ? withPointSteps(view, previous, mode === 'push') : view;
+    const data = entry !== undefined ? { avView: entry } : undefined;
     // While a layer holds the entry, a replace keeps it held, and a push (a view opened from the layer) takes the entry over.
     const keep = armed && mode === 'replace';
     if (!commit(armed ? 'replace' : mode, next, keep ? { ...data, [LAYER]: true } : data)) return false;
     armed = keep;
-    if (view !== undefined) lastView = view;
+    if (entry !== undefined) lastView = entry;
     committed?.(host.search());
     return true;
   };

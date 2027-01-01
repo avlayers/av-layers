@@ -302,7 +302,6 @@ export function createUrlWiring(
               if (!ctx.store.view.point.value.expanded || (targetPointChart && live.point?.activeView?.() !== targetPointChart)) {
                 live.point?.expand?.(targetPointChart);
               }
-              if (!targetPointFull) live.point?.setFullPushed?.(false);
               writer.point({ full: targetPointFull });
             }
             state.pending = null;

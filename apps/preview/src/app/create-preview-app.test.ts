@@ -1343,9 +1343,11 @@ it('moves the card on a map tap, takes an expanded Windgram back to the card, re
 
 it('opens a click near a launch at the launch and names it, and keeps the clicked point on Alt-click or below z8', async () => {
   const test = await harness();
-  const reopen = async (event: object) => {
+  const reopen = async (event: object, zoom = 10) => {
     test.app.commands.closePoint();
     await until(() => expect(mocks.point?.current).toBeNull());
+    // Back restores the previous map camera. Set the zoom of the next click after that traversal.
+    map.zoom = zoom;
     map.fire('click', event);
     await until(() => expect(mocks.point?.current).toBeTruthy());
     const { point } = mocks.point!.current as { point: { lat: number; lon: number } };
@@ -1353,14 +1355,12 @@ it('opens a click near a launch at the launch and names it, and keeps the clicke
     mocks.pointOptions!.publish.open(point);
     return point;
   };
-  map.zoom = 10;
   expect(await reopen({ lngLat: { lat: 42.5, lng: -98.25 } })).toEqual({ lat: 42.5001, lon: -98.2502 });
   expect(test.app.store.view.point.value.location).toBe('Test launch');
   await until(() => expect(test.app.store.view.point.value.detailLocation).toBe('Test launch · 42.500°, -98.250° · 1,950 m MSL'));
   expect(await reopen({ lngLat: { lat: 42.500003, lng: -98.249997 }, originalEvent: { altKey: true } })).toEqual({ lat: 42.5, lon: -98.25 });
   expect(test.app.store.view.point.value.location).toBe('42.500°, -98.250°');
-  map.zoom = 7;
-  expect(await reopen({ lngLat: { lat: 42.500016, lng: -98.249994 } })).toEqual({ lat: 42.50002, lon: -98.24999 });
+  expect(await reopen({ lngLat: { lat: 42.500016, lng: -98.249994 } }, 7)).toEqual({ lat: 42.50002, lon: -98.24999 });
   expect(test.location.search).toContain('site=42.50002,-98.24999');
 });
 
