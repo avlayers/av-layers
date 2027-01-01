@@ -63,8 +63,10 @@ interface Device {
   readonly now: number;
 }
 let wipe: string | null = null;
-/** Reads all entries into the state. Values that are not valid are left out. */
+let isStopped = false;
+/** Starts a new page's storage session. Values that are not valid are left out. */
 export function restore(store: Store | null, { language, zone, now }: Device): void {
+  isStopped = false;
   wipe = read(store, WIPE_KEY);
   useDefaultUnits(defaultUnits(language, zone));
   const texts = ENTRIES.map(({ key }) => read(store, key));
@@ -85,7 +87,6 @@ function textToStore(store: Store | null, entry: Entry, last: Synced | undefined
   if (latest === undefined) return undefined;
   return latest === last.stored ? own : entry.merge(last.own, own, latest);
 }
-let isStopped = false;
 /** Writes the changes of this window, also those that could not be stored before. Returns false once for each user data that is not stored. */
 export function save(store: Store | null, onMerge?: () => void): boolean {
   const marker = tryRead(store, WIPE_KEY);

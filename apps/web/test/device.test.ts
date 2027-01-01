@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LOADING } from '@av/feed';
 import { S } from '@av/state';
-import type { Store } from '@av/state/store';
+import { restore, type Store } from '@av/state/store';
 import { WIPE_KEY } from '@av/versions';
 import { writeBack } from '../src/shell/writeback.ts';
 import { changed, feed, find, findAll, go, open, pass, press, root, said, settle, tap, textsOf, use } from './app.ts';
@@ -22,10 +22,14 @@ writeBack(root, store);
 const REST_MS = 300;
 const PLACES = 'av.places.v1';
 const places = (): string => localStorage.getItem(PLACES) ?? '';
-beforeEach(async () => {
+async function newPage(): Promise<void> {
+  isFull = false;
   await open();
+  // The shared test page stays alive even when a wipe would reload it.
+  restore(store, { language: 'de-AT', zone: 'Europe/Vienna', now: 0 });
   await pass(REST_MS);
-});
+}
+beforeEach(newPage);
 afterEach(() => localStorage.clear());
 
 describe('the storage', () => {
@@ -159,7 +163,6 @@ it('writes the address once the map has come to rest', async () => {
   expect(location.search).toContain('layer=thermal-velocity');
 });
 
-/* nothing is stored after this, so it comes last */
 describe('deleting all data', () => {
   it('asks at another place, so a double tap deletes nothing', async () => {
     const buttons = '.words .button';
@@ -183,7 +186,7 @@ describe('deleting all data', () => {
     dispatchEvent(new Event('pagehide'));
     expect([localStorage.length, places()]).toEqual([2, '[]']);
   });
-  it('discards pending saves when another window clears the device', async () => {
+  it('discards pending saves and blocks further writes until reload when another window clears the device', async () => {
     const reopen = vi.spyOn(location, 'replace').mockImplementation(() => {});
     await go('open:elfer', 'save');
     expect(S.saved).toHaveLength(1);
@@ -193,6 +196,13 @@ describe('deleting all data', () => {
     await pass(REST_MS);
     expect([S.saved, places()]).toEqual([[], '']);
     expect(reopen).toHaveBeenCalledWith(location.pathname);
+    await go('open:elfer', 'save');
+    await pass(REST_MS);
+    expect(places()).toBe('');
+    await newPage();
+    await go('open:elfer', 'save');
+    await pass(REST_MS);
+    expect(places()).toContain('47.0986');
   });
   it('waits for IndexedDB and offers a retry after a blocked deletion, even when unregister fails', async () => {
     const reopen = vi.spyOn(location, 'replace').mockImplementation(() => {});
