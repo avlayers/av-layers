@@ -1,7 +1,18 @@
 /** What a pane adds to the map: marks, drawings, its time, and its own handling of taps and drags. */
 import type { MapDrag, Room, Stage } from '@av/map';
 import type { Pos } from '@av/pilot';
-import { isWide, nearestHour, placeText, S, shownT, type Command, type Pane } from '@av/state';
+import {
+  dayOf,
+  heldToDay,
+  isWide,
+  nearestHour,
+  placeText,
+  S,
+  shownHour,
+  shownT,
+  type Command,
+  type Pane
+} from '@av/state';
 import type { IconName } from '@av/tokens/icons';
 
 /** A mark other than a launch: your position, a turnpoint, a goal. */
@@ -68,8 +79,8 @@ export const opening = (at: Pos, otherwise: Command = `here:${placeText(at)}`): 
 export const tapFor = <T extends string>(command: T): T | Command => (S.isPicking && !isWide() ? 'layers' : command);
 
 const ownTime = (): number | null => openTool()?.time?.() ?? null;
-/** The moment of the map, and the hour of its data. */
-export const mapMoment = (): number => ownTime() ?? shownT();
+/** The time bar travels past the last and first hours as it rolls into morning. The map stays within them. */
+export const mapMoment = (): number => ownTime() ?? (S.play ? dayOf(S.t) * 24 + heldToDay(shownHour()) : shownT());
 export function mapHour(): number {
   const t = ownTime();
   return t === null ? S.t : nearestHour(t);

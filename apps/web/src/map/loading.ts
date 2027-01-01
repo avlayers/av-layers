@@ -1,8 +1,8 @@
 /** What the map draws at an hour, and what of the screen is still loading. */
-import { lackOf, type Reading } from '@av/feed';
-import { forecastPlace, shownLayer, weekOf } from '@av/state';
+import { lackOf, LOADING, whole, type Reading } from '@av/feed';
+import { forecastPlace, isMapMoving, isSavingData, shownLayer, weekOf } from '@av/state';
 import { isMapHidden } from '../parts/pane/index.ts';
-import { layerAt, xcHour } from './fields.ts';
+import { layerAt, windReading, xcHour } from './fields.ts';
 import { drawnOverlays, OVERLAY_INFO } from './overlays.ts';
 import { mapHour } from './tools.ts';
 
@@ -20,4 +20,13 @@ const isLoading = (reading: Reading<unknown>): boolean => lackOf(reading)?.state
 export function isScreenLoading(): boolean {
   const place = forecastPlace();
   return !place || isLoading(weekOf(place)) || readMap().some(isLoading);
+}
+
+/** During Play, keep one next hour in flight. Data saver loads only its wind until selection. */
+export function playWind(next: number): Reading<unknown> {
+  if (isMapMoving()) return LOADING;
+  const wind = whole(windReading());
+  if (wind.state !== 'ready') return wind;
+  if (!isSavingData()) readMap(next);
+  return whole(windReading(next));
 }

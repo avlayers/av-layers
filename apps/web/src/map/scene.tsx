@@ -14,7 +14,18 @@ import {
   type Stage
 } from '@av/map';
 import { xNear, type Pos } from '@av/pilot';
-import { endDraw, format, isMapCovered, isWide, lazyUntilLoaded, loaded, S, setView, shownLayer } from '@av/state';
+import {
+  endDraw,
+  format,
+  isMapCovered,
+  isWide,
+  lazyUntilLoaded,
+  loaded,
+  paceHours,
+  S,
+  setView,
+  shownLayer
+} from '@av/state';
 import { mapStyle, markFonts, type MapStyle } from '@av/tokens';
 import { keepFocus } from '../parts/keepFocus.ts';
 import { barHeight, isMapHidden } from '../parts/pane/index.ts';
@@ -27,6 +38,7 @@ import { drawFlow } from './flow.ts';
 import { drawSmallLaunches, placeLaunches } from './launchmarks.ts';
 import { updateLaunches, type Shown } from './launches.ts';
 import { drawAirspace, drawConvergence } from './lines.ts';
+import { playWind } from './loading.ts';
 import { Marks, type PlacedExtra } from './Marks.tsx';
 import { drawNoData } from './nodata.ts';
 import { isDarkMap, landNow } from '../paint/look.ts';
@@ -172,7 +184,7 @@ export function paint(stage: Stage, parts: Parts): void {
       parts,
       updateLaunches(at => isOn(stage, at))
     );
-    lookAhead();
+    if (!paceHours(playWind)) lookAhead();
   }
   /* the 3D view is drawn after the map */
   if (parts === 'all' && S.relief !== 'open') endDraw();
