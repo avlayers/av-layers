@@ -43,8 +43,9 @@ export const isCommand = (text: string): boolean => commands.has(splitCommand(te
 
 const tasks = new Set<() => void>();
 /** Runs a task before every draw. */
-export function beforeDraw(task: () => void): void {
+export function beforeDraw(task: () => void): () => void {
   tasks.add(task);
+  return () => tasks.delete(task);
 }
 export const runBeforeDraw = (): void => {
   for (const task of tasks) task();

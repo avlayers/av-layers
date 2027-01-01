@@ -1,5 +1,5 @@
 /** What the device stores: places and settings, and that all of it can be deleted. */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LOADING } from '@av/feed';
 import { act, S } from '@av/state';
 import { normalizePlace } from '@av/packs/places';
@@ -21,7 +21,7 @@ const store: Store = {
   },
   removeItem: key => localStorage.removeItem(key)
 };
-writeBack(root, store);
+beforeAll(() => writeBack(root, store));
 /** Longer than the delay before data are stored, ms. */
 const REST_MS = 300;
 const PLACES = 'av.places.v1';

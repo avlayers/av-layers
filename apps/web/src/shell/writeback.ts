@@ -19,7 +19,10 @@ import { isSliding } from './input/index.ts';
 
 const REST_MS = 260;
 type Links = typeof import('@av/state/link/write');
-export function writeBack(root: HTMLElement, store: Store | null): void {
+/** Stop when the page host is disposed. Page hide alone flushes pending edits for a possible return. */
+export function writeBack(root: HTMLElement, store: Store | null): () => void {
+  const controller = new AbortController();
+  const { signal } = controller;
   let waiting: ReturnType<typeof setTimeout> | undefined;
   let checked: ReturnType<Links['routeExport']>['kind'] = 'ordinary';
   let version = 0;
@@ -54,21 +57,25 @@ export function writeBack(root: HTMLElement, store: Store | null): void {
     }
   };
   function soon(): void {
+    if (signal.aborted) return;
     clearTimeout(waiting);
-    loading ??= loadWithRetry(() => import('@av/state/link/write')).then(loaded => {
-      links = loaded;
-    });
+    loading ??= loadWithRetry(() => import('@av/state/link/write'), undefined, signal).then(
+      loaded => {
+        links = loaded;
+      },
+      () => {}
+    );
     /* until the map has come to rest, after a throw or on its way back */
     waiting = setTimeout(() => (isMapMoving() || isSliding() ? soon : write)(), REST_MS);
   }
   /* Revisit the address on verification, a failed read, or recovery. Avoid serializing the view during frames. */
-  beforeDraw(() => {
+  const stopDraw = beforeDraw(() => {
     if (!links || waiting !== undefined || checked === 'ordinary' || version === dataVersion()) return;
     version = dataVersion();
     if (links.routeExport(S, clockNow(), routeRun()).kind !== checked) soon();
   });
-  watch(soon);
-  addEventListener('storage', event => {
+  const unwatch = watch(soon);
+  function onStorage(event: StorageEvent): void {
     if (event.key !== null && event.key !== WIPE_KEY) return follow();
     /* A wipe in another window takes precedence over queued changes, including in a hidden tab. */
     clearTimeout(waiting);
@@ -76,16 +83,24 @@ export function writeBack(root: HTMLElement, store: Store | null): void {
     stopSaving();
     reset();
     location.replace(location.pathname);
-  });
-  document.addEventListener('visibilitychange', follow);
+  }
+  addEventListener('storage', onStorage, { signal });
+  document.addEventListener('visibilitychange', follow, { signal });
   /* gestures and sliders change the state without a command */
-  addEventListener('pointerup', soon);
-  addEventListener('pointercancel', soon);
-  root.addEventListener('keyup', soon);
-  root.addEventListener('wheel', soon, { passive: true });
-  addEventListener('pagehide', () => {
+  addEventListener('pointerup', soon, { signal });
+  addEventListener('pointercancel', soon, { signal });
+  root.addEventListener('keyup', soon, { signal });
+  root.addEventListener('wheel', soon, { signal, passive: true });
+  function flush(): void {
     if (waiting === undefined) return;
     clearTimeout(waiting);
     write();
-  });
+  }
+  addEventListener('pagehide', flush, { signal });
+  return () => {
+    controller.abort();
+    clearTimeout(waiting);
+    unwatch();
+    stopDraw();
+  };
 }

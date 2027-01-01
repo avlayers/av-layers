@@ -8,7 +8,22 @@ import * as shots from '../src/share/shot/index.ts';
 import { routeShot } from '../src/share/shot/route.ts';
 import * as pictures from '../src/share/shot/png.ts';
 import { linkTo } from '../src/share/send.ts';
-import { changed, feed, find, go, has, open, press, said, settle, tap, use } from './app.ts';
+import { writeBack } from '../src/shell/writeback.ts';
+import { changed, feed, find, go, has, open, pass, press, root, said, settle, tap, use } from './app.ts';
+
+it('leaves no pending save or storage listener on the next page', async () => {
+  await open('open:elfer');
+  const getItem = vi.fn(() => null);
+  const stop = writeBack(root, { getItem, setItem: vi.fn(), removeItem: vi.fn() });
+  actText('save');
+  stop();
+  dispatchEvent(new StorageEvent('storage', { key: 'wm.pilot.v1' }));
+  dispatchEvent(new Event('pagehide'));
+  await go('later:1');
+  root.dispatchEvent(new Event('wheel'));
+  await pass(500);
+  expect(getItem).not.toHaveBeenCalled();
+});
 
 function locate() {
   const requests: { ok: PositionCallback; fail: PositionErrorCallback }[] = [];

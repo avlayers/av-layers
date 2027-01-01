@@ -1,6 +1,6 @@
 /** XC route finder in the Route pane: tasks, schedule/polar persistence, Pickup ETA, and drag isolation. */
 import { pull } from '../src/route/commands.ts';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { blank, LOADING, mapReading, ready, XC_POLARS_LIST } from '@av/feed';
 import { fitView, toScreen, WHOLE_WORLD } from '@av/map';
 import { bareSpot, between, boxOf, distance, latLon, lengthOf, passingAt, WORLD, xy } from '@av/pilot';
@@ -288,7 +288,7 @@ describe('XC route finder in Route pane', () => {
   });
 
   it('preserves pending provenance past the 260 ms writeback delay on cold load, then writes back only verified schedules', async () => {
-    writeBack(root, null);
+    onTestFinished(writeBack(root, null));
     resize(DESKTOP);
     await open('route', 'route-page:xc', 'route-xc:fai');
     const orig = routeRun()!;
