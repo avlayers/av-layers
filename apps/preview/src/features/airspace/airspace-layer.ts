@@ -7,7 +7,7 @@ import { DEM_TILES } from '@av/packs/sources';
 import { TERRAIN_TILE_SIZE as DEM_TILE_SIZE, decodeTerrarium } from '@av/client/terrain';
 import { AIRSPACE_BAND_ID, airspaceBeforeId, airspaceLabelBeforeId, removeStyle } from '../sky/sky-layer-order';
 import { limitKey, TILE_ZOOM } from '@av/contracts/airspace';
-import { airspaceTile, resetAirspacePresence } from './airspace-tiles';
+import { mapAirspaceTile, resetAirspacePresence } from './airspace-tiles';
 import { AIRSPACE_MIN_ZOOM, AIRSPACE_TAG } from './airspace-release';
 
 const SCHEME = 'av-airspace', SOURCE = 'av-airspace';
@@ -107,9 +107,9 @@ const failedChanged = (key: string, now: boolean) => {
 addProtocol(SCHEME, async ({ url }, controller) => {
   const [x, y] = url.slice(SCHEME.length + 3).split('/').slice(1).map(Number) as [number, number];
   try {
-    const data = await airspaceTile(x, y, controller.signal) ?? new ArrayBuffer(0);
-    failedChanged(`${x}/${y}`, false);
-    return { data };
+    const { data, stale } = await mapAirspaceTile(x, y, controller.signal);
+    if (!controller.signal.aborted) failedChanged(`${x}/${y}`, stale);
+    return { data: data ?? new ArrayBuffer(0) };
   } catch (error) {
     if (!controller.signal.aborted) failedChanged(`${x}/${y}`, true);
     throw error;

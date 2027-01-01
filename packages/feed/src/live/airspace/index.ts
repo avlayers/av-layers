@@ -1,11 +1,12 @@
 /** Airspace over a view, from the tiles of the site. */
 import { tileKey, TILE_ZOOM as ZOOM } from '@av/contracts/airspace';
+import { DEVICE_HEADER } from '@av/packs/reply';
 import { WORLD, type Box, type Pos } from '@av/pilot';
 import { Cache } from '@av/air/cache';
 import type { Airspace } from '../../feed.ts';
-import { blank, joined, unserved, valueOf, type Reading } from '../../reading.ts';
+import { blank, joined, ready, unserved, valueOf, type Reading } from '../../reading.ts';
 import { tilesUnder } from '../block.ts';
-import type { RequestCache } from '../requests.ts';
+import type { Load, RequestCache } from '../requests.ts';
 import { partsOf, SIDE, type Part } from './tile.ts';
 
 interface AirspaceOptions {
@@ -49,26 +50,26 @@ export function createAirspace({
   release,
   fetchImpl
 }: AirspaceOptions): (view: Box) => Reading<readonly Airspace[]> {
-  const load = async (file: string, signal: AbortSignal): Promise<Response> => {
-    const answer = await fetchImpl(`${base}/airspace/${release}/${file}`, { signal });
-    if (!answer.ok) {
-      void answer.body?.cancel().catch(() => {});
-      throw new Error(`airspace ${answer.status}`);
-    }
-    return answer;
-  };
-  /** Tiles that have airspace. */
-  const filled = () =>
-    requests.read<ReadonlySet<number>>(
-      'airspaces',
-      '',
-      async signal => new Set((await (await load('tiles.json', signal)).json()) as number[])
-    );
+  const load =
+    <T>(file: string, decode: (response: Response) => Promise<T>): Load<T> =>
+    async (signal, publish) => {
+      const answer = await fetchImpl(`${base}/airspace/${release}/${file}`, { signal });
+      if (!answer.ok) {
+        void answer.body?.cancel().catch(() => {});
+        throw new Error(`airspace ${answer.status}`);
+      }
+      const value = await decode(answer);
+      /* Exact hits are unmarked. A compatible older release can be drawn, but cannot establish absence. */
+      if (!answer.headers.has(DEVICE_HEADER)) return value;
+      publish(value);
+      return blank('offline');
+    };
+  const index = load('tiles.json', async response => new Set((await response.json()) as number[]));
   const tile = (x: number, y: number) =>
-    requests.read<readonly Part[]>(
+    requests.read(
       'airspace',
-      `${x},${y}`,
-      async signal => partsOf(await (await load(`${ZOOM}/${x}/${y}.pbf`, signal)).arrayBuffer(), x, y),
+      `${release}/${x},${y}`,
+      load(`${ZOOM}/${x}/${y}.pbf`, async response => partsOf(await response.arrayBuffer(), x, y)),
       { max: KEPT_TILES }
     );
   /* returns the same list for the same loaded tiles and world copies, so drawings can compare it by identity */
@@ -88,7 +89,7 @@ export function createAirspace({
     if (!release) return blank('failed');
     const block = tilesUnder(view, SIDE, MAX_TILES);
     if (!block) return blank('outside');
-    const known = filled();
+    const known = requests.read('airspaces', release, index);
     if (known.state !== 'ready') return known;
     const present = block.tiles.flatMap(([x, y], i) => {
       if (!known.value.has(tileKey(x, y))) return [];
@@ -96,12 +97,14 @@ export function createAirspace({
       return [{ x, y, rawX, dx: Math.floor(rawX / ACROSS) * WORLD }];
     });
     const answers = present.map(({ x, y }) => tile(x, y));
-    return joined(answers, () =>
+    const zones = joined(answers, () =>
       listOf(
         present.map(({ rawX, y }) => `${rawX},${y}`).join(';'),
         answers.map(valueOf),
         present.map(({ dx }) => dx)
       )
     );
+    /* The index can withhold completeness, but does not itself supply a loaded tile. */
+    return zones.state === 'ready' && known.rest && !zones.rest ? ready(zones.value, known.rest) : zones;
   };
 }

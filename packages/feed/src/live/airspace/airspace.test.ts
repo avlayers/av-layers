@@ -219,6 +219,32 @@ function tileServer(features: ReturnType<typeof zone>[]) {
   return { asked, serve };
 }
 
+it.each(['index', 'tile', 'both'])('keeps a superseded %s partial until reconnect', async stale => {
+  const now = tileServer([centerNogo('new ban', 68, 44)]);
+  const before = tileServer(stale === 'index' ? [] : [zone('upper zone', { f: '9000 ft MSL' }, centerRect(68, 44))]);
+  let online = false;
+  const requests = new RequestCache();
+  const over = airspaceFrom(async url => {
+    if (online || (stale === 'tile' && String(url).endsWith('.json'))) return now.serve(url);
+    const fallback = before.serve(url);
+    fallback.headers.set('x-av-device', '1');
+    return fallback;
+  }, requests);
+  const box = tileBox(68.1, 44.1, 68.9, 44.9);
+  await until(() => {
+    const reading = over(box);
+    expect(reading).toMatchObject({ state: 'ready', rest: blank('offline') });
+    expect(namesOf(valueOf(reading)!)).toEqual(stale === 'index' ? [] : ['upper zone']);
+  });
+  online = true;
+  requests.retry();
+  expect(lackOf(over(box))).not.toBeNull();
+  const fresh = await readComplete(over, box);
+  expect(zoneOnGround(tileCenter(68, 44), 500, fresh)?.name).toBe('new ban');
+  expect(now.asked).toHaveLength(2);
+  requests.dispose();
+});
+
 describe('airspace list cache tile identity', () => {
   const BOX_2X1 = tileBox(67.1, 44.1, 68.9, 44.9);
   const BOX_1X2 = tileBox(67.1, 44.1, 67.9, 45.9);
