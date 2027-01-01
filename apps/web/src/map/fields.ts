@@ -143,17 +143,17 @@ export const linesReading = (id: LineId, t = mapHour()): Reading<Lines> =>
 const STEPS = 50;
 type Hourly<V> = (hour: number) => Reading<{ readonly at: At<V> } & AtSurface>;
 /** The full hour before the current moment, and the share of the next one, in steps. */
-function momentOf(): { readonly hour: number; readonly share: number } {
+function momentOf(): readonly [hour: number, share: number] {
   const t = mapMoment();
   const hour = Math.floor(t);
-  return { hour, share: Math.round((t - hour) * STEPS) / STEPS };
+  return [hour, Math.round((t - hour) * STEPS) / STEPS];
 }
 /**
  * The values at the current moment, between those of two hours. Where one of them has none, or only one is the wind at the surface, the nearest
  * hour counts, as in the colours.
  */
 function atMoment<K, V>(cache: Cache<K, At<V>>, key: K, read: Hourly<V>, blend: (a: V, b: V, share: number) => V) {
-  const { hour, share } = momentOf();
+  const [hour, share] = momentOf();
   const from = valueOf(read(hour));
   if (!from) return null;
   const to = share ? valueOf(read(hour + 1)) : null;
@@ -193,7 +193,7 @@ export interface MapWind {
 export function launchWinds(): (facts: Facts | null, at: Pos) => MapWind {
   const read = valueReader('speed');
   const isSurface = S.map.height.kind === 'surface';
-  const { hour, share } = momentOf();
+  const [hour, share] = momentOf();
   /* the hour whose level counts between two, as in atMoment; while the next one loads the map has the one before it */
   const wind = (share < 0.5 ? null : valueOf(windReading(hour + 1))) ?? valueOf(windReading(hour));
   const isAtSurface = wind?.isAtSurface ?? (() => isSurface);

@@ -128,7 +128,7 @@ function createColours() {
       const pixel = grid.step / SIZE;
       return { at: next ? hour + share : hour, grid, picture, x: grid.x0, y: grid.y0, w: w * pixel, h: h * pixel };
     };
-    const looks = scales.flatMap(({ steps, colors }) => [steps.join(), colors.join()]);
+    const looks = scales.map(({ steps, colors }) => `${steps}|${colors}`);
     return drawings.of('last', make, [grid, next, next && share, ...looks]);
   }
   /** The colours of a layer at the current time; null without values. */
