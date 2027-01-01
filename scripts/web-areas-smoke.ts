@@ -385,7 +385,35 @@ async function checkDeploys(site: AreasSite, engine: string): Promise<void> {
       const v2 = (await caches.keys()).filter(key => key.startsWith('av-v2-'));
       return v2.length === 1 && !!(await (await caches.open(v2[0]!)).match(`/${name}`));
     }, renamed);
-  await until(copied);
+  await until(copied).catch(async (error: unknown) => {
+    const workers = await page.evaluate(async () => {
+      const registration = await navigator.serviceWorker.getRegistration();
+      const { installing, waiting, active } = registration ?? {};
+      const locks = await navigator.locks?.query();
+      return {
+        installing: installing?.state,
+        waiting: waiting?.state,
+        active: active?.state,
+        caches: await caches.keys(),
+        visibility: document.visibilityState,
+        locks: locks && [...(locks.held ?? []), ...(locks.pending ?? [])].map(lock => lock.name),
+        packs: Object.keys(localStorage).filter(key => key.startsWith('av.'))
+      };
+    });
+    const windows = await Promise.all(
+      context.serviceWorkers().map(worker =>
+        worker
+          .evaluate(async () => {
+            type Window = { readonly url: string; readonly visibilityState: string };
+            const { clients } = self as unknown as { clients: { matchAll(options: object): Promise<Window[]> } };
+            const all = await clients.matchAll({ type: 'window', includeUncontrolled: true });
+            return { url: location.href, windows: all.map(client => [client.url, client.visibilityState]) };
+          })
+          .catch((failure: unknown) => String(failure))
+      )
+    );
+    throw new Error(`${String(error)} with ${JSON.stringify(workers)} ${JSON.stringify(windows)}`);
+  });
   await context.setOffline(true);
   const fresh = await site.openTab(context, `/v2/?${site.place}`, site.v2);
   await openOffline(fresh.page);
