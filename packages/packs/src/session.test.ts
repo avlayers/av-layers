@@ -295,16 +295,16 @@ it('sweeps a displaced launch only after its replacement finishes with a live he
     expect(await hasPoint(db, build.buildId, oldest)).toBe(true);
 
     // A completed transfer with missing chunks is still partial.
-    for (const whole of [false, true]) {
+    for (const [whole, marked] of [[false, false], [true, false], [true, true]] as const) {
       sync.mockImplementationOnce(async () => {
         const replacement = { ...(await db.get('packs', id))!, ...ready, whole };
         await db.put('packs', replacement);
-        if (whole) await markPoint(db, build.buildId, launches[0]!);
+        if (marked) await markPoint(db, build.buildId, launches[0]!);
         return replacement;
       });
       await packs.sync(saved, true, id);
-      expect(packs.state().packs).toHaveLength(whole ? 8 : 9);
-      expect(await hasPoint(db, build.buildId, oldest)).toBe(!whole);
+      expect(packs.state().packs).toHaveLength(marked ? 8 : 9);
+      expect(await hasPoint(db, build.buildId, oldest)).toBe(!marked);
     }
   } finally { sync.mockRestore(); db.close(); packs.dispose(); }
 });

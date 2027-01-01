@@ -306,7 +306,7 @@ function Windgrams({ packs, pack, pin, deps }: { packs: BrowserPacks; pack: List
         return (
           <div key={pointKey(at)}>
             <strong>{name(at)}</strong>
-            {pack.queued?.includes(pointKey(at)) && models.length ? (
+            {models.some(run => pack.pointGaps?.get(run.buildId)?.includes(pointKey(at))) ? (
               <button type="button" class="packs-name" aria-label={`Retry point ${name(at)}`} disabled={!online.value || packs.state.value.busy} onClick={() => void packs.addPoint(pack.id, at)}>
                 Retry point
               </button>
@@ -410,7 +410,7 @@ function Panel({ packs, tab, pin, deps, onPolicy, bounds, bytes, stale, kept, li
                 const route = routeDaysLabel(packRouteDays(pack, now, served), now);
                 return (
                   <li key={pack.id} data-picked={picked.value === pack.id ? '' : undefined}>
-                    <button type="button" class="packs-name" aria-expanded={expanded === pack.id} onClick={() => { setExpanded(expanded === pack.id ? '' : pack.id); onFly(pack); }}><span>{pack.name}<small>{facts(pack)} · {windgrams(heldWindgrams(pack))}</small>{route ? <small>{route.text}</small> : null}</span></button>
+                    <button type="button" class="packs-name" aria-expanded={expanded === pack.id} onClick={() => { setExpanded(expanded === pack.id ? '' : pack.id); onFly(pack); }}><span>{pack.name}<small>{facts(pack)} · {windgrams(heldWindgrams(pack, now, served))}</small>{route ? <small>{route.text}</small> : null}</span></button>
                     {/* The map, held once and kept: apart from the forecasts beside it, which are what a refresh fetches. */}
                     <span class="packs-part" data-held={packMap(pack) ? '' : undefined} data-tone={packMap(pack) || rowStatus !== 'stopped' ? undefined : 'warn'} role="img" aria-label={packMap(pack) ? 'Map downloaded' : 'Map not downloaded'}><Glyph id="terrain" width={16} height={16} /></span>
                     <RowState pack={pack} state={state} now={now} status={rowStatus} served={served} onRetry={() => onRetry(pack.id)} />

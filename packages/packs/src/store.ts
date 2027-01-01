@@ -96,6 +96,11 @@ export interface Pack {
   readonly builds: readonly PackBuild[];
 }
 
+/** A session snapshot. The served run can change on expiry without a storage event. */
+export interface ListedPack extends Pack {
+  readonly pointGaps?: ReadonlyMap<string, readonly string[]>;
+}
+
 /** A launch as the app asks the API for it: the request's own `lat` and `lon`. */
 export interface PackPoint { readonly lat: number; readonly lon: number }
 /** The point routes of a run the worker can answer from the device. */
@@ -177,9 +182,13 @@ export const packHeld = (pack: Pick<Pack, 'whole' | 'moved' | 'builds'>, now: nu
  * With `served` (`servedBuilds`), the run it draws must also be the one the device serves of each of its models: an area
  * framed while the others hold an older run waits until they catch up.
  */
-export const packWhole = (pack: Pick<Pack, 'whole' | 'moved' | 'builds' | 'airspaceTag' | 'siteVersion'>, airspaceTag: string, now: number, served?: ReadonlyMap<string, string>): boolean =>
+export const packWhole = (pack: Pick<ListedPack, 'pointGaps' | 'whole' | 'moved' | 'builds' | 'airspaceTag' | 'siteVersion'>, airspaceTag: string, now: number, served?: ReadonlyMap<string, string>): boolean =>
   packAssetsCurrent(pack, airspaceTag) && packHeld(pack, now)
-  && (!served || pack.builds.every(build => !live(build, now) || pack.builds.some(other => other.buildId === served.get(build.model) && live(other, now))));
+  && pack.builds.every(build => !live(build, now) || (
+    served && served.get(build.model) !== build.buildId
+      ? pack.builds.some(other => other.buildId === served.get(build.model) && live(other, now))
+      : !pack.pointGaps?.has(build.buildId)
+  ));
 
 /** Whether `pack` holds a later run than the one `served` names: the map is still drawing the earlier run, which fills `covered`. */
 const aheadOfServed = (pack: Pick<Pack, 'builds'>, served: ReadonlyMap<string, string>, now: number, model?: string | null): boolean => pack.builds.some(build => {
@@ -316,10 +325,13 @@ export async function writePoint(db: PackStore, buildId: string, route: PointRou
 
 /** Marks every point response of `point` stored, and tells whether it is: a download that stopped half way starts the point over. */
 export const markPoint = async (db: PackStore, buildId: string, point: PackPoint): Promise<void> => { await db.put('points', '', [buildId, 'done', pointKey(point), '']); };
+export interface PointIndex {
+  getAllKeys(range: IDBKeyRange): Promise<Schema['points']['key'][]>;
+}
 /** Completion marks only, without reading any sample or profile payloads. */
-export async function heldPointKeys(db: PackStore, build: string): Promise<Set<string>> {
+export async function heldPointKeys(points: PointIndex, build: string): Promise<Set<string>> {
   const done = IDBKeyRange.bound([build, 'done', '', ''], [build, 'done', '\uffff', '']);
-  return new Set((await db.getAllKeys('points', done)).map(key => key[2]));
+  return new Set((await points.getAllKeys(done)).map(key => key[2]));
 }
 export const hasPoint = async (db: PackStore, buildId: string, point: PackPoint): Promise<boolean> => await db.getKey('points', [buildId, 'done', pointKey(point), '']) !== undefined;
 

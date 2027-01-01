@@ -105,7 +105,7 @@ function areaOf(pack: ListedPack, m: Moment): SavedArea {
     cycle: fallbackCycle(pack, m.state.packs, at, served),
     retained: packRetained(pack),
     map: packMap(pack),
-    windgrams: heldWindgrams(pack),
+    windgrams: heldWindgrams(pack, at, served),
     routeDays: pack.line ? { held: days?.held ?? 0, total: days?.total ?? 0 } : null,
     follows: followOf(pack)
   };

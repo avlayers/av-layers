@@ -449,7 +449,7 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
       ...await original<typeof import('@av/packs/inventory')>(),
       inventory: async () => [{ point, models: [{ ...run, status: 'Queued' }] }]
     }));
-    const queued = { ...pack, whole: false, queued: ['45.2,6.2'] };
+    const queued = { ...pack, pointGaps: new Map([['current', ['45.2,6.2']]]) };
     const env = await mountSession({ now, packs: [queued] });
     const session = env.panelMod.createPackSession({
       root: env.root as unknown as HTMLElement, map: env.fakeMap as never, launch: () => null, pin: () => point,

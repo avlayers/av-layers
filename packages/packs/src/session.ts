@@ -2,11 +2,11 @@ import { lonNear, withinGeographicBounds, type GeographicBounds } from '@av/cont
 import { airspaceIndexUrl, estimateAssetBytes, type AssetEstimateOptions } from './assets';
 import { launchPack, ROUTE_PACK, routePackBounds } from './ids';
 import { downloadPoints } from './points';
-import { heldFrames, MAX_EXTRA_POINTS, servedRuns, withPointCoverage, type ListedPack } from './inventory';
+import { finishPointRepair, heldFrames, MAX_EXTRA_POINTS, servedRuns, withPointCoverage, type ListedPack } from './inventory';
 import { createPack, deletePack, syncLaunchPack, syncPack, type PackDownloadDeps } from './download';
 import { createEstimator } from './estimate';
 import { pointFrameBytes } from './sizing';
-import { ASSET_CACHE, assetKey, hasPoint, clearPackStore, openPackStore, PackQuotaError, storageFull, packBasemap, packHeld, packWhole, pointKey, readPacks, servedBuilds, sweepPackStore, type Pack, type PackBuild, type PackPoint, type PackStore, type RouteDays } from './store';
+import { ASSET_CACHE, assetKey, hasPoint, clearPackStore, openPackStore, PackQuotaError, storageFull, packBasemap, packHeld, packWhole, pointKey, readPacks, servedBuilds, sweepPackStore, withdrawn, type Pack, type PackBuild, type PackPoint, type PackStore, type RouteDays } from './store';
 import { PACK_CHANNEL } from './reply';
 import { VECTOR_TILEJSON_URL } from './sources';
 import { PACKS_KEY } from '@av/versions';
@@ -320,9 +320,9 @@ export function createPacks(env: Environment): Packs {
         const added = (pack.added ?? []).filter(keep);
         if (!planned && (added.length >= MAX_EXTRA_POINTS || (replace && added.length === (pack.added?.length ?? 0)))) return;
         const { usage, quota } = await room(), bytes = await pointSize(pack, point).catch(() => null);
-        if (planned && bytes === 0) return;
+        if (planned && bytes === 0 && !pack.builds.some(run => run.missing?.points?.length)) return;
         if (bytes === null) { patch({ failed: 'network' }); return; }
-        if (quota !== null && usage !== null && bytes >= quota - usage) { patch({ failed: 'full' }); return; }
+        if (bytes > 0 && quota !== null && usage !== null && bytes >= quota - usage) { patch({ failed: 'full' }); return; }
         const runs = servedRuns(pack, state().packs, (env.now ?? Date.now)());
         if (!runs.length) return;
         const total = runs.length;
@@ -333,7 +333,8 @@ export function createPacks(env: Environment): Packs {
             if (!await downloadPoints({ ...env, store: db }, run, [point], signal, () => patch({ active: { id, done: ++done, total } }))) throw new Error('Point unavailable');
           }
           // Repairing a planned point neither consumes a manual slot nor rewrites a plan another tab changed.
-          if (!planned) {
+          if (planned) await finishPointRepair(db, pack, env.airspaceTag, (env.now ?? Date.now)(), signal);
+          else {
             const tx = db.transaction('packs', 'readwrite'), current = await tx.store.get(id);
             if (!signal.aborted && current && JSON.stringify(current) === JSON.stringify(pack)) {
               await tx.store.put({ ...current, added: [...added, point], points: [...(current.points ?? []).filter(keep), point] });
@@ -411,26 +412,34 @@ function savedPlan(saved: SavedPlaces, airspaceTag: string) {
   const ranked = saved.launches.filter(inRange);
   const wanted = new Map(savedPacks(ranked, saved.route).map(pack => [pack.id, pack]));
   const older = ranked.slice(MAX_LAUNCH_PACKS).map(launchPack);
-  const reserve = new Map<string, number>();
+  const reserve = new Map<string, number>(), launches = [...saved.launches, ...saved.recent];
+  const planned = (pack: Pack) => ({ ...pack, points: pointsInBounds(pack.bounds, [...(pack.added ?? []), ...launches], pack.line) });
   // Count the runs the device would serve after eviction. A stopped refresh can leave different cycles on each pack.
-  function backups(stored: readonly Pack[], now: number) {
-    if (!older.length) return [];
+  async function openPlan(db: PackStore, now: number) {
+    const tx = db.transaction(['packs', 'points', 'meta'], 'readwrite'), store = tx.objectStore('packs');
+    const stored = await store.getAll();
+    if (!older.length) return { tx, store, stored, keep: [] };
     const active = stored.filter(pack => !followsSaved(pack) || wanted.has(pack.id));
-    const served = servedBuilds(active, now);
-    const ready = active.filter(pack => wanted.has(pack.id) && pack.id !== ROUTE_PACK && packWhole(pack, airspaceTag, now, served));
+    const replacements = active.filter(pack => wanted.has(pack.id) && pack.id !== ROUTE_PACK).map(planned);
+    const [checked, blocked] = await Promise.all([
+      withPointCoverage(tx.objectStore('points'), replacements, now),
+      tx.objectStore('meta').get('withdrawn').then(withdrawn)
+    ]);
+    const served = servedBuilds(active, now, blocked);
+    const ready = checked.filter(pack => packWhole(pack, airspaceTag, now, served));
     // A missing terrain tile does not cost the displaced launch its live point forecast.
     const held = new Map(stored.filter(pack => packHeld(
       pack.map === false && packBasemap(pack) ? { ...pack, whole: true } : pack, now
     )).map(pack => [pack.id, pack]));
-    return older.flatMap(id => held.get(id) ?? []).slice(0, MAX_LAUNCH_PACKS - ready.length);
+    const keep = older.flatMap(id => held.get(id) ?? []).slice(0, MAX_LAUNCH_PACKS - ready.length);
+    return { tx, store, stored, keep };
   }
 
   async function finish(db: PackStore, env: Environment, unpause: (id: string) => void) {
-    const tx = db.transaction('packs', 'readwrite');
-    const stored = await tx.store.getAll(), keep = backups(stored, (env.now ?? Date.now)());
+    const { tx, store, stored, keep } = await openPlan(db, (env.now ?? Date.now)());
     // Another tab can unstar and recreate the same launch during this transfer.
     for (const pack of stored) if (reserve.get(pack.id) === pack.createdAt && !keep.includes(pack)) {
-      await tx.store.delete(pack.id);
+      await store.delete(pack.id);
       unpause(pack.id);
     }
     await tx.done;
@@ -438,9 +447,9 @@ function savedPlan(saved: SavedPlaces, airspaceTag: string) {
   }
 
   async function reconcile(db: PackStore, now: number, unpause: (id: string) => void) {
-    const launches = [...saved.launches, ...saved.recent], tx = db.transaction('packs', 'readwrite'), stored = await tx.store.getAll();
+    const { tx, store, stored, keep } = await openPlan(db, now);
     reserve.clear();
-    for (const pack of backups(stored, now)) reserve.set(pack.id, pack.createdAt);
+    for (const pack of keep) reserve.set(pack.id, pack.createdAt);
     const next = stored.filter(pack => !followsSaved(pack) || wanted.has(pack.id) || reserve.has(pack.id)).map(pack => {
       const area = wanted.get(pack.id);
       // A pack that moved keeps serving what it holds (`covered`); the next sync fills the new area and drops that box.
@@ -448,13 +457,12 @@ function savedPlan(saved: SavedPlaces, airspaceTag: string) {
     });
     for (const area of wanted.values()) if (!stored.some(pack => pack.id === area.id)) next.push({ ...area, points: [], createdAt: now, builds: [], whole: false, map: false });
     let changed = false, removed = false;
-    for (const pack of stored) if (!next.some(kept => kept.id === pack.id)) { unpause(pack.id); await tx.store.delete(pack.id); changed = removed = true; }
+    for (const pack of stored) if (!next.some(kept => kept.id === pack.id)) { unpause(pack.id); await store.delete(pack.id); changed = removed = true; }
     const keptPoints = new Set<string>();
     for (const pack of next) {
-      const points = pointsInBounds(pack.bounds, [...(pack.added ?? []), ...launches], pack.line);
-      for (const point of points) keptPoints.add(pointKey(point));
-      const kept = { ...pack, points };
-      if (JSON.stringify(kept) !== JSON.stringify(stored.find(old => old.id === pack.id))) { await tx.store.put(kept); changed = true; }
+      const kept = planned(pack);
+      for (const point of kept.points) keptPoints.add(pointKey(point));
+      if (JSON.stringify(kept) !== JSON.stringify(stored.find(old => old.id === pack.id))) { await store.put(kept); changed = true; }
     }
     if (!removed) {
       for (const pack of stored) {
@@ -488,7 +496,8 @@ function baseSession(env: Environment, room?: () => Promise<StorageUsage>) {
 
   async function list(): Promise<void> {
     const db = await open();
-    const packs = await withPointCoverage(db, await readPacks(db), (env.now ?? Date.now)());
+    const stored = await readPacks(db);
+    const packs = await withPointCoverage(db.transaction('points').store, stored, (env.now ?? Date.now)());
     env.settings.write(PACKS_KEY, packs.length ? '1' : null);
     patch({ packs: packs.toSorted((a, b) => b.createdAt - a.createdAt) });
     if (room) patch(await room());
