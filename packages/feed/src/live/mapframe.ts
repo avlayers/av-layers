@@ -65,7 +65,7 @@ export function createFrameResolver({ runs, clockOf }: ResolverOptions) {
     const candidates = runsWith(chain.value, ms, clock);
     if (!candidates.length) return beyondRuns(chain);
     const finest = candidates.find(isShown);
-    if (!finest) return unserved('map-days');
+    if (!finest) return beyondRuns(chain, unserved('map-days'));
     if (!layer || hasLayer(finest.run, layer)) return ready(frameOf(finest, ms));
     if (choice.model) return unserved('layer');
     const all = runs.over(place);

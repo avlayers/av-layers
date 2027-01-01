@@ -5,7 +5,7 @@ import { rowOf } from '../../../test/runs.ts';
 import { until } from '../../../test/until.ts';
 import { clockAt } from '../../clock.ts';
 import type { Choice } from '../../feed.ts';
-import { blank, lackOf, LOADING, valueOf } from '../../reading.ts';
+import { blank, lackOf, LOADING, unserved, valueOf } from '../../reading.ts';
 import { xy } from '@av/pilot';
 import { DAY_MS } from '@av/contracts/time';
 import { createFrameResolver } from '../mapframe.ts';
@@ -119,5 +119,30 @@ describe('the run whose map ends last', () => {
       expect(frameAt(PLACE, CYCLE + 76 * HOUR, { model: null })).toEqual(blank('failed'));
     });
     expect(valueOf(dayViewAt(BOX, CYCLE + 10 * HOUR, { model: null }, DAY))?.frame.run.buildId).toBe('hrdps-74');
+  });
+
+  it('tells of the end of the map only once no later run may show the hour', async () => {
+    const at = CYCLE + 60 * HOUR;
+    const { api, runs, becomes } = server(runWith('hrdps', 74, 48), runWith('icon-eu', 77));
+    const { frameAt } = createFrameResolver({ runs, clockOf: () => clockAt('UTC', CYCLE) });
+    const baseLatest = api.latest.getMockImplementation()!;
+    let resolve!: () => void;
+    const later = new Promise<void>(done => {
+      resolve = done;
+    });
+    api.latest.mockImplementation(async (model: string) =>
+      model === 'icon-eu' ? later.then(() => Promise.reject(new Error('503'))) : baseLatest(model)
+    );
+    await becomes(['hrdps-74']);
+    expect(frameAt(PLACE, at, { model: null })).toBe(LOADING);
+    resolve();
+    await until(() => {
+      expect(frameAt(PLACE, at, { model: null })).toEqual(blank('failed'));
+    });
+    const { runs: alone, becomes: settles } = server(runWith('hrdps', 74, 48));
+    await settles(['hrdps-74']);
+    expect(
+      createFrameResolver({ runs: alone, clockOf: () => clockAt('UTC', CYCLE) }).frameAt(PLACE, at, { model: null })
+    ).toEqual(unserved('map-days'));
   });
 });
