@@ -99,7 +99,7 @@ export const CALLS = {
     `Far over limit: by ${Math.round((FAR_OVER - 1) * 100)}%, or over it and above {wind ${HARD_LIMITS.wind}}, gusts {wind ${HARD_LIMITS.gust}}`
   ],
   soft: ['Approximate forecast, missing data, or day 4 and later', 'Also with an estimated launch sector'],
-  unknown: ['No forecast for this location or time, or no signal']
+  unknown: ['No forecast for this location or time, no signal, or a glide goal beyond terrain data']
 } as const satisfies Record<string, Entry>;
 /** The warnings of a launch, whose signs are also above the hours. */
 export const WARNINGS: readonly Reason[] = [

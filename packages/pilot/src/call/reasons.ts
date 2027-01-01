@@ -4,6 +4,7 @@ export const REASONS = {
   unlisted: { icon: 'help', name: 'Status not listed' },
   missing: { icon: 'help', name: 'No forecast' },
   offline: { icon: 'nosignal', name: 'No signal' },
+  beyond: { icon: 'ridge', name: 'Beyond terrain data' },
   dark: { icon: 'moon', name: 'Night' },
   dusk: { icon: 'moon', name: 'Twilight' },
   storm: { icon: 'storm', name: 'Thunderstorm' },

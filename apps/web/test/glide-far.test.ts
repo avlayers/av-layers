@@ -1,10 +1,10 @@
 /** A long glide reads the ground, the wind and the airspace as far as its range goes, coarser beyond the ground around its start. */
 import { expect, it } from 'vitest';
-import { LOADING, ready, type Feed, type Reading } from '@av/feed';
-import { boxAround, GROUND_CELL, kmh, metresPerUnit, type Box, type Pos, type Relief } from '@av/pilot';
+import { LOADING, mapReading, ready, type Feed, type Reading } from '@av/feed';
+import { boxAround, GROUND_CELL, kmh, metresPerUnit, searchRadius, type Box, type Pos, type Relief } from '@av/pilot';
 import { Cache } from '@av/air/cache';
 import { S } from '@av/state';
-import { glideNow } from '../src/glide/model.ts';
+import { glideAt, glideNow } from '../src/glide/model.ts';
 import { glideStart } from '../src/glide/start.ts';
 import { changed, go, open, settle, use } from './app.ts';
 import { calmWeek } from './weather.ts';
@@ -17,8 +17,8 @@ let ridgeKm: number | null = null;
 /** The coarse ground is still loading. */
 let isCoarseLoading = false;
 /**
- * Flat ground in every box that is asked for, as from its tiles: the fine ground reaches past its box by half its width, and the coarse ground ends
- * with its box. Records the boxes and their cells.
+ * Flat ground in every box that is asked for, as from its tiles, which reach past it: the fine ground by half its width, the coarse one by a
+ * quarter. Records the boxes and their cells.
  */
 function groundIn(asked: (readonly [Box, number])[]): Partial<Feed> {
   return {
@@ -26,7 +26,7 @@ function groundIn(asked: (readonly [Box, number])[]): Partial<Feed> {
       asked.push([box, cell]);
       const isFine = cell <= GROUND_CELL;
       if (!isFine && isCoarseLoading) return LOADING;
-      const past = isFine ? (box[2] - box[0]) / 2 : 0;
+      const past = (box[2] - box[0]) / (isFine ? 2 : 4);
       const [x0, y0, x1, y1] = [box[0] - past, box[1] - past, box[2] + past, box[3] + past];
       const [ex, ey] = elfer();
       const ridge = isFine && ridgeKm !== null ? ex - (ridgeKm * 1000) / metresPerUnit(ey) : null;
@@ -89,4 +89,22 @@ it('has its start while the coarse ground loads, and waits for it', async () => 
   const now = [glideStart() !== null, glideNow()];
   isCoarseLoading = false;
   expect(now).toEqual([true, null]);
+});
+it('knows no verdict for a goal past the ground of its largest search, at any hour', async () => {
+  await open('open:elfer');
+  const beyond = searchRadius(elfer()) / 1000;
+  await glideWest(beyond + 10, [], 6000);
+  expect(glideNow()).toMatchObject({ verdict: 'unknown', reason: 'beyond', line: null });
+  expect(glideAt(S.t + 3)).toMatchObject({ verdict: 'unknown', reason: 'beyond' });
+});
+it('has a goal out of reach past that ground if the range ends inside it', async () => {
+  await open('open:elfer');
+  await glideWest(searchRadius(elfer()) / 1000 + 10, [], 600);
+  const calm = calmWeek();
+  /* the forecast of the test ends short of the goal: that at the start serves the whole line */
+  const along: Feed['along'] = ([at], choice, first) =>
+    mapReading(calm.along([at!, at!], choice, first), week => ({ at: (_, ms) => week.at(at!, ms) }));
+  use(changed({ ...groundIn([]), along }, calm));
+  await settle();
+  expect(glideNow()).toMatchObject({ verdict: 'no', reason: 'too-low', line: null });
 });
