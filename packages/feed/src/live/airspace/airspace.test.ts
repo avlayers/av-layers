@@ -219,6 +219,29 @@ function tileServer(features: ReturnType<typeof zone>[]) {
   return { asked, serve };
 }
 
+it('never applies the old floor of one tile to the current part of the same zone', async () => {
+  const across = square(10.8, 47.3, 11.9, 47.6);
+  const now = tileServer([zone('same', { k: 'nogo' }, across)]);
+  const before = tileServer([zone('same', { k: 'nogo', f: '9000 ft MSL', lo: 2700 }, across)]);
+  const over = airspaceFrom(async url => {
+    if (!String(url).includes('/67/')) return now.serve(url);
+    const fallback = before.serve(url);
+    fallback.headers.set('x-av-device', '1');
+    return fallback;
+  });
+  const east = xy(47.45, 11.7);
+  const west = xy(47.45, 11);
+  const route = boxOf([west, east], 10);
+  await until(() => {
+    const reading = over(route);
+    expect(reading).toMatchObject({ state: 'ready', rest: blank('offline') });
+    const zones = valueOf(reading)!;
+    expect(zoneOnGround(west, 1050, zones)).toBeNull();
+    expect(zoneOnGround(east, 1050, zones)?.name).toBe('same');
+  });
+  expect(zoneOnGround(east, 1050, await readComplete(over, boxOf([east], 10)))?.name).toBe('same');
+});
+
 it.each(['index', 'tile', 'both'])('keeps a superseded %s partial until reconnect', async stale => {
   const now = tileServer([centerNogo('new ban', 68, 44)]);
   const before = tileServer(stale === 'index' ? [] : [zone('upper zone', { f: '9000 ft MSL' }, centerRect(68, 44))]);

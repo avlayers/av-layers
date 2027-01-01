@@ -35,7 +35,14 @@ const shiftPart = (part: Part, dx: number): Part =>
 /** Joins the parts of an airspace from several tiles. */
 function zonesOf(parts: readonly Part[]): Airspace[] {
   const whole = new Map<string, Part[]>();
-  for (const part of parts) whole.set(part.id, [...(whole.get(part.id) ?? []), part]);
+  for (const part of parts) {
+    // Adjacent tiles can come from different releases. An ID alone cannot establish identical limits.
+    const { id, kind, cls, name, floor, ceiling } = part;
+    const key = JSON.stringify([id, kind, cls, name, floor, ceiling]);
+    const pieces = whole.get(key);
+    if (pieces) pieces.push(part);
+    else whole.set(key, [part]);
+  }
   return [...whole.values()].map((pieces): Airspace => ({
     ...pieces[0]!,
     rings: pieces.flatMap(({ rings }) => rings),
