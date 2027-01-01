@@ -20,16 +20,6 @@ export const ROUTE_CLEARANCE_M = 180;
 export const MIN_LEG_M = 2500, MIN_TASK_M = 5000;
 export const MAX_BASE_DETOUR = 1.05;
 export const LATE_START_MS = 30 * MINUTE_MS;
-/**
- * Most drift credited for climbs timed as standing still (launch climb-out, climb time past the cruise average), m.
- * Lift, hazards and airspace are read on the turnpoint line, so a pilot is never credited far from it.
- */
-export const DRIFT_CAP_M = 3000;
-/** `[e, n]` scaled down to at most `limitM` long. */
-export function capDrift(e: number, n: number, limitM: number): [number, number] {
-  const m = Math.hypot(e, n);
-  return m > limitM ? (m > 0 ? [(e * limitM) / m, (n * limitM) / m] : [0, 0]) : [e, n];
-}
 
 // #1774 allows for an unresolved shoreline in a pooled cell. Reserve height over water
 // and discount still-air glide range before applying the absolute crossing limit.

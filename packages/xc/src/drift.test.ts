@@ -2,15 +2,19 @@ import { describe, expect, it } from 'vitest';
 import { destinationPoint, distanceM } from '@av/contracts/geometry';
 import { KPH_PER_MPS } from '@av/contracts/units';
 import type { XcTurnpoint } from '@av/contracts/xc-route';
-import { DRIFT_CAP_M, capDrift } from './flight.ts';
 import { linkVertices, type CandidateVertex } from './candidate-graph.ts';
-import { solveXcOpenGrid } from './grid-solver.ts';
 import { computeRowInvDx, locateLatticePoint, type XcFrameMeta, type XcLattice } from './index.ts';
 import { createChainEvaluator } from './leg-evaluator.ts';
 import { XC_POLAR_PRESETS, courseGroundSpeedMps, effectiveXcAirspeedMps } from './polar.ts';
 
 const N = 45, MID = 22, CELLS = N * N, F = 7, SPACING_M = 6000, GROUND_M = 600;
 const polar = XC_POLAR_PRESETS['pg-sport'];
+/** The finder's drift cap, m (leg-evaluator.ts). */
+const DRIFT_CAP_M = 3000;
+const capDrift = (e: number, n: number, limitM: number): [number, number] => {
+  const m = Math.hypot(e, n);
+  return m > limitM ? [(e * limitM) / m, (n * limitM) / m] : [e, n];
+};
 const launch: XcTurnpoint = { lat: 45, lon: 6 };
 
 /** Flat land, one lift and one wind everywhere. */
@@ -97,20 +101,7 @@ describe('thermal drift in climbs timed as standing still', () => {
   });
 
   it('leaves a calm day exactly as it was', () => {
-    const { route, distM, ux, uy } = legFrom(uniform(climb, ceiling, 0, 0), 90, 40_000);
+    const { route, ux, uy } = legFrom(uniform(climb, ceiling, 0, 0), 90, 40_000);
     expect(route!.legSpeedsKmh![0]!).toBe(Math.floor((courseGroundSpeedMps(vAir, 0, 0, ux, uy) * KPH_PER_MPS) * 100) / 100);
-    void distM;
-  });
-
-  it('adds the drift to the map reach from a launch downwind, and none to a launch without lift', () => {
-    const lattice = uniform(climb, ceiling, 3, 0), origin = locateLatticePoint(lattice, launch.lat, launch.lon).cell;
-    for (let f = 0; f < F; f++) lattice.climbMps[f * CELLS + origin - 5] = 0;
-    const solved = solveXcOpenGrid(lattice, polar);
-    const calm = solveXcOpenGrid(uniform(climb, ceiling, 0, 0), polar);
-    expect(solved.openM[origin]!).toBeGreaterThan(calm.openM[origin]!);
-    expect(solved.openM[origin - 5]).toBe(0);
-    // Downwind is the best heading on a windy day.
-    expect(solved.bearingDeg[origin]).toBeGreaterThanOrEqual(45);
-    expect(solved.bearingDeg[origin]).toBeLessThanOrEqual(135);
   });
 });

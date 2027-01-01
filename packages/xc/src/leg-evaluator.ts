@@ -12,7 +12,7 @@ import type { LegAirspace } from './airspace.ts';
 import type { CandidateGraph } from './candidate-graph.ts';
 import {
   SPAN_EPSILON_M, SCORE_EPSILON_M, LATE_START_MS, MAX_BASE_DETOUR, MIN_LEG_M, MIN_TASK_M, MIN_THERMAL_MPS, ROUTE_CLEARANCE_M,
-  SHORE_DIAGONALS, DRIFT_CAP_M, afterLastFrameMs, capDrift, cellSunsetMs, waterRangeM
+  SHORE_DIAGONALS, afterLastFrameMs, cellSunsetMs, waterRangeM
 } from './flight.ts';
 import { isHardHazard } from './grid-solver.ts';
 import { oct8, wrapDx, type XcLattice } from './lattice.ts';
@@ -33,6 +33,16 @@ const UNSET_CLEARANCE_M = 32_000, FALLBACK_CLEARANCE_M = 400;
 // Launch and open-goal landing weight (m) for stationary hazard exposure.
 const LAUNCH_WEIGHT_M = 4000;
 const round1 = (v: number) => Math.round(v * 10) / 10;
+/**
+ * Most drift credited for climbs timed as standing still (launch climb-out, climb time past the cruise average), m.
+ * Lift, hazards and airspace are read on the turnpoint line, so a pilot is never credited far from it.
+ */
+const DRIFT_CAP_M = 3000;
+/** `[e, n]` scaled down to at most `limitM` long. */
+function capDrift(e: number, n: number, limitM: number): [number, number] {
+  const m = Math.hypot(e, n);
+  return m > limitM ? [(e * limitM) / m, (n * limitM) / m] : [e, n];
+}
 
 /** World XContest closed-triangle meter-points (`perimeter * multiplier`) for a 2-turnpoint sub-triangle. */
 export function closedSubTriPts(x: number, y: number, z: number): number {
