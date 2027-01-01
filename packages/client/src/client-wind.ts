@@ -12,7 +12,7 @@ import { MAX_CHUNKS, chunks, flags, offsets, overviewCoordinate, samplingPlan, t
 import { WIND_FIELD_SAMPLER_BYTES, WIND_FIELD_SLOTS, WIND_NUMERIC_BYTES, WIND_WINDOW_ENTRIES, WindCapacityError, WindDataCache } from './client-wind-cache.ts';
 import { loadWindFrame } from './client-wind-descriptor.ts';
 import { DEFAULT_PREPARED_GRID_SIZE, WindPreparedGrids, finishPreparation, finishPreparationSliced, type WindPreparationOptions, type WindPreparationTask, type WindPreparedGrid, type WindRowFiller } from './client-wind-preparation.ts';
-import { WindTransport, type WindChunkTask, type WindTransportOptions } from './client-wind-transport.ts';
+import { WindTransport, waitForWind, type WindChunkTask, type WindTransportOptions } from './client-wind-transport.ts';
 
 export type { WindSampleGrid } from './client-wind-sampling.ts';
 export { isTransientNumericError } from './client-wind-transport.ts';
@@ -833,14 +833,10 @@ export class WindDataSource {
     const pending = modes.map(each => this.loadMode(current, overview, controller, each, evict && mode, keep, wKey)).filter(item => item !== undefined);
     if (!pending.length) return;
     // Top of lift samples its no-lift cells again once surface arrives too.
-    const loading = pending.length === 1 && modes.length === 1 ? pending[0] : Promise.all(pending).then(() => {
+    const loading = pending.length === 1 && modes.length === 1 ? pending[0]! : Promise.all(pending).then(() => {
       if (this.current === current) { this.fields.get(wKey)?.dispose(); this.fields.delete(wKey); }
     });
-    if (!signal) return loading;
-    signal.throwIfAborted();
-    let abort!: () => void;
-    const aborted = new Promise<never>((_, reject) => { abort = () => reject(signal.reason); signal.addEventListener('abort', abort, { once: true }); });
-    try { await Promise.race([loading, aborted]); } finally { signal.removeEventListener('abort', abort); }
+    return waitForWind(loading, signal);
   }
 
   /**
@@ -927,12 +923,7 @@ export class WindDataSource {
       })().finally(() => { overview.terrainLoading = undefined; });
       overview.terrainLoading.catch(() => {});
     }
-    const pending = overview.terrainLoading;
-    if (!signal) { await pending; return; }
-    signal.throwIfAborted();
-    let abort!: () => void;
-    const aborted = new Promise<never>((_, reject) => { abort = () => reject(signal.reason); signal.addEventListener('abort', abort, { once: true }); });
-    try { await Promise.race([pending, aborted]); } finally { signal.removeEventListener('abort', abort); }
+    return waitForWind(overview.terrainLoading, signal);
   }
 
   /** Whether sampling `height` needs no further fetch: always for native detail, per loaded mode for an overview. */

@@ -40,11 +40,13 @@ export function isTransientNumericError(error: unknown): boolean {
   return error instanceof WindTransientError || (error instanceof DOMException && error.name === 'TimeoutError');
 }
 
-function waitFor<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+/* Cancelling this waiter must not cancel the load for other owners. */
+export function waitForWind<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
   return new Promise((resolve, reject) => {
     const abort = () => reject(signal.reason);
-    signal.addEventListener('abort', abort, { once: true });
     if (signal.aborted) abort();
+    else signal.addEventListener('abort', abort, { once: true });
     void promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
   });
 }
@@ -109,7 +111,7 @@ export class WindTransport implements WindOwner {
   async wait(pending: PendingBytes, signal: AbortSignal): Promise<WindReadResult> {
     // A foreground owner joining a background fill promotes its requests and wakes one parked on the background budget.
     if (this.foreground) { for (const handle of pending.handles) handle.promote(); for (const wake of [...pending.wake]) wake(); }
-    try { return await waitFor(pending.promise, signal); }
+    try { return await waitForWind(pending.promise, signal); }
     catch (error) {
       if (signal.aborted && pending.entries.every(entry => !entry.references)) await pending.promise.catch(() => {});
       throw error;
@@ -188,7 +190,7 @@ export class WindTransport implements WindOwner {
       const previous = lanes[lane]!;
       const pending = this.cache.start(entries, async owner => {
         try {
-          await waitFor(previous, owner.controller.signal);
+          await waitForWind(previous, owner.controller.signal);
         } catch (error) { owner.controller.signal.throwIfAborted(); failure ??= error; }
         owner.controller.signal.throwIfAborted();
         owner.queued = false;

@@ -1003,6 +1003,19 @@ it.each([200, 400, 404])('packs only uncached height spans and reuses each chunk
   expect(cache.spansUnsupported).toBe(false);
 });
 
+it.each(['before', 'during'])('cancelling %s a shared height wait leaves the other caller ready', async when => {
+  const { source, fetcher } = await heightStack(), cancel = new AbortController();
+  const kept = source.loadHeight(250);
+  if (when === 'before') cancel.abort();
+  const left = source.loadHeight(250, cancel.signal);
+  if (when === 'during') cancel.abort();
+  await expect(left).rejects.toBe(cancel.signal.reason);
+  await kept;
+  expect(fetcher).toHaveBeenCalledOnce();
+  expect(source.hasHeight(250)).toBe(true);
+  source.dispose();
+});
+
 it('cancelling a height stack keeps a concurrent single height loaded and accounted for', async () => {
   const { source, cache } = await heightStack();
   const controller = new AbortController();
