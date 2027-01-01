@@ -601,7 +601,11 @@ it('opens the pan margin during a visible span, sharing its donors, and skips th
   finish('8-9');
   expect(await first).toBe('ready');
   expect(visible.sample(20, 25, 'surface')).toEqual({ status: 'valid', ...column.surface });
-  expect(visible.sample(12, 25, 'surface').status).toBe('outside');
+  expect(visible.admitted).toEqual([1, 20, 25, 46]);
+  expect(visible.sample(16.5, 25, 'surface')).toEqual({ status: 'valid', ...column.surface });
+  expect(visible.sample(15.5, 25, 'surface').status).toBe('unavailable');
+  expect(visible.sample(12, 25, 'surface').status).toBe('unavailable');
+  expect(visible.sample(2, 25, 'surface').status).toBe('outside');
   visible.dispose();
   finish('16-17');
   expect(await fill.mock.results[0]!.value).toBe('ready');

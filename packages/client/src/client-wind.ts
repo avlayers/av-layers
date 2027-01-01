@@ -286,7 +286,7 @@ export class WindSampler {
     const frameLayout = await loadWindFrame(this.transport, this.cache, { run: runRoot(this.baseUrl, build), frame, build, native: native.grid, fine: fine.grid, signal: baseSignal });
     if (!frameLayout) return 'unavailable';
     const { root, entry: descEntry, descriptor, windMask, fineMask, windBytes, fineBytes } = frameLayout;
-    let box = bounds;
+    let box = bounds, firstBox: GeographicBounds | undefined;
     const detailTiles = (grid: Grid, size: number, mask?: TileMask) => detailGrids
       ? tilesForSamples(grid, detailGrids, size, mask) : tilesForBounds(grid, bounds, size, 2, mask);
     let winds = detailTiles(native.grid, descriptor.tileSize, windMask);
@@ -391,7 +391,9 @@ export class WindSampler {
         const first = new Set(rows);
         if (this.transport.canStage(root, winds, windBytes, first, fines.length) && cost(detailTasks, 1, WIND_FIELD_SAMPLER_BYTES * 2).fits) {
           detailTasks = detailTasks.filter(task => task.kind !== 'wind' || first.has(task.tile));
-          box = visible;
+          // Guarantee the visible rows, but use every resident donor during a pan.
+          // sample() rejects a point if even one contributing tile has yet to arrive.
+          firstBox = visible;
           fill = screen.fill;
         }
       }
@@ -404,7 +406,7 @@ export class WindSampler {
         for (const entry of [...this.transport.held]) if (entry !== descEntry) this.transport.release(entry);
         wind.clear(); fineData.clear();
         fill = undefined;
-        if (screen && !core) box = bounds;
+        firstBox = undefined;
         const eligible = !baseSignal.aborted && ((this.options.overviewForHorizon && error instanceof WindCapacityError) || (error instanceof Error && error.message === 'Numeric chunk missing') || Boolean(build.fromDevice));
         if (eligible) cost = this.cache.horizonScan(root);
         const fallback = eligible ? selectOverview() : undefined;
@@ -435,7 +437,7 @@ export class WindSampler {
     }
     const hasOverviewTerrain = Boolean(descriptor.fields?.some(item => item.layer === OVERVIEW_TERRAIN_FIELD));
     this.generation++;
-    this.admitted = detailGrids && !overview ? null : box;
+    this.admitted = detailGrids && !overview ? null : firstBox ?? box;
     this.current = { build, hasOverviewTerrain, bounds: box, tileSize: descriptor.tileSize, fineTileSize: descriptor.fineTileSize, native: native.grid, fineGrid: fine.grid, nativeGeometry: prepareGridGeometry(native.grid), fineGeometry: prepareGridGeometry(fine.grid), wind, fine: fineData, windMask, fineMask, overview, seam };
     return 'ready';
   }
