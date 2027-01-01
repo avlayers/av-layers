@@ -126,7 +126,7 @@ export {
   nearestHour,
   setDayHours
 } from './time.ts';
-export { MIN_CHANGE, onTrend } from './trend.ts';
+export { MIN_CHANGE } from './trend.ts';
 export {
   isMapCovered,
   isMapMoving,

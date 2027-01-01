@@ -7,6 +7,7 @@ import { launchBars } from './bars.ts';
 import { clockNow, msOf } from './clock.ts';
 import { runAt, weekOf } from './forecast.ts';
 import { limitsKey } from './limits.ts';
+import { beat } from './frames.ts';
 import { isSavingData } from './net.ts';
 import { S } from './state.ts';
 import { DAYS, firstHour, lastHour, noonOf } from './time.ts';
@@ -28,10 +29,6 @@ interface Job {
 }
 const trends = new Cache<string, Trend>(100);
 const jobs: Job[] = [];
-let onChange: () => void = () => {};
-export const onTrend = (listener: () => void): void => {
-  onChange = listener;
-};
 
 const WEIGHT: Readonly<Record<Bar['verdict'], number>> = { ok: 1, care: 0.5, no: 0, unknown: 0 };
 /** The change in flyable hours, for hours that both runs have. Null while one of them is loading or has failed, or if another place is open. */
@@ -54,7 +51,7 @@ function work(): void {
   const change = changeOn(job);
   if (change === null) return;
   trends.put(job.key, Math.abs(change) < MIN_CHANGE ? 0 : (Math.sign(change) as Trend));
-  onChange();
+  beat('page');
 }
 /** The trend of the open launch. The API has no earlier runs for a whole view. */
 export function trendOf(day: number): Trend {

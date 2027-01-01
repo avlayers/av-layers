@@ -55,33 +55,36 @@ function HoursOfDays({ rail }: RailProps) {
     </div>
   );
 }
-function DayTab({ rail, i }: RailProps & { readonly i: number }) {
-  const { open, pages } = rail;
-  const day = firstBarDay() + i;
+interface Tab {
+  readonly day: number;
+  readonly open: boolean;
+  readonly art: string;
+}
+function DayTab({ day, open, art }: Tab) {
   const turn = trendOf(day);
-  const current = i === open;
-  const weekend = dayLabel(day).isWeekend;
-  const label = dayWords(day);
   const name = dayText(day);
-  const art = pages.tab(i);
-  return useMemo(
-    () => (
-      <button
-        role="tab"
-        aria-selected={current}
-        tabIndex={current ? 0 : -1}
-        data-weekend={weekend ? '' : undefined}
-        data-key-act={`day:${day}`}
-        aria-label={label}
-      >
-        <Svg of={art} />
-        <b>
-          {name}
-          {turn !== 0 && <i data-turn={turn > 0 ? 'up' : 'down'} />}
-        </b>
-      </button>
-    ),
-    [day, turn, current, weekend, label, name, art]
+  return (
+    <button
+      role="tab"
+      aria-selected={open}
+      tabIndex={open ? 0 : -1}
+      data-weekend={dayLabel(day).isWeekend ? '' : undefined}
+      data-key-act={`day:${day}`}
+      aria-label={dayWords(day, turn)}
+    >
+      {useMemo(
+        () => (
+          <>
+            <Svg of={art} />
+            <b>
+              {name}
+              {turn !== 0 && <i data-turn={turn > 0 ? 'up' : 'down'} />}
+            </b>
+          </>
+        ),
+        [art, name, turn]
+      )}
+    </button>
   );
 }
 function Days({ rail, name }: RailProps & { readonly name: Name }) {
@@ -93,7 +96,7 @@ function Days({ rail, name }: RailProps & { readonly name: Name }) {
     <div class="days" data-slide={`days:${name}`} data-explain="days" role="tablist" aria-label="Day">
       <i class="open" style={{ '--x': `${f(left)}px`, '--w': `${f(tabW)}px` }} />
       {PAGES.map(i => (
-        <DayTab key={first + i} rail={rail} i={i} />
+        <DayTab key={first + i} day={first + i} open={i === rail.open} art={rail.pages.tab(i)} />
       ))}
       <i class="dot" style={{ '--x': `${f(dot)}px` }} />
     </div>

@@ -2,19 +2,7 @@
 import { h, render as renderInto } from 'preact';
 import { loadWithRetry, type Feed } from '@av/feed';
 import type { Ground } from '@av/map';
-import {
-  update,
-  beat,
-  connect,
-  drawScreen,
-  isSavingData,
-  onTrend,
-  runBeforeDraw,
-  S,
-  setDraw,
-  startHour,
-  syncClock
-} from '@av/state';
+import { update, connect, drawScreen, isSavingData, runBeforeDraw, S, setDraw, startHour, syncClock } from '@av/state';
 import type { LandTheme } from '@av/tokens';
 import './dom/install.ts';
 import { watchSize } from './dom/measure.ts';
@@ -83,7 +71,6 @@ export function start({ root, feed, ground, begin, settled = Promise.resolve() }
   begin?.();
   const draw = (finish: () => void) => drawApp(root, finish);
   setDraw(() => drawScreen(draw));
-  onTrend(() => beat('page'));
   listen(root, keys);
   listenBack();
   void loadWithRetry(keys.load);

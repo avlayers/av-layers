@@ -125,12 +125,10 @@ function useDays(w: number, first: number, open: number) {
   const held =
     old?.w === w && old.first === first && old.date === date && old.hours === hours && old.now === now ? old : null;
   const numbers = numbered(measuresOf(w).hour).join();
-  const live: Bars[] = [];
   const days = Array.from({ length: DAYS }, (_, i): Painted => {
     const day = first + i;
     const reading = dayBars(day);
     const view = { bars: barsOf(reading), why: whyMissing(reading), turn: trendOf(day) };
-    live.push(view.bars);
     const labels = day === open ? numbers : null;
     const last = held?.days[i];
     const reuse =
@@ -146,7 +144,7 @@ function useDays(w: number, first: number, open: number) {
       ? held.art
       : drawing('strip', { width: w, height: HIGH }, days.map(day => day.art).join(''));
   cache.current = { w, first, now, date, hours, days, art };
-  return { days: live, art };
+  return { days, art };
 }
 export function WeekLine() {
   useBeat();
@@ -159,7 +157,7 @@ export function WeekLine() {
   const xAt = (at: number): number => left(pageOf(at)) + offsetOf(hourOf(at)) * hour;
   const t = shownT();
   const x = xAt(t);
-  const hill = hillAt(days[pageOf(t)]!, offsetOf(hourOf(t)), tall);
+  const hill = hillAt(days[pageOf(t)]!.bars, offsetOf(hourOf(t)), tall);
   const passing = passingT();
   const markers =
     placed({ x }, markerArt(hourOf(S.t), { hill, floor: FLOOR })) +
@@ -176,7 +174,7 @@ export function WeekLine() {
           label: 'Day and hour',
           now: (open - first) * 24 + hourOf(S.t),
           range: [firstHour(), (DAYS - 1) * 24 + lastHour()],
-          text: openWords(openBar(days[open - first] ?? noBars()))
+          text: openWords(openBar(days[open - first]?.bars ?? noBars()))
         })}
         style={{ '--marker': f(x) }}
       >
