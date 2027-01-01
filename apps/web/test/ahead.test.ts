@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { blank, LOADING, type Feed } from '@av/feed';
 import { scaleOf } from '@av/pilot';
-import { clockNow, S } from '@av/state';
+import { clockNow, S, viewScale } from '@av/state';
 import { FREE_REACH, hoursAround, SETTLE_MS } from '../src/map/ahead.ts';
 import { changed, feed, NOON, open, pass, settle, use } from './app.ts';
 
@@ -22,7 +22,7 @@ async function asked(
   };
   await open('layer:climb');
   use(changed({ field }));
-  S.map = { ...S.map, k: scaleOf(zoom) };
+  S.map.k = scaleOf(zoom);
   S.t = NOON;
   await settle();
   S.t = NOON - 1;
@@ -84,6 +84,7 @@ describe('the hours ahead', () => {
   });
   it('are only the next hour far out', async () => {
     const hours = await asked(() => true, undefined, 9);
+    expect(viewScale()).toBe(scaleOf(9));
     await pass(SETTLE_MS);
     await settle();
     expect(hours()).toEqual([NOON + 1]);
