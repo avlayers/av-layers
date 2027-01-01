@@ -1,7 +1,7 @@
 /** The feed with live data: the forecast API, the files of the site, and the height tiles. */
 import type { Feed, WindHeight } from '../feed.ts';
 import { blank, lackOf, LOADING, ready, unserved, type Reading } from '../reading.ts';
-import { clearMissingPart, loadWithRetry, markMissingPart } from '../retry.ts';
+import { clearMissingPart, markMissingPart } from '../retry.ts';
 import { HEIGHT_TILES } from '../terrain.ts';
 import { createAlong } from './along/index.ts';
 import { createPacks } from './along/packs.ts';
@@ -18,7 +18,7 @@ import { createRenewal } from './renewal.ts';
 import { RequestCache } from './requests.ts';
 import { createRuns } from './runs/index.ts';
 import { connectServer } from './server.ts';
-import type { createTileReaders, TileReaders } from './tilereaders.ts';
+import { createTileReaders, type TileReaders } from './tilereaders.ts';
 import { createStallTimeout } from '@av/client';
 import { createWeeks } from './weeks.ts';
 import type { createXcReaders, XcReaders } from './xc/index.ts';
@@ -66,24 +66,6 @@ export interface LiveFeed extends Feed {
 
 const heightTile = (z: number, x: number, y: number): string =>
   HEIGHT_TILES.replace('{z}', String(z)).replace('{x}', String(x)).replace('{y}', String(y));
-
-/** The code for map tiles, which the first draw does not need. */
-function laterReaders(
-  options: Parameters<typeof createTileReaders>[0],
-  onLoad: () => void,
-  signal: AbortSignal
-): () => TileReaders | null {
-  let readers: TileReaders | null = null;
-  void loadWithRetry(async () => (await import('./tilereaders.ts')).createTileReaders, undefined, signal).then(
-    create => {
-      if (signal.aborted) return;
-      readers = create(options);
-      onLoad();
-    },
-    () => {}
-  );
-  return () => readers;
-}
 
 /**
  * Code loaded on first use and then made, unless the feed is gone by then: its value, or why it is missing. A failed load
@@ -223,24 +205,22 @@ function fromLater<V extends object, T>(r: V | 'loading' | 'failed' | 'offline',
   return r === 'loading' ? LOADING : blank(r);
 }
 function mapReaders(
-  readers: ReturnType<typeof laterReaders>,
+  readers: TileReaders,
   readXc: Later<XcReaders>['read'],
   requests: RequestCache,
   isOnline: () => boolean
 ): Pick<LiveFeed, 'field' | 'xc' | 'xcRoutes' | 'wind' | 'winds' | 'lines' | 'airspace' | 'layerLack'> {
   return {
-    field: (id, ms, view, choice, step) => readers()?.maps.field(id, ms, view, choice, step) ?? LOADING,
+    field: (id, ms, view, choice, step) => readers.maps.field(id, ms, view, choice, step),
     xc: (options, ms, view, choice, day) => fromLater(readXc(), r => r.xc(options, ms, view, choice, day)),
     xcRoutes: (...args) => (isOnline() ? fromLater(readXc(), r => r.xcRoutes(...args)) : blank('offline')),
-    wind: (height, ms, view, choice, step) => readers()?.maps.wind(height, ms, view, choice, step) ?? LOADING,
-    winds: (ms, view, choice) => readers()?.maps.winds(ms, view, choice) ?? LOADING,
-    lines: (id, ms, view, choice) => readers()?.maps.lines(id, ms, view, choice) ?? LOADING,
-    airspace: view => readers()?.airspaceOver(view) ?? LOADING,
+    wind: (height, ms, view, choice, step) => readers.maps.wind(height, ms, view, choice, step),
+    winds: (ms, view, choice) => readers.maps.winds(ms, view, choice),
+    lines: (id, ms, view, choice) => readers.maps.lines(id, ms, view, choice),
+    airspace: view => readers.airspaceOver(view),
     layerLack(...args) {
-      const r = readers();
-      if (!r) return LOADING;
       const online = (this as Partial<Feed> | undefined)?.online ?? isOnline();
-      return lackOf(requests.peek(() => peekMap(r, ...args), online));
+      return lackOf(requests.peek(() => peekMap(readers, ...args), online));
     }
   };
 }
@@ -273,11 +253,11 @@ export function createLiveFeed(opts: LiveOptions): LiveFeed {
     missedTiles: network.missedTiles,
     fetchFile: load
   };
-  const readers = laterReaders({ maps, airspace: { requests, base: files, release, fetchImpl: load } }, notify, signal);
+  const readers = createTileReaders({ maps, airspace: { requests, base: files, release, fetchImpl: load } });
   const parts = laterParts(opts, { server: server.xc, requests, runs, clockOf, isOnline: network.isOnline }, notify);
   const launches = createLaunchHours(places, {
     requests,
-    maps: () => readers()?.maps ?? null,
+    maps: readers.maps,
     files: createLaunchFiles({ api, requests, runs, clockOf, weeks, wholeDay }),
     single: createPlaceHours({ api, requests, runs, weeks, clockOf, few: fewCells })
   });
@@ -320,7 +300,7 @@ export function createLiveFeed(opts: LiveOptions): LiveFeed {
       parts.dispose();
       renewal.stop();
       requests.dispose();
-      readers()?.maps.dispose();
+      readers.maps.dispose();
       server.dispose();
     }
   };

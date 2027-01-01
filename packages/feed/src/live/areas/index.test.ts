@@ -167,25 +167,22 @@ describe('offline areas from @av/packs', () => {
   });
 });
 
-it.each([false, true])(
-  'applies late withdrawals only while live (disposed: %s)',
-  async disposed => {
-    const client = new ApiClient({ baseUrl: 'https://example.test' });
-    const life = new AbortController();
-    const held = deferred<ReturnType<Decisions['values']>>();
-    const read = vi.spyOn(parent, 'readWithdrawals').mockReturnValueOnce(held.promise);
-    try {
-      const check = mergeWithdrawals(client, () => NOW, life.signal);
-      if (disposed) life.abort();
-      const decisions: Decisions = new Map([['a', ['a', NOW + HOUR]]]);
-      held.resolve(decisions.values());
-      await check;
-      expect(client.isWithdrawn('gfs', 'a')).toBe(!disposed);
-    } finally {
-      read.mockRestore();
-    }
+it.each([false, true])('applies late withdrawals only while live (disposed: %s)', async disposed => {
+  const client = new ApiClient({ baseUrl: 'https://example.test' });
+  const life = new AbortController();
+  const held = deferred<ReturnType<Decisions['values']>>();
+  const read = vi.spyOn(parent, 'readWithdrawals').mockReturnValueOnce(held.promise);
+  try {
+    const check = mergeWithdrawals(client, () => NOW, life.signal);
+    if (disposed) life.abort();
+    const decisions: Decisions = new Map([['a', ['a', NOW + HOUR]]]);
+    held.resolve(decisions.values());
+    await check;
+    expect(client.isWithdrawn('gfs', 'a')).toBe(!disposed);
+  } finally {
+    read.mockRestore();
   }
-);
+});
 
 describe('the engine chunk', () => {
   const live = (loadAreas: () => Promise<typeof import('./index.ts')>, online = true) => {

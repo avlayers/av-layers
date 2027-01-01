@@ -13,7 +13,6 @@ const BROWSER_FLOOR = ['safari17.4', 'chrome116', 'firefox124'];
 const FIRST_LOOK = [
   'apps/web/src/map/weather.ts',
   'packages/feed/src/live/index.ts',
-  'packages/feed/src/live/tilereaders.ts',
   'packages/client/src/client-timezone.ts'
 ];
 /** The map library loads after them (src/shell/firstlook.ts). */
@@ -111,7 +110,7 @@ export default defineConfig(({ command, mode }) => ({
         chunkFileNames: chunkNames('w'),
         entryFileNames: 'assets/w-[hash].js',
         // Combine tiny shared chunks while keeping XC overlays separate.
-        experimentalMinChunkSize: 1024,
+        experimentalMinChunkSize: 1200,
         hoistTransitiveImports: false,
         onlyExplicitManualChunks: true,
         manualChunks: id => (MAPLIBRE.test(id.replaceAll('\\', '/')) ? 'maplibre' : undefined)

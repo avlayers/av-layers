@@ -18,8 +18,7 @@ import type { RequestCache } from './requests.ts';
 
 interface Sources {
   readonly requests: RequestCache;
-  /** Null until their code has loaded. */
-  readonly maps: () => Maps | null;
+  readonly maps: Pick<Maps, 'frameAt' | 'hours'>;
   readonly files: LaunchFiles;
   readonly single: PlaceHours;
 }
@@ -34,7 +33,7 @@ type HourThere = Hour | null | undefined;
 /** A place whose run has no map for the hour. */
 const isUnmapped = (answer: Reading<unknown>): boolean => answer.state === 'blank' && answer.gap === 'map-days';
 /** From the tiles of the map, and after its last hour like on the page of each launch. Launches with the same run share a request. */
-function hoursFromTiles(maps: Maps, single: PlaceHours, request: Request): readonly Reading<HourThere>[] {
+function hoursFromTiles(maps: Sources['maps'], single: PlaceHours, request: Request): readonly Reading<HourThere>[] {
   const { places, ms, choice, view: box, step, repeat } = request;
   const frames = places.map(place => maps.frameAt(place, ms, choice));
   const groups = new Map<string, { readonly frame: MapFrame; readonly places: Standing[] }>();
@@ -59,8 +58,7 @@ function hoursOf({ maps, files, single }: Sources, request: Request): readonly R
   if (single.areFew(request)) return single.hoursAt(request);
   const told = files.hoursAt(request);
   const others = places.filter((_, i) => !told[i]);
-  const own = maps();
-  const read = own ? hoursFromTiles(own, single, { ...request, places: others }) : others.map(() => LOADING);
+  const read = hoursFromTiles(maps, single, { ...request, places: others });
   const rest = new Map(others.map((place, i) => [place, read[i]!]));
   return places.map((place, i) => told[i] ?? rest.get(place)!);
 }

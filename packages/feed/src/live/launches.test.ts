@@ -49,7 +49,7 @@ function hoursOver(
   const files: LaunchFiles = { hoursAt: asked => asked.places.map(file), week: () => LOADING };
   const own = createLaunchHours(places, {
     requests: new RequestCache(),
-    maps: () => maps,
+    maps,
     files,
     single: { areFew: () => areFew, hoursAt }
   });
@@ -178,7 +178,7 @@ it.each([false, true])('drops withdrawn hours during rollback (replacement fails
   const all = [spot, other];
   const places = { launches: () => ready(all), isLost: () => false } as unknown as Places;
   const files = { week: weeks.week, hoursAt: vi.fn() };
-  const hours = createLaunchHours(places, { requests, single, maps: () => null, files });
+  const hours = createLaunchHours(places, { requests, single, maps: { frameAt: vi.fn(), hours: vi.fn() }, files });
   const ms = CYCLE + 12 * HOUR;
   const peek = (at: number) => known(hours.launchHours(VIEW, at, BEST, 0, true))?.get(spot.id);
   const draw = () => {
