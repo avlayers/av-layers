@@ -163,6 +163,47 @@ it.each(['time', 'feed'])('clears the old picture while the next one loads after
   await settle();
   expect(find('.shot svg')).toBe(fresh);
 });
+function delayedWrite() {
+  let reject!: (reason: Error) => void;
+  const promise = new Promise<void>((_, fail) => {
+    reject = fail;
+  });
+  return { promise, reject };
+}
+it('does not replace a newer clipboard value with a late share fallback', async () => {
+  const pending = delayedWrite();
+  const writeText = vi.fn(async () => {});
+  vi.stubGlobal('navigator', { share: () => pending.promise, clipboard: { writeText } });
+  await open('open:elfer', 'show:share');
+  await tap('[aria-label="Send link and forecast"]');
+  await tap('[aria-label="Copy link"]');
+  pending.reject(new Error('denied'));
+  await settle();
+  expect(writeText).toHaveBeenCalledTimes(1);
+});
+it('drops a rejected clipboard write after leaving the original place', async () => {
+  const pending = delayedWrite();
+  vi.stubGlobal('navigator', { clipboard: { writeText: () => pending.promise } });
+  await open('open:elfer', 'show:share');
+  await tap('[aria-label="Copy link"]');
+  await go('shut', 'open:kreuzjoch');
+  pending.reject(new Error('denied'));
+  await settle();
+  expect(S.site?.id).toBe('kreuzjoch');
+  expect(document.querySelector('dialog[open]')).toBeNull();
+});
+it('does not reopen manual copy for an older request on the same page', async () => {
+  const pending = delayedWrite();
+  const writeText = vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValueOnce(undefined);
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  await open('open:elfer', 'show:share');
+  await tap('[aria-label="Copy link"]');
+  await tap('[aria-label="Copy link"]');
+  pending.reject(new Error('denied'));
+  await settle();
+  expect(writeText).toHaveBeenCalledTimes(2);
+  expect(document.querySelector('dialog[open]')).toBeNull();
+});
 it.each([
   undefined,
   {

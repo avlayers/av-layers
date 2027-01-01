@@ -1,7 +1,7 @@
 /** Sends pictures and links: with the share sheet of the device, or else by saving the picture and copying the link. */
 import { act, clockNow, routeRun, S, toast } from '@av/state';
 import { writeLink, type Sending } from '@av/state/link';
-import '../dom/clipboard.ts';
+import { beginCopy } from '../dom/clipboard.ts';
 import { saveFile } from '../dom/files.ts';
 import type { Shot } from './shot/card.ts';
 import { pngOf } from './shot/png.ts';
@@ -24,7 +24,8 @@ async function offer(data: ShareData): Promise<boolean> {
 const TITLE = 'Windmark';
 /** The link can be sent even while the forecast loads. */
 export async function sendLink(url: string, text = TITLE): Promise<void> {
-  if (!(await offer({ title: TITLE, text, url }))) copyLink(url);
+  const current = beginCopy();
+  if (!(await offer({ title: TITLE, text, url })) && current()) copyLink(url);
 }
 export async function sendPicture(shot: Shot | null | undefined): Promise<void> {
   if (!shot) {

@@ -20,8 +20,23 @@ import {
 } from './state.ts';
 import { wholeHour } from './time.ts';
 
+let visit = 0;
+/** Test a completion against its original visit, including leaving and reopening the same place. */
+export function stillHere(): () => boolean {
+  const start = visit;
+  const { pane, page, full, isPicking, site } = S;
+  return () =>
+    visit === start &&
+    S.pane === pane &&
+    S.page === page &&
+    S.full === full &&
+    S.isPicking === isPicking &&
+    (!site || S.site?.id === site.id);
+}
+
 export function openPage(page: FullPage): void {
   if (S.full === page) return;
+  visit++;
   cancelRouteDrag();
   S.fullHistory = S.full ? [...S.fullHistory, S.full] : [];
   S.full = page;
@@ -32,11 +47,13 @@ export function closePage(): void {
     showMap();
     return;
   }
+  visit++;
   S.full = before;
   S.fullHistory = S.fullHistory.slice(0, -1);
 }
 /** Closes all pages. */
 export function showMap(): void {
+  visit++;
   S.full = null;
   S.fullHistory = [];
   S.sent = null;

@@ -3,7 +3,8 @@ import type { Pos } from '@av/pilot';
 import type { ArgumentOf, Command, CommandName } from './commands.ts';
 import { render } from './frames.ts';
 import type { SignName } from './design.ts';
-import { S, type Message, type State } from './state.ts';
+import { stillHere } from './navigation.ts';
+import { S, type Message } from './state.ts';
 
 type Run = (arg: string) => void;
 const commands = new Map<string, Run>();
@@ -63,9 +64,10 @@ export function watch(listener: Watcher): () => void {
 }
 
 /** The command whose part is loading. A newer one that has to load too takes its place. */
-let pending: string | null = null;
+let pending: { text: Command; current: () => boolean } | null = null;
 /** Whether this command waits for its part, or any at all. */
-export const isLoadingCommand = (text = pending): boolean => pending !== null && pending === text;
+export const isLoadingCommand = (text?: string): boolean =>
+  !!pending && (!text || pending.text === text) && pending.current();
 /** Runs a command that the page has as text. */
 export const actText = (text: string): void => act(text as Command);
 export function act(text: Command): void {
@@ -75,24 +77,23 @@ export function act(text: Command): void {
     loadThenAct(name, text);
     return;
   }
+  if (name === 'back' || pending?.text === text) pending = null;
   command(arg);
+  if (pending && !pending.current()) pending = null;
   for (const listener of watchers) listener(name, arg);
   render();
 }
-/** Whether the pilot has gone on from a pane, page or launch to another one. */
-const isLeft = ({ pane, full, site }: Pick<State, 'pane' | 'full' | 'site'>): boolean =>
-  S.pane !== pane || S.full !== full || (site !== null && S.site?.id !== site.id);
 /** Runs a command once its part has loaded, unless what it was meant for is not open any more. */
 function loadThenAct(name: string, text: Command): void {
   const load = parts.get(name) ?? loadAll;
   if (!load) throw new Error(`Unknown command ${name}`);
-  pending = text;
+  const request = { text, current: stillHere() };
+  pending = request;
   render();
-  const { pane, full, site } = S;
   const finish = (run: () => void) => (): void => {
-    if (pending !== text) return;
+    if (pending !== request) return;
     pending = null;
-    if (!isLeft({ pane, full, site })) run();
+    if (request.current()) run();
     render();
   };
   load().then(

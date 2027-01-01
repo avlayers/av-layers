@@ -1,5 +1,5 @@
 /** Copy actions load with the launch, route and share views that use them. */
-import { define, toast } from '@av/state';
+import { define, S, stillHere, toast } from '@av/state';
 
 /** A read-only textarea keeps line breaks between turnpoints. Escape closes only this dialog. */
 function manual(what: string, text: string): void {
@@ -23,14 +23,25 @@ function manual(what: string, text: string): void {
   field.select();
 }
 
+/** Only the most recent send or copy may offer a fallback in its originating view. */
+let latest = 0;
+export function beginCopy(): () => boolean {
+  const id = ++latest;
+  const current = stillHere();
+  const { points } = S.route;
+  const { t } = S;
+  return () => id === latest && current() && S.t === t && S.route.points === points;
+}
+
 const copy =
   (what: string) =>
   async (text: string): Promise<void> => {
+    const current = beginCopy();
     try {
       await navigator.clipboard.writeText(text);
-      toast('copy', `${what} copied`);
+      if (current()) toast('copy', `${what} copied`);
     } catch {
-      manual(what, text);
+      if (current()) manual(what, text);
     }
   };
 define({ 'copy-link': copy('Link'), 'copy-gps': copy('Coordinates') });

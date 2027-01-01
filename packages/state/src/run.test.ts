@@ -54,3 +54,39 @@ it('says that a part has not loaded, and tries again', async () => {
     expect([load.mock.calls.length, state.S.message?.words]).toEqual([calls, 'Not loaded']);
   }
 });
+
+it('distinguishes identical commands and ignores failures for a superseded visit', async () => {
+  let fail!: (error: Error) => void;
+  const first = new Promise<void>((_, reject) => {
+    fail = reject;
+  });
+  const play = vi.fn();
+  run.defineLazy(
+    ['play'],
+    vi
+      .fn()
+      .mockReturnValueOnce(first)
+      .mockImplementationOnce(async () => run.define({ play }))
+  );
+  run.act('play');
+  fail(new Error('offline'));
+  run.act('play');
+  await settled();
+  expect(play).toHaveBeenCalledOnce();
+  expect(state.S.message).toBeNull();
+});
+it.each(['back', 'layers'] as const)('cancels on %s even before the pane opens', async name => {
+  const route = vi.fn();
+  run.define({
+    back() {},
+    layers() {
+      state.S.isPicking = !state.S.isPicking;
+    }
+  });
+  run.defineLazy(['route'], async () => run.define({ route }));
+  run.act('route');
+  run.act(name);
+  expect(run.isLoadingCommand()).toBe(false);
+  await settled();
+  expect(route).not.toHaveBeenCalled();
+});
