@@ -9,7 +9,7 @@ import { XC_POLAR_PRESETS, courseGroundSpeedMps, effectiveXcAirspeedMps } from '
 
 const N = 45, MID = 22, CELLS = N * N, F = 7, SPACING_M = 6000, GROUND_M = 600;
 const polar = XC_POLAR_PRESETS['pg-sport'];
-/** The finder's drift cap, m (leg-evaluator.ts). */
+/** Copies of the private cap in leg-evaluator.ts, m: keep them equal. */
 const DRIFT_CAP_M = 3000;
 const capDrift = (e: number, n: number, limitM: number): [number, number] => {
   const m = Math.hypot(e, n);
@@ -17,15 +17,18 @@ const capDrift = (e: number, n: number, limitM: number): [number, number] => {
 };
 const launch: XcTurnpoint = { lat: 45, lon: 6 };
 
-/** Flat land, one lift and one wind everywhere. */
-function uniform(climbMps: number, ceilingM: number, windU: number, windV: number): XcLattice {
+const DLAT = SPACING_M / 111_195, DLON = SPACING_M / (111_195 * Math.cos(Math.PI / 4));
+
+/** Flat land, one lift and one wind everywhere; `projected` walks long legs through `projectToLattice`. */
+function uniform(climbMps: number, ceilingM: number, windU: number, windV: number, projected = false): XcLattice {
   const frames: XcFrameMeta[] = Array.from({ length: F }, (_, i) => {
     const validMs = Date.UTC(2026, 6, 20, 9 + i);
     return { id: `d${i}`, validTime: new Date(validMs).toISOString(), validMs };
   });
-  const lats = Float64Array.from({ length: CELLS }, (_, i) => 45 + (Math.floor(i / N) - MID) * (SPACING_M / 111_195));
-  const lons = Float64Array.from({ length: CELLS }, (_, i) => 6 + ((i % N) - MID) * (SPACING_M / (111_195 * Math.cos(Math.PI / 4))));
+  const lats = Float64Array.from({ length: CELLS }, (_, i) => 45 + (Math.floor(i / N) - MID) * DLAT);
+  const lons = Float64Array.from({ length: CELLS }, (_, i) => 6 + ((i % N) - MID) * DLON);
   return {
+    ...(projected ? { projectToLattice: (lat: number, lon: number) => ({ fx: MID + (lon - 6) / DLON, fy: MID + (lat - 45) / DLAT }) } : {}),
     model: 'synthetic', buildId: 'drift', localSolarDate: '2026-07-20',
     columns: N, rows: N, dxM: SPACING_M, dyM: SPACING_M, rowInvDx: computeRowInvDx(N, N, lats, lons, SPACING_M),
     wrapLongitude: false, frames, lats, lons,
@@ -103,5 +106,21 @@ describe('thermal drift in climbs timed as standing still', () => {
   it('leaves a calm day exactly as it was', () => {
     const { route, ux, uy } = legFrom(uniform(climb, ceiling, 0, 0), 90, 40_000);
     expect(route!.legSpeedsKmh![0]!).toBe(Math.floor((courseGroundSpeedMps(vAir, 0, 0, ux, uy) * KPH_PER_MPS) * 100) / 100);
+  });
+
+  it.each([
+    ['tail', 3, 40_000, false],
+    ['head', -3, 40_000, false],
+    ['tail, projected', 3, 80_000, true]
+  ])('credits the drift of climbs back to the top of the lift along the leg (%s)', (_, wu, lengthM, projected) => {
+    // Launch tops out 1,000 m below the lift elsewhere; the leg climbs the rest at the same rate.
+    const w = wu / 2, lattice = uniform(climb, ceiling, w, 0, projected), origin = locateLatticePoint(lattice, launch.lat, launch.lon).cell;
+    for (let f = 0; f < F; f++) lattice.ceilingM[f * CELLS + origin] = ceiling - 1000;
+    const outS = (ceiling - 1000 - GROUND_M) / climb, upS = 1000 / climb;
+    const { route, distM } = legFrom(lattice, 90, lengthM);
+    expect(route!.launchDwellSeconds).toBe(Math.round(outS));
+    // All drift runs along the course, so the leg flies D less all of it, plus the climbs along the way.
+    const legS = (distM - w * (outS + upS)) / (vAir + w) + upS;
+    expect(route!.legSpeedsKmh![0]!).toBeCloseTo((distM / legS) * KPH_PER_MPS, 1);
   });
 });

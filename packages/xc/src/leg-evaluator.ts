@@ -273,7 +273,7 @@ export function createChainEvaluator(
    * One leg from turnpoint `u` to `v`. A climb timed as standing still (the launch climb-out's `driftE`/`driftN`, m, and
    * climb time past the cruise average) leaves the pilot downwind of the line. That drift, capped, is ground the rest of
    * the leg no longer flies: each step flies `ds * (u - k)`, k being the drift still credited per metre to go, so the leg
-   * ends on the turnpoint. In uniform wind this is exact: |D - W t| = S (t - T).
+   * ends on the turnpoint. In uniform wind below the caps this is exact: |D - W t| = S (t - T).
    */
   const flyLeg = (u: number, v: number, depMs: number, alt0: number, isGoal: boolean, maxArrMs: number, driftE = 0, driftN = 0): LegOutcome | null => {
     const uv = u * V + v, distM = pairDistM[uv]!;
@@ -453,7 +453,7 @@ export function createChainEvaluator(
     let tMs = depMs + launchDwellSeconds * 1000, remM = 0;
     const nLegs = chain.length - 1;
     for (let i = 0; i < nLegs; i++) remM += pairDistM[chain[i]! * V + chain[i + 1]!]!;
-    // The climb-out's drift can fly up to the cap of the route for free.
+    // Up to the cap of the route is flown by the climb-out's drift.
     const driftM = Math.min(DRIFT_CAP_M, Math.hypot(co.driftE, co.driftN));
     if (remM < MIN_TASK_M || remM > MAX_SUGGESTED_ROUTE_M || remM - driftM > Math.max(0, (dayEndMs - tMs) / 1000) * maxGs) return null;
 
