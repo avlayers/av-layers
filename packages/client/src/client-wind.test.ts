@@ -1564,6 +1564,33 @@ it('splits span requests at aligned 64-tile stripes', async () => {
   expect(urls.filter(url => url.includes('/wind/')).map(url => url.split('/').at(-1))).toEqual(['50-63', '64-80']);
 });
 
+it('keeps the full pan margin but skips the second ring of regular-grid surface wind cells', async () => {
+  const pinned = build(), frame = pinned.manifest.frames[0].id;
+  reshape(pinned, [0, 0, 47, 47], { width: 48, height: 48, lat0: 47, dy: -1 });
+  const layout = layoutDescriptor(pinned, JSON.parse(descriptor(frame)));
+  const load = async (edge: number, height: 'surface' | number = 'surface', fromDevice = false) => {
+    const tiles: string[] = [];
+    const source = src({ fetchImpl: fakeFetch(url => {
+      if (url.endsWith('/data/' + frame)) return jsonResponse(layout);
+      if (url.includes('/wind/')) tiles.push(url.split('/').at(-1)!);
+      return spanReply(url);
+    }) });
+    const area = [17.5, 47 - edge, edge, 29.5] as const;
+    expect(await source.load({ build: { ...pinned, fromDevice }, frame, bounds: area, core: [20, 20, 24, 24], height })).toBe('ready');
+    expect(source.admitted).toEqual(area);
+    for (const lat of [area[1], area[3]]) for (const lon of [area[0], area[2]]) {
+      expect(source.sample(lat, lon, 'surface')).toMatchObject({ status: 'valid', u: 1, v: 2 });
+    }
+    return tiles;
+  };
+  // The high corner needs indices 30 and 31. At 31.5 the diagonal donor lives in tile 8.
+  expect(await load(30.5)).toEqual(['4']);
+  expect(await load(31.5)).toEqual(['4', '5', '7', '8']);
+  expect(await load(47)).toEqual(['4', '5', '7', '8']);
+  expect(await load(30.5, 100)).toHaveLength(9);
+  expect(await load(30.5, 'surface', true)).toHaveLength(9);
+});
+
 it('binds scheduler span limits to the sum of validated tile lengths', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id;
   const metadata = row128(pinned, frame);
