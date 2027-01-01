@@ -599,6 +599,7 @@ return {
       // Only verified immutable build objects (`edgeRevalidate`) opt into front caching; point rate limits and discovery run per request.
       if (!result.headers.has('cloudflare-cdn-cache-control')) result.headers.set('cloudflare-cdn-cache-control', 'no-store');
       result.headers.set('x-av-response-cache', metrics.responseCache ?? 'not-applicable');
+      if (metrics.pointerSource) result.headers.set('x-av-pointer-source', metrics.pointerSource);
       const timing = [`worker;dur=${elapsed.toFixed(2)}`];
       if (metrics.admitMs !== undefined) timing.push(`admit;dur=${metrics.admitMs.toFixed(2)}`);
       if (r2WaitMs !== undefined) timing.push(`r2;dur=${r2WaitMs.toFixed(2)}`);

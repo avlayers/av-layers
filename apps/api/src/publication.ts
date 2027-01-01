@@ -35,6 +35,18 @@ async function readMetadata(object: R2ObjectBody, limit: number, maxTokens: numb
   catch { return fail(503, 'publication-invalid', detail); }
 }
 
+/**
+ * Temporary (#2529): why a new isolate reads the pointer from R2 although the colo copy was written moments before. The first pointer of a
+ * request reports `isolate`, `colo`, `joined` (another request's read) or `r2; colo=<why the copy was not used>`, and how this isolate's
+ * last colo write of a pointer went: its outcome, how long the put took and how long ago it ended. Remove it with its header once answered.
+ */
+let lastStore: { outcome: string; ms: number; at: number } | undefined;
+const traced = (ctx: WaitContext | undefined, source: string): void => {
+  if (!ctx?.metrics || ctx.metrics.pointerSource) return;
+  const store = lastStore ? `${lastStore.outcome}; store-ms=${Math.round(lastStore.ms)}; store-age-ms=${Date.now() - lastStore.at}` : 'none';
+  ctx.metrics.pointerSource = `${source}; last-store=${store}`;
+};
+
 export async function pointer(bucket: R2Bucket, model: ModelId, refresh = false, ctx?: WaitContext, waiterSignal?: AbortSignal): Promise<ModelPointer> {
   waiterSignal?.throwIfAborted();
   const entries = perBucket(pointerCache, bucket, () => new ByteCache(32, ISOLATE_CACHE_BUDGETS.pointer));
@@ -42,11 +54,12 @@ export async function pointer(bucket: R2Bucket, model: ModelId, refresh = false,
   // A membership miss queues a real refresh; it must not reuse a cached entry or an older in-flight read.
   if (cached && !refresh) {
     countCacheHit(ctx);
+    traced(ctx, 'isolate');
     if ('problem' in cached) throw cached.problem;
     return cached.pointer;
   }
   const reads = perBucket(refresh ? pointerRefreshes : pointerReads, bucket, () => new MaterializedReads());
-  return reads.run(model, async signal => {
+  const read = reads.run(model, async signal => {
     const delay = cached && 'fetchedAt' in cached ? Math.max(0, cached.fetchedAt + MEMBERSHIP_REFRESH_MS - Date.now()) : 0;
     if (refresh && delay) await new Promise<void>((resolve, reject) => {
       const abort = () => { clearTimeout(timer); reject(signal.reason); };
@@ -55,7 +68,9 @@ export async function pointer(bucket: R2Bucket, model: ModelId, refresh = false,
     });
     signal.throwIfAborted();
     const key = `pointer:${model}`;
-    const shared = refresh ? undefined : await matchStorageBytes(key, MAX_POINTER_BYTES, ctx, signal);
+    let colo = refresh ? 'refresh' : 'off';
+    const shared = refresh ? undefined : await matchStorageBytes(key, MAX_POINTER_BYTES, ctx, signal, { missed: why => { colo = why; } });
+    if (shared) colo = shared.until > Date.now() + POINTER_TTL_MS ? 'future' : 'invalid';
     if (shared && shared.until <= Date.now() + POINTER_TTL_MS) {
       try {
         const parsed = storedModelPointerSchema.parse(parseBoundedJson(shared.bytes));
@@ -66,11 +81,13 @@ export async function pointer(bucket: R2Bucket, model: ModelId, refresh = false,
             pointerStates.set(parsed, { until: shared.until, identity });
             entries.set(model, { pointer: parsed, fetchedAt: shared.until - POINTER_TTL_MS }, estimateJsonBytes(parsed) + 256, shared.until);
             countCacheHit(ctx);
+            traced(ctx, 'colo');
             return parsed;
           }
         }
       } catch { signal.throwIfAborted(); }
     }
+    traced(ctx, `r2; colo=${colo}`);
     const object = await getR2Object(bucket, `catalog/${model}/latest.json`, ctx);
     if (!object) {
       const problem = new Problem(503, 'publication-unavailable', `No publication available for ${model}`);
@@ -87,10 +104,14 @@ export async function pointer(bucket: R2Bucket, model: ModelId, refresh = false,
     signal.throwIfAborted();
     pointerStates.set(result.data, { until, identity });
     entries.set(model, { pointer: result.data, fetchedAt }, estimateJsonBytes(value) + 256, until);
-    const stored = storeStorageBytes(key, { bytes, until }, ctx);
+    const putAt = performance.now();
+    const stored = storeStorageBytes(key, { bytes, until }, ctx).then(outcome => { lastStore = { outcome, ms: performance.now() - putAt, at: Date.now() }; });
     if (ctx) ctx.waitUntil(stored); else await stored;
     return result.data;
   }, ctx, waiterSignal);
+  const value = await read;
+  traced(ctx, 'joined');
+  return value;
 }
 
 export function pointerCacheState(value: ModelPointer | Problem): { until: number; identity: string } | undefined {
