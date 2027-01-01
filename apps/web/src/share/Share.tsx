@@ -1,6 +1,6 @@
 /** The share page: a picture, a link, and a page for the driver. */
 import { useEffect, useState } from 'preact/hooks';
-import { dataVersion, S, type Command } from '@av/state/view';
+import { dataVersion, type Command } from '@av/state/view';
 import type { IconRef } from '@av/tokens/icons';
 import { paneIcons } from '@av/tokens/pane-icons';
 import { Icon, Loading, spoken, Svg, Word } from '@av/ui';
@@ -21,24 +21,21 @@ const Option = ({ icon, word, label, isMain, ...action }: OptionProps) => (
   </button>
 );
 
-const sharedLink = (): string => linkTo({ sent: Date.now() });
-
 /** Share exactly what is shown. A feed refresh clears the picture without replacing the focused button. */
-function ShareBody() {
-  const version = dataVersion();
-  const [preview, setPreview] = useState<{ version: number; shot: Shot | null | undefined }>();
+function ShareBody({ url, version }: { readonly url: string; readonly version: number }) {
+  const [preview, setPreview] = useState<{ url: string; version: number; shot: Shot | null | undefined }>();
   const [attempt, retry] = useState(0);
-  const shot = preview?.version === version ? preview.shot : undefined;
+  const shot = preview?.version === version && preview.url === url ? preview.shot : undefined;
   useEffect(() => {
     let isCurrent = true;
     const ready = (made: Shot | null | undefined): void => {
-      if (isCurrent) setPreview({ version, shot: made });
+      if (isCurrent) setPreview({ url, version, shot: made });
     };
     void shotNow().then(ready, () => ready(null));
     return () => {
       isCurrent = false;
     };
-  }, [version, attempt]);
+  }, [url, version, attempt]);
   const canSend = hasShareSheet();
   return (
     <>
@@ -63,20 +60,14 @@ function ShareBody() {
       <div class="share-options">
         {canSend && (
           <Option
-            onClick={() => void sendLink(sharedLink(), shot?.text)}
+            onClick={() => void sendLink(url, shot?.text)}
             icon={paneIcons.message}
             word="Send"
             label="Send link and forecast"
             isMain
           />
         )}
-        <Option
-          onClick={() => copyLink(sharedLink())}
-          icon={paneIcons.link}
-          word="Link"
-          label="Copy link"
-          isMain={!canSend}
-        />
+        <Option onClick={() => copyLink(url)} icon={paneIcons.link} word="Link" label="Copy link" isMain={!canSend} />
         <Option onClick={() => void sendPicture(shot)} icon="camera" word="Image" label="Send image" />
         <Option data-act="show:pickup" icon={paneIcons.car} word="Pickup" label="Pickup: place and time" />
       </div>
@@ -84,12 +75,13 @@ function ShareBody() {
   );
 }
 export function Share() {
-  const key = [S.pane, S.site?.id, S.t, linkTo({})].join('|');
+  const [sent] = useState(() => Date.now());
+  const url = linkTo({ sent });
   return (
     <>
       <PageHead />
       <div class="share" data-scroll>
-        <ShareBody key={key} />
+        <ShareBody url={url} version={dataVersion()} />
       </div>
     </>
   );
