@@ -302,3 +302,49 @@ it('sharpens the view while one of its first pictures stalls', async () => {
   terrain.dispose();
   vi.useRealTimers();
 }, 10_000);
+
+it.each([
+  ['a place from coarse heights, sharp round it', true],
+  ['anything else only once all of it is sharp', false]
+])('opens %s', async (_, isPlace) => {
+  const far: string[] = [];
+  const late: (() => void)[] = [];
+  vi.stubGlobal('navigator', { onLine: true });
+  vi.stubGlobal('fetch', (url: string) => {
+    const [z, x, y] = url.split('/').slice(3).map(Number) as [number, number, number];
+    // The place at 47, 11 is in tile 10/543/359.
+    if (z < 10 || Math.hypot(x - 543, y - 359) < 1.5) return Promise.resolve(new Response(null, { status: 404 }));
+    far.push(url);
+    return new Promise(resolve => late.push(() => resolve(new Response(null, { status: 404 }))));
+  });
+  const terrain = new QuadtreeTerrain({
+    originLat: 47, originLon: 11, routeSpanM: 32_000, isPlace, exaggeration: 1, maxAnisotropy: 1, online: true, useTopo: true,
+    heightTiles: `https://fill-${isPlace}.test/{z}/{x}/{y}`, splitPx: 360, fallbackElevation: () => () => 1000
+  });
+  const camera = new THREE.PerspectiveCamera(52, 1, 10, 300_000);
+  camera.position.set(0, 4000, 6000);
+  camera.lookAt(0, 1000, 0);
+  const { roots } = terrain as unknown as { readonly roots: readonly Node[] };
+  const walk = async (times: number, isDone = () => false) => {
+    for (let i = 0; i < times && !isDone(); i++) {
+      terrain.update(camera, 865);
+      await new Promise(resolve => setTimeout(resolve));
+    }
+  };
+  await walk(200, () => terrain.isFilled);
+  expect(terrain.isFilled).toBe(isPlace);
+  if (isPlace) expect(far).toEqual([]);
+  await walk(20);
+  expect(far.length).toBeGreaterThan(0);
+  expect(terrain.isCovered).toBe(false);
+  expect(roots.some(isAnyShown)).toBe(true);
+  while (!terrain.isCovered && late.length > 0) {
+    for (const answer of late.splice(0)) answer();
+    await walk(20, () => terrain.isFilled);
+    // Anything else is covered by the walk that fills it.
+    if (!isPlace) expect(terrain.isCovered).toBe(terrain.isFilled);
+    await walk(20);
+  }
+  expect(terrain.isCovered).toBe(true);
+  terrain.dispose();
+});
