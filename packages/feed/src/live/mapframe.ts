@@ -6,9 +6,9 @@ import { latLon, type Box, type LatLon } from '@av/pilot';
 import { mix } from '@av/air/math';
 import type { Clock } from '../clock.ts';
 import type { Choice } from '../feed.ts';
-import { blank, lackOf, mapReading, ready, unserved, valueOf, type Reading } from '../reading.ts';
+import { lackOf, mapReading, ready, unserved, valueOf, type Reading } from '../reading.ts';
 import type { Moment } from './frames.ts';
-import { nameOf, runsWith, type LiveRun, type RunAtMoment, type Runs } from './runs/index.ts';
+import { beyondRuns, nameOf, runsWith, type LiveRun, type RunAtMoment, type Runs } from './runs/index.ts';
 import { viewOf, type View } from './view.ts';
 
 /** A run at a moment. */
@@ -63,8 +63,7 @@ export function createFrameResolver({ runs, clockOf }: ResolverOptions) {
     if (chain.state !== 'ready') return chain;
     const clock = clockOf(place);
     const candidates = runsWith(chain.value, ms, clock);
-    /* a later run that may have the hour is still loading, or failed */
-    if (!candidates.length) return lackOf(chain) ?? blank('outside');
+    if (!candidates.length) return beyondRuns(chain);
     const finest = candidates.find(isShown);
     if (!finest) return unserved('map-days');
     if (!layer || hasLayer(finest.run, layer)) return ready(frameOf(finest, ms));
