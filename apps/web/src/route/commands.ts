@@ -22,10 +22,8 @@ import {
   assign,
   beforeDraw,
   cancelRouteDrag,
-  clockNow,
   closeRelief,
   define,
-  forecastHourMs,
   format,
   hasRouteBelow,
   isSameLine,
@@ -317,8 +315,7 @@ define({
     const { glide } = selectedTools();
     if (!glide) return;
     const base = routeLine([glide.at])[0]!;
-    const ms = forecastHourMs(clockNow(), glide.t);
-    act(`glide-from:${placeText(base)};${glide.height ?? UNKNOWN_HEIGHT};${ms}`);
+    act(`glide-from:${placeText(base)};${glide.height ?? UNKNOWN_HEIGHT};${glide.ms}`);
     flyTo(base, AT_GLIDE);
   },
   /** Moves the wing to a distance from the start, m. */
@@ -327,9 +324,9 @@ define({
   'route-here'() {
     const { forecast } = selectedTools();
     if (!forecast) return;
-    const { at, z, t } = forecast;
+    const { at, z, ms } = forecast;
     const place = latLon(at);
-    const arrival = { place, ms: forecastHourMs(clockNow(), t) };
+    const arrival = { place, ms };
     requestPlace(place, { arrival, page: 'windgram', ...(z !== null && { aloft: z }) });
   }
 });

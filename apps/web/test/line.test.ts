@@ -83,6 +83,19 @@ describe('the line', () => {
     await go('route-undo');
     expect(S.routes).toEqual(saved);
   });
+  it('discards an interrupted edit before Back clears the selected turn', async () => {
+    use(calmWeek());
+    await open('route', 'route-load:stubai', 'route-pick:1');
+    const { points, history } = S.route;
+    const hand = finger(mark('turn-1')).down(100, 100).to(160, 150);
+    await settle();
+    expect(line()).not.toEqual(points);
+    await go('back');
+    hand.to(182, 164).up();
+    await settle();
+    expect(S.pane).toBe('route');
+    expect(S.route).toMatchObject({ points, history, beforeDrag: null, selected: null });
+  });
   it.each(['pointercancel', 'lostpointercapture', 'back', 'pointerup'])(
     'ends a turnpoint edit once on %s',
     async end => {

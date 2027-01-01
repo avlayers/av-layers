@@ -1,10 +1,10 @@
 /** Writes the link to the current view. */
-import type { Clock, Run } from '@av/feed';
+import type { Clock } from '@av/feed';
 import { encodePoints, latLon, METRIC, placeId, toKmh, type LatLon } from '@av/pilot';
 import { formatGlidePolar } from '@av/versions';
 import { encodeSchedule } from '@av/versions/schedule';
 import { limitsOf, limitUnit } from '../limits.ts';
-import { checkSchedule, unscheduledSpeed } from '../routes.ts';
+import { checkSchedule, unscheduledSpeed, type RunCheck } from '../routes.ts';
 import { glideWing, launchPage, NEW_MAP, OVERLAYS, type State } from '../state.ts';
 import { forecastHourMs } from '../time.ts';
 import { layerName, OVERLAY_NAMES, windStyleName } from './names.ts';
@@ -118,7 +118,7 @@ export interface Sending {
   /** The arrival that the driver was told, epoch ms, on a driver link. read.ts reads it. */
   readonly arrival?: number | null;
   /** Active forecast run at the route start, used to check whether an XC schedule is still fresh. */
-  readonly run?: Pick<Run, 'model' | 'cycle' | 'buildId'> | null;
+  readonly run?: RunCheck | null;
 }
 /** No address change or explicit export can silently drop an XC schedule under review. */
 export function prepareLink(state: State, clock: Clock, how: Sending) {

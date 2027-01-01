@@ -14,7 +14,7 @@ it.each([
   [{ kind: 'stalled', at, t: null }, 700, false, null],
   [{ kind: 'unavailable', at, t: null }, 700, false, null]
 ] as const)('offers a forecast and glide only with their inputs %o', (place: Arrival, ground, canForecast, height) => {
-  const { forecast, glide } = toolsFor(place, ground);
+  const { forecast, glide } = toolsFor(place, ground, Date.UTC(2026, 7, 13, 11));
   expect(forecast !== null).toBe(canForecast);
   expect(glide?.height ?? null).toBe(height);
   const root = document.createElement('div');

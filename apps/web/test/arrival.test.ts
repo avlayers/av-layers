@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { blank, clockAt, LOADING, ready, type Feed } from '@av/feed';
 import { step, xy } from '@av/pilot';
-import { clockNow, msOf, S } from '@av/state';
+import { clockNow, forecastHourMs, msOf, S, timeOf } from '@av/state';
 import { writeLink } from '@av/state/link';
 import { noon } from '../../../packages/pilot/test/noon.ts';
 import { routeNow, selectedPlace } from '../src/route/flight.ts';
@@ -10,12 +10,15 @@ import { changed, find, go, open, setLine, settle, tap, use } from './app.ts';
 import { calmWeek } from './weather.ts';
 
 const now = Date.UTC(2026, 7, 13, 8);
-function calmRoute(clock: Feed['clock']) {
+function calmRoute(clock: Feed['clock'], stamps: number[] = []) {
   use(
     changed(
       {
         clock,
-        along: () => ready({ at: () => noon({ speed: 0 }) }),
+        along: (_points, _choice, ms) => {
+          stamps.push(ms);
+          return ready({ at: () => noon({ speed: 0 }) });
+        },
         relief: () => ready({ at: () => 700 }),
         launches: () => ready([]),
         airspace: () => ready([])
@@ -48,6 +51,31 @@ describe.each(['route-here', 'route-glide'])('%s', command => {
     );
     await go('back');
     expect([clockNow().zone, S.pane, S.t]).toEqual([from, 'route', departure]);
+  });
+  it('never substitutes tomorrow morning for an arrival at midnight', async () => {
+    calmRoute(({ lat }) => clockAt(lat < 42.1 ? 'Europe/Lisbon' : 'Europe/Madrid', now));
+    await open('route', setLine(lisbon, madrid), 'route-ground', 'later:7', 'route-pick:1');
+    const arrival = forecastHourMs(clockNow(), selectedPlace()!.t!);
+    expect(arrival).toBe(Date.UTC(2026, 7, 13, 22));
+    const departure = msOf(S.t);
+    expect(find<HTMLButtonElement>(button(command)).disabled).toBe(true);
+    await go(command);
+    expect([S.pane, msOf(S.t)]).toEqual(['route', departure]);
+  });
+  it('keeps the departure instant under the destination and on direct return', async () => {
+    const clock: Feed['clock'] = ({ lat }) => clockAt(lat < 42.1 ? 'Europe/Lisbon' : 'Europe/Madrid', now);
+    calmRoute(clock);
+    await open('route', setLine(lisbon, madrid), 'route-ground', 'route-pick:1');
+    const departure = msOf(S.t);
+    const linked = S.linked;
+    await go(command);
+    const stamps: number[] = [];
+    calmRoute(clock, stamps);
+    await settle();
+    expect(msOf(timeOf('route'))).toBe(departure);
+    expect(new Set(stamps)).toEqual(new Set([departure]));
+    await go('route');
+    expect([S.pane, clockNow().zone, msOf(S.t), S.linked]).toEqual(['route', 'Europe/Lisbon', departure, linked]);
   });
   it('corrects the arrival and departure independently when the civil border loads', async () => {
     const base = clockAt('Europe/Lisbon', now);

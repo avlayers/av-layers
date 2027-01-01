@@ -3,7 +3,7 @@ import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { blank, LOADING } from '@av/feed';
 import { clockNow, msOf, routeRun, S } from '@av/state';
 import { readLink, writeLink } from '@av/state/link';
-import { landsAt, routeNow } from '../src/route/flight.ts';
+import { landsAt, routeNow, routeSpeedNow } from '../src/route/flight.ts';
 import { writeBack } from '../src/shell/writeback.ts';
 import { changed, feed, find, go, has, open, pass, root, settle, tap, use } from './app.ts';
 import { withRun } from './xc-crossing.ts';
@@ -113,4 +113,18 @@ it('waits before forwarding a driver link with a stated arrival and a cold XC sc
   expect(send().disabled).toBe(false);
   await go('send-driver');
   expect(share.mock.calls[0]![0].url).toContain('routeSchedule=');
+});
+
+it('withholds an outdated schedule even when the last available run has the same build ID', async () => {
+  const { run } = await scheduledRoute();
+  use(withRun({ ...run, isBehind: true }));
+  await go('show:share');
+  await pass(500);
+  expect(routeSpeedNow().schedule).toBeNull();
+  expect(location.search).not.toContain('routeSchedule=');
+  expect(has('[aria-label="Copy link without XC schedule"]')).toBe(true);
+  use(withRun({ ...run, isStored: true }));
+  await settle();
+  await pass(500);
+  expect(location.search).toContain('routeSchedule=');
 });

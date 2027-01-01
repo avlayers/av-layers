@@ -4,7 +4,7 @@
  */
 import { valueOf } from '@av/feed';
 import { isBare, type Spot } from '@av/pilot';
-import { msOf, showMoment } from './clock.ts';
+import { clockNow, msOf, showMoment } from './clock.ts';
 import { feed } from './feed.ts';
 import { completeAt, launchOfTurnpoint } from './placeat.ts';
 import { isWide } from './size.ts';
@@ -87,10 +87,17 @@ function remember(launch: Spot): void {
   const others = S.visited.filter(({ id }) => id !== launch.id);
   assign(S, { visited: [launch, ...others].slice(0, MAX_VISITED), lastSite: launch });
 }
+const openerFor = (pane: Pane) => S.paneHistory.findLast(opener => opener.pane === pane);
 /** Shows a pane in its initial state, or none. */
 function show(pane: Pane | null, paneHistory: readonly Opener[], at: number): void {
   cancelRouteDrag();
   showMap();
+  /* Back and reopening Route both return to the original departure. */
+  const departure = pane === 'route' && openerFor(pane)?.departure;
+  if (departure) {
+    at = feed().clock(departure.place).t(departure.ms);
+    S.linked = departure.linked;
+  }
   const launch = ownLaunch();
   if (launch) remember(launch);
   /* the frame is drawn on the flat map */
@@ -158,8 +165,11 @@ export const foldPages = (): void => assign(S, { lastPage: launchPage(S) ?? S.la
 export function unfoldPages(): void {
   S.page ??= S.lastPage;
 }
-/** The time of a pane, also while another one with its own time is open over it. */
-export const timeOf = (pane: Pane): number => S.paneHistory.findLast(opener => opener.pane === pane)?.t ?? S.t;
+/** The time of a pane, expressed on the active clock for feed lookups. */
+export function timeOf(pane: Pane): number {
+  const opener = openerFor(pane);
+  return opener?.departure ? clockNow().t(opener.departure.ms) : (opener?.t ?? S.t);
+}
 /** The pilot moves the map: it is not in a section of the app any more. */
 export function leaveSections(): void {
   assign(S, { extent: null, cameFrom: null });
@@ -180,10 +190,7 @@ export function closePane(): void {
     closeAll();
     return;
   }
-  const { departure } = opener;
-  const at = departure ? feed().clock(departure.place).t(departure.ms) : opener.t;
-  show(opener.pane, paneHistory.slice(0, -1), at ?? S.t);
-  if (departure) S.linked = departure.linked;
+  show(opener.pane, paneHistory.slice(0, -1), opener.t ?? S.t);
   restore(opener);
   S.returnsTo = opener.view;
 }

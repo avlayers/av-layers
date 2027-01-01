@@ -5,11 +5,14 @@ import {
   heldTo,
   hourAtOffset as hourAt,
   hourOf,
+  isInDay,
+  lightHours,
   nearestHour,
   offsetOf as offsetIn,
   wholeHour as wholeIn,
   type Clock
 } from '@av/feed';
+import type { LatLon } from '@av/pilot';
 import { clamp, HOUR_MS } from '@av/air/math';
 
 const hoursFrom = (first: number, last: number): readonly number[] =>
@@ -51,11 +54,17 @@ const heldToBar = (t: number): number => clamp(dayOf(t), 0, DAYS - 1) * 24 + hel
 /** UTC forecast represented by a local hour, with the later UTC hour at half past. */
 export const forecastHourMs = (clock: Clock, t: number): number =>
   Math.round(clock.ms(nearestHour(t)) / HOUR_MS) * HOUR_MS;
+const forecastTime = (clock: Clock, ms: number): number => Math.ceil(clock.t(ms) - 0.5);
+/** Arrival forecasts must fit the destination time bar without changing the forecast hour. */
+export function canShowForecast(place: LatLon, clock: Clock, ms: number): boolean {
+  const t = forecastTime(clock, ms);
+  return isOnBar(t) && isInDay(lightHours(place, clock), hourOf(t)) && forecastHourMs(clock, t) === ms;
+}
 /**
  * The time on the time bar for a moment: the hour with its forecast, or exact. Forecasts have full UTC hours, which are at half past in some
  * zones. The hour before has the forecast of half past.
  */
-export const roundedHour = (clock: Clock, ms: number): number => heldToBar(Math.ceil(clock.t(ms) - 0.5));
+export const roundedHour = (clock: Clock, ms: number): number => heldToBar(forecastTime(clock, ms));
 export const exactHour = (clock: Clock, ms: number): number => heldToBar(clock.t(ms));
 /** The nearest hour on the time bar, as an hour of its day. */
 export const barHour = (t: number): number => heldToDay(nearestHour(hourOf(t)));

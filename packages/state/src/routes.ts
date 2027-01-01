@@ -29,12 +29,12 @@ export type ScheduledRoute = Pick<
 type ScheduleCheck =
   | { readonly kind: 'verified'; readonly schedule: ActiveSchedule }
   | { readonly kind: 'ordinary' | 'pending' | 'unavailable'; readonly schedule: null };
-type RunId = Pick<Run, 'model' | 'cycle' | 'buildId'>;
+export type RunCheck = Pick<Run, 'model' | 'cycle' | 'buildId' | 'isBehind'>;
 /** Only the forecast at departure can confirm a schedule, including one restored from a link. */
 export function checkSchedule(
   route: ScheduledRoute,
   startMs: number,
-  run: RunId | null | undefined,
+  run: RunCheck | null | undefined,
   selectedModel?: string | null
 ): ScheduleCheck {
   const {
@@ -60,7 +60,7 @@ export function checkSchedule(
     return { kind: 'unavailable', schedule: null };
   if (run === undefined) return { kind: 'pending', schedule: null };
   const { buildId, model, cycle } = origin;
-  if (run?.buildId !== buildId || run.model !== model || run.cycle !== cycle)
+  if (run?.buildId !== buildId || run.isBehind || run.model !== model || run.cycle !== cycle)
     return { kind: 'unavailable', schedule: null };
   return { kind: 'verified', schedule: { model, cycle, buildId, polar, legSpeeds, launchDwellS } };
 }
@@ -68,7 +68,7 @@ export function checkSchedule(
 export function activeSchedule(
   route: ScheduledRoute,
   startMs: number,
-  run?: RunId | null,
+  run?: RunCheck | null,
   selectedModel?: string | null
 ): ActiveSchedule | null {
   return route.scheduledRun && checkSchedule(route, startMs, run, selectedModel).schedule;

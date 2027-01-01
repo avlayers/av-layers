@@ -27,11 +27,14 @@ import {
   activeSchedule,
   assessAt,
   callWithout,
+  canShowForecast,
   chosen,
+  clockNow,
   countryOf,
   dataVersion,
   dayOf,
   feed,
+  forecastHourMs,
   fullHour,
   isOffline,
   knownZones,
@@ -222,9 +225,12 @@ export function selectedPlace(flown = routeNow()): Arrival | null {
 /** The live adapter for the place toolbar and its commands. */
 export function selectedTools(flown = routeNow()) {
   const place = selectedPlace(flown);
-  const ground =
-    place?.t != null && place.z !== null ? (valueOf(reliefOf(S.route.points))?.at(...place.at) ?? null) : null;
-  return toolsFor(place, ground);
+  if (place?.t == null) return toolsFor(place, null, null);
+  const ms = forecastHourMs(clockNow(), place.t);
+  const at = latLon(place.at);
+  if (!canShowForecast(at, feed().clock(at), ms)) return toolsFor(place, null, null);
+  const ground = place.z === null ? null : (valueOf(reliefOf(S.route.points))?.at(...place.at) ?? null);
+  return toolsFor(place, ground, ms);
 }
 /** Distance of the middle of a part from the start, m. */
 export const middleOf = ({ metres, length }: Pick<RoutePart, 'metres' | 'length'>): number => metres + length / 2;

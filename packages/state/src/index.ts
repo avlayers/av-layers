@@ -113,6 +113,7 @@ export {
 } from './state.ts';
 export {
   barHour,
+  canShowForecast,
   exactHour,
   heldToDay,
   hourAtOffset,

@@ -18,8 +18,8 @@ export type Arrival =
       readonly t: null;
     });
 
-export function toolsFor(place: Arrival | null, ground: number | null) {
-  const forecast = place?.t != null ? place : null;
+export function toolsFor(place: Arrival | null, ground: number | null, ms: number | null) {
+  const forecast = place?.t != null && ms !== null ? { ...place, ms } : null;
   const height = ground !== null && forecast?.z != null ? Math.max(0, Math.round(forecast.z - ground)) : null;
   return {
     forecast,
