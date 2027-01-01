@@ -19,6 +19,10 @@ const counting = changed({
 });
 /** Reads of the layer after a move to the east past the margin of 110 px, as a share of those of the first drawing. */
 async function readsAfterMove(): Promise<number> {
+  /* samples that an earlier file left can cover this view; another grid step drops them */
+  S.map.k *= 4;
+  await settle();
+  S.map.k /= 4;
   await settle();
   const all = reads;
   reads = 0;

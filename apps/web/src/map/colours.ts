@@ -164,15 +164,10 @@ function createColours() {
     return paint(id, shown, next && samplesOn(canvas).of(id, next), share, canvas.isDark);
   };
 }
-let coloursOfMap = createColours();
+const coloursOfMap = createColours();
 let last: Drawn | null = null;
 /** The colours drawn last. @internal */
 export const drawnColours = (): Drawn | null => last;
-/** Forgets the samples and the picture, as a new page would. @internal */
-export function forgetColours(): void {
-  coloursOfMap = createColours();
-  last = null;
-}
 export function drawColours(stage: Stage, id: Colour): void {
   const needed = stage.bounds();
   const sampled = stage.bounds(MARGIN);
