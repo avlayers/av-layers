@@ -109,6 +109,21 @@ describe('the line', () => {
     await pass(400);
     expect(line()).toHaveLength(6);
   });
+  it('discards a pending tap when a turnpoint drag has started', async () => {
+    await open('route', 'route-load:stubai');
+    const { points } = S.route;
+    finger(find('[data-map]')).down(80, 300).up();
+    await pass(80);
+    const hand = finger(mark('turn-1')).down(100, 100).to(160, 150);
+    await pass(300);
+    expect(S.route.beforeDrag?.points).toBe(points);
+    hand.to(190, 170).up();
+    await settle();
+    expect(line()).toHaveLength(points.length);
+    expect(line()[1]).not.toEqual(points[1]);
+    await go('route-undo');
+    expect(line()).toEqual(points);
+  });
   it('guards the hidden route against drag and Undo while Layers covers it', async () => {
     await open('route', 'route-load:stubai', 'layers');
     const { points, history } = S.route;

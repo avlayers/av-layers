@@ -16,7 +16,7 @@ import {
   type Range,
   type Size
 } from './camera.ts';
-import { Gestures, type Drag, type Point } from './gestures.ts';
+import { Gestures, type Drag, type Point, type TapGuard } from './gestures.ts';
 import type { Name } from './names.ts';
 
 /** The tiles of satellite pictures: their address, their size in px, and the deepest zoom that has any. */
@@ -55,7 +55,7 @@ export type Parts = 'all' | 'labels';
 export type MapDrag = Drag<Pos>;
 interface MapHandlers {
   /** Capture the view that should receive a delayed tap. */
-  tapGuard?(): () => boolean;
+  tapGuard?(): TapGuard;
   /** A tap on the map. */
   tap(at: Pos): void;
   /** A tap on a mark, or Enter. */

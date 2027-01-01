@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { HOLD_MS } from '@av/map';
 import { hourOf, S, watch } from '@av/state';
 import { slider } from '../src/dom/touch.ts';
+import { mapStage } from '../src/map/stage.ts';
 import { fillScreen, finger, pointer } from './hand.ts';
 import { find, findAll, go, NOON, open, pass, root, settle } from './app.ts';
 
@@ -11,6 +12,39 @@ fillScreen();
 const LATE_MS = 400;
 
 describe('a tap', () => {
+  it.each([false, true])('opens the last completed forecast tap, second cancelled: %s', async cancelled => {
+    await open();
+    const map = find('[data-map]');
+    const [expected] = mapStage()!.toWorld(cancelled ? 100 : 300, 260);
+    finger(map).down(100, 260).up();
+    await pass(80);
+    const next = finger(map).down(300, 260);
+    if (cancelled) pointer(map, 'pointercancel', 300, 260);
+    else next.up();
+    await pass(LATE_MS);
+    expect(S.site?.at[0]).toBeCloseTo(expected);
+  });
+  it('zooms on a nearby second tap without opening a forecast', async () => {
+    await open();
+    const { k } = S.map;
+    const map = find('[data-map]');
+    finger(map).down(100, 260).up();
+    await pass(80);
+    finger(map).down(104, 260).up();
+    await pass(LATE_MS);
+    expect(S.pane).toBeNull();
+    expect(S.map.k).toBeGreaterThan(k);
+  });
+  it('drops both pending forecasts on Share', async () => {
+    await open();
+    const map = find('[data-map]');
+    finger(map).down(100, 260).up();
+    await pass(80);
+    finger(map).down(300, 260).up();
+    await go('show:share');
+    await pass(LATE_MS);
+    expect([S.full, S.pane]).toEqual(['share', null]);
+  });
   it('may move by a few pixels', async () => {
     await open('layer:climb');
     finger(find('.key')).down(80, 700).to(86, 704).up();

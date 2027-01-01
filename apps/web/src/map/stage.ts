@@ -54,7 +54,11 @@ function create(): Stage {
   const made = new Stage(
     S.map,
     {
-      tapGuard: sameView,
+      tapGuard() {
+        const current = sameView();
+        // Only the latest forecast opens. Tools need every edit in order.
+        return superseded => current() && !S.route.beforeDrag && (!superseded || S.naming || !!openTool()?.tap);
+      },
       tap: at => act(tapFor(`tap:${placeText(at)}`)),
       longPress: at => act(`here:${placeText(at)}`),
       pressMark({ dataset: { mark } }) {

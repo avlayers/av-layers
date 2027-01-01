@@ -3,6 +3,8 @@
  * of the element.
  */
 export type Point = readonly [x: number, y: number];
+/** At dispatch, a newer completed tap can replace a pending selection. */
+export type TapGuard = (superseded?: boolean) => boolean;
 /** Something that can be dragged. Called from the first real movement on. */
 export interface Drag<T> {
   move(target: T): void;
@@ -24,7 +26,7 @@ interface GestureHandlers<T> {
   /** Wheel, or double tap and drag: zooms around a position, or around the centre. */
   zoom(by: number, at: Point | null): void;
   /** Whether a tap that started now is still valid on release and after the double-tap delay. */
-  tapGuard?(): () => boolean;
+  tapGuard?(): TapGuard;
   /** A tap outside of marks. */
   tap(target: T): void;
   /** A tap on a mark, or Enter. */
@@ -105,7 +107,7 @@ export class Gestures<T> {
   private holding: { readonly since: number; press(): void } | null = null;
   /** A tap that waits for a second one. */
   private firstTap: (Moment & { readonly timer: ReturnType<typeof setTimeout>; valid(): boolean }) | null = null;
-  private validTap = () => true;
+  private validTap: TapGuard = () => true;
   /** Element rect cached only for active pointers; cleared when touches become empty. */
   private boxFrame: BoxFrame | null = null;
 
@@ -313,8 +315,9 @@ export class Gestures<T> {
     if (target === null) return;
     const valid = this.validTap;
     const timer = setTimeout(() => {
-      if (this.firstTap?.timer === timer) this.firstTap = null;
-      if (valid()) this.handlers.tap(target);
+      const latest = this.firstTap?.timer === timer;
+      if (latest) this.firstTap = null;
+      if (valid(!latest)) this.handlers.tap(target);
     }, DOUBLE_TAP_MS);
     this.firstTap = { t: performance.now(), at, timer, valid };
   }
