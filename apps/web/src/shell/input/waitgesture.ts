@@ -7,15 +7,16 @@ import { SlideGesture } from './slidegesture.ts';
 export class WaitGesture implements Gesture {
   readonly id: number;
   readonly isDrag = false;
-  private readonly slide: HTMLElement;
-  private readonly from: PointerEvent;
+  readonly #slide: HTMLElement;
+  readonly #from: PointerEvent;
   constructor(slide: HTMLElement, event: PointerEvent) {
     this.id = event.pointerId;
-    this.slide = slide;
-    this.from = event;
+    this.#slide = slide;
+    this.#from = event;
   }
   move(event: PointerEvent): Gesture {
-    const { from, slide } = this;
+    const from = this.#from;
+    const slide = this.#slide;
     /* the words are there: a slip of the finger is no drag */
     if (isHeld()) return this;
     if (Math.hypot(event.clientX - from.clientX, event.clientY - from.clientY) <= TAP_PX) return this;
@@ -23,7 +24,7 @@ export class WaitGesture implements Gesture {
     return SlideGesture.start(slide, event, from) ?? this;
   }
   end(event: PointerEvent | null): void {
-    if (event?.type === 'pointerup' && !isHeld() && this.slide.isConnected)
-      SlideGesture.start(this.slide, event)?.end(event);
+    if (event?.type === 'pointerup' && !isHeld() && this.#slide.isConnected)
+      SlideGesture.start(this.#slide, event)?.end(event);
   }
 }
