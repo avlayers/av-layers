@@ -651,9 +651,7 @@ export function LaunchPage({
     return () => { active = false; stop(); };
   }, [catalog, directionsUnknown, route.spot, siteLat, siteLon]);
 
-  // A coordinate matching a catalog tile needs the world index for its launch altitude.
-  const needsAltitude = route.spot && site && !site.own && site.altitude === undefined;
-  const discovering = forecastState.kind === 'loading' && !needsAltitude;
+  const discovering = forecastState.kind === 'loading';
   const connected = online.value;
   useEffect(() => {
     if (siteState !== 'ready' || worldLoaded || (!catalog.worldLoaded && !connected)) return;

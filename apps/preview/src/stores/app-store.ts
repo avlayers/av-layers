@@ -117,7 +117,7 @@ interface PointView {
   /** Whether the open point is saved. */
   readonly saved?: boolean;
   /** The open point as a launch or saved place: coordinates for its pack, wind directions, whether the pilot can rename it, and whether its catalog altitude is still being read. */
-  readonly site?: { readonly lat: number; readonly lon: number; readonly altitude?: number; readonly altitudePending?: true; readonly wind?: number; readonly windEstimated?: true; readonly ref?: number; readonly own?: true } | null;
+  readonly site?: { readonly lat: number; readonly lon: number; readonly altitude?: number; readonly wind?: number; readonly windEstimated?: true; readonly ref?: number; readonly own?: true } | null;
   /** The Windgram is shown instead of the card. */
   readonly expanded?: boolean;
   /** The expanded Windgram fills the screen above the dock. */

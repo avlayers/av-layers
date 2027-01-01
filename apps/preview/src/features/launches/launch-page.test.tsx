@@ -3215,23 +3215,21 @@ describe('LaunchPage audit cleanups (#943)', () => {
     expect(host.querySelector('.launch-summary .point-sheared')).toBeNull();
   });
 
-  it.each(['loaded', 'failed'])('fetches altitude for a named coordinate while the forecast is pending (index %s)', async outcome => {
-    mocks.latest.mockReturnValueOnce(deferred<PinnedBuild>().promise);
+  it.each([1260, undefined])('shows a coordinate launch\'s altitude (%s) from its tile and reads the search index only after the forecast', async altitude => {
+    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000013', BASE_TIME_MS + 300_000);
+    const pending = deferred<PinnedBuild>();
+    mocks.latest.mockReturnValueOnce(pending.promise);
     const catalog = makeCatalog();
-    const world = deferred<void>();
-    const loadWorld = vi.fn(async () => { await world.promise; Object.assign(catalog, { worldLoaded: outcome === 'loaded' }); });
-    Object.assign(catalog, { worldLoaded: false, loadWorld, at: () => catalog.worldLoaded ? SITE : { ...SITE, altitude: undefined } });
+    const loadWorld = vi.fn(async () => { Object.assign(catalog, { worldLoaded: true }); });
+    Object.assign(catalog, { worldLoaded: false, loadWorld, at: () => ({ ...SITE, altitude }) });
     mountPage({ catalog, route: makeRoute({ slug: '@45.806,6.246', spot: { lat: SITE.lat, lon: SITE.lon } }) });
     await flushEffects();
-    expect(mocks.latest).toHaveBeenCalledOnce();
-    expect(loadWorld).toHaveBeenCalledOnce();
-    const altitudeVisible = () => /1.?260 m/.test(host.querySelector('.launch-sub')?.textContent ?? '');
-    expect(altitudeVisible()).toBe(false);
-    world.resolve();
-    await flushEffects();
     expect(host.querySelector('h1')?.textContent).toBe(SITE.name);
-    expect(altitudeVisible()).toBe(outcome === 'loaded');
-    expect(mocks.latest).toHaveBeenCalledOnce();
+    expect(/1.?260 m/.test(host.querySelector('.launch-sub')?.textContent ?? '')).toBe(altitude !== undefined);
+    expect(loadWorld).not.toHaveBeenCalled();
+    pending.resolve(build);
+    await flushEffects();
+    expect(loadWorld).toHaveBeenCalledOnce();
   });
 
   it.each(['ready', 'failed', 'stalled'] as const)('waits for weather before Nearby on a %s launch forecast', async outcome => {
