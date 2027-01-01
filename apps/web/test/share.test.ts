@@ -312,7 +312,7 @@ describe('a shared forecast', () => {
     ] as const) {
       await open(...acts);
       S.limits = STRICT;
-      const link = new URL(linkTo({ sent: Date.now() })).search;
+      const link = new URL(linkTo({ sent: Date.now() })!).search;
       await open(link);
       expect([S.pane, S.full, limits()]).toEqual([pane, null, STRICT]);
     }

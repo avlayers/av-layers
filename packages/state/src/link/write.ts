@@ -4,7 +4,7 @@ import { encodePoints, latLon, METRIC, placeId, toKmh, type LatLon } from '@av/p
 import { formatGlidePolar } from '@av/versions';
 import { encodeSchedule } from '@av/versions/schedule';
 import { limitsOf, limitUnit } from '../limits.ts';
-import { activeSchedule, unscheduledSpeed } from '../routes.ts';
+import { checkSchedule, unscheduledSpeed } from '../routes.ts';
 import { glideWing, launchPage, NEW_MAP, OVERLAYS, type State } from '../state.ts';
 import { forecastHourMs } from '../time.ts';
 import { layerName, OVERLAY_NAMES, windStyleName } from './names.ts';
@@ -48,11 +48,17 @@ function windParts({ map }: State): Parts {
     wheight: 'metres' in height ? String(height.metres) : { top: 'lift', surface: 'surface' }[height.kind]
   };
 }
-function routeParts(state: State, clock: Clock, run?: Pick<Run, 'model' | 'cycle' | 'buildId'> | null): Parts | null {
+type Check = ReturnType<typeof checkSchedule>;
+export function routeExport(state: State, clock: Clock, run: Sending['run']): Check {
+  const { pane, route, t, model } = state;
+  if (pane === 'route' && route.beforeDrag) return { kind: 'pending', schedule: null };
+  if (pane !== 'route' || !route.scheduledRun || route.points.length < 2) return { kind: 'ordinary', schedule: null };
+  return checkSchedule(route, clock.ms(t), run, model);
+}
+function routeParts(state: State, clock: Clock, schedule: Check['schedule']): Parts | null {
   const { route, t } = state;
   if (state.pane !== 'route' || route.points.length < 2) return null;
   const startMs = clock.ms(t);
-  const schedule = activeSchedule(route, startMs, run, state.model);
   const { speed, overGround } = unscheduledSpeed(route);
   return {
     routeAt: timeText(startMs),
@@ -114,13 +120,27 @@ export interface Sending {
   /** Active forecast run at the route start, used to check whether an XC schedule is still fresh. */
   readonly run?: Pick<Run, 'model' | 'cycle' | 'buildId'> | null;
 }
-export function writeLink(state: State, clock: Clock, { sent, toDriver = false, run, arrival }: Sending = {}): string {
+/** No address change or explicit export can silently drop an XC schedule under review. */
+export function prepareLink(state: State, clock: Clock, how: Sending) {
+  const { kind, schedule } = routeExport(state, clock, how.run);
+  const query = kind === 'pending' ? null : serialize(state, clock, how, schedule);
+  return { kind, query };
+}
+export function writeLink(state: State, clock: Clock, how: Sending = {}): string {
+  return serialize(state, clock, how, routeExport(state, clock, how.run).schedule);
+}
+function serialize(
+  state: State,
+  clock: Clock,
+  { sent, toDriver = false, arrival }: Sending,
+  schedule: Check['schedule']
+): string {
   const parts: Parts = {
     ...viewParts(state.map),
     t: timeText(forecastHourMs(clock, state.t)),
     ...mapParts(state),
     ...windParts(state),
-    ...(routeParts(state, clock, run) ?? glideParts(state) ?? placeParts(state)),
+    ...(routeParts(state, clock, schedule) ?? glideParts(state) ?? placeParts(state)),
     ...limitParts(state, sent),
     driver: flag(toDriver),
     routeArrive: arrival == null ? undefined : minuteText(arrival)

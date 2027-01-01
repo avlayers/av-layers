@@ -26,35 +26,52 @@ export type ScheduledRoute = Pick<
   | 'scheduledRun'
   | 'scheduledPolar'
 >;
+type ScheduleCheck =
+  | { readonly kind: 'verified'; readonly schedule: ActiveSchedule }
+  | { readonly kind: 'ordinary' | 'pending' | 'unavailable'; readonly schedule: null };
+type RunId = Pick<Run, 'model' | 'cycle' | 'buildId'>;
 /** Only the forecast at departure can confirm a schedule, including one restored from a link. */
-export function activeSchedule(
+export function checkSchedule(
   route: ScheduledRoute,
   startMs: number,
-  run?: Pick<Run, 'model' | 'cycle' | 'buildId'> | null,
+  run: RunId | null | undefined,
   selectedModel?: string | null
-): ActiveSchedule | null {
+): ScheduleCheck {
   const {
     legSpeeds,
     launchDwellS,
     overGround,
     points,
     scheduledStartMs: at,
-    scheduledRun: o,
+    scheduledRun: origin,
     scheduledPolar: polar
   } = route;
-  return points.length > 1 &&
-    overGround &&
-    legSpeeds?.length === points.length - 1 &&
-    at !== null &&
-    Math.abs(startMs - at) < MINUTE_MS &&
-    polar &&
-    o?.buildId &&
-    run?.buildId === o.buildId &&
-    run.model === o.model &&
-    run.cycle === o.cycle &&
-    (!selectedModel || selectedModel === o.model)
-    ? { model: o.model, cycle: o.cycle, buildId: o.buildId, polar, legSpeeds, launchDwellS }
-    : null;
+  if (!origin) return { kind: 'ordinary', schedule: null };
+  if (
+    points.length < 2 ||
+    !overGround ||
+    legSpeeds?.length !== points.length - 1 ||
+    at === null ||
+    !(Math.abs(startMs - at) < MINUTE_MS) ||
+    !polar ||
+    !origin.buildId ||
+    (selectedModel && selectedModel !== origin.model)
+  )
+    return { kind: 'unavailable', schedule: null };
+  if (run === undefined) return { kind: 'pending', schedule: null };
+  const { buildId, model, cycle } = origin;
+  if (run?.buildId !== buildId || run.model !== model || run.cycle !== cycle)
+    return { kind: 'unavailable', schedule: null };
+  return { kind: 'verified', schedule: { model, cycle, buildId, polar, legSpeeds, launchDwellS } };
+}
+
+export function activeSchedule(
+  route: ScheduledRoute,
+  startMs: number,
+  run?: RunId | null,
+  selectedModel?: string | null
+): ActiveSchedule | null {
+  return route.scheduledRun && checkSchedule(route, startMs, run, selectedModel).schedule;
 }
 /** Speed to use without a verified schedule, including in older link readers. */
 export function unscheduledSpeed(route: ScheduledRoute): Pick<RouteState, 'speed' | 'overGround'> {

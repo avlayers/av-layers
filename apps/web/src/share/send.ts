@@ -1,14 +1,22 @@
 /** Sends pictures and links: with the share sheet of the device, or else by saving the picture and copying the link. */
 import { act, clockNow, routeRun, S, toast } from '@av/state';
-import { writeLink, type Sending } from '@av/state/link';
+import { prepareLink, routeExport, type Sending } from '@av/state/link/write';
 import { beginCopy } from '../dom/clipboard.ts';
 import { saveFile } from '../dom/files.ts';
 import type { Shot } from './shot/card.ts';
 import { pngOf } from './shot/png.ts';
 
-/** A link to the current view. */
-export const linkTo = (how: Sending): string =>
-  `${location.origin}${location.pathname}${writeLink(S, clockNow(), { run: routeRun(), ...how })}`;
+export const exportStatus = () => routeExport(S, clockNow(), routeRun()).kind;
+export function viewLink(how: Omit<Sending, 'run'>) {
+  const { kind, query } = prepareLink(S, clockNow(), { run: routeRun(), ...how });
+  const url = query === null ? null : `${location.origin}${location.pathname}${query}`;
+  return { kind, url, query };
+}
+/** Only Share offers a labelled choice to send an unverified route without its schedule. */
+export function linkTo(how: Omit<Sending, 'run'>): string | null {
+  const { kind, url } = viewLink(how);
+  return kind === 'unavailable' ? null : url;
+}
 export const copyLink = (url: string): void => act(`copy-link:${url}`);
 export const hasShareSheet = (): boolean => typeof navigator.share === 'function';
 /** False if there is no share sheet, or if it does not open. Closing it counts as shared. */

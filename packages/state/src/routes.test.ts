@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { xy } from '@av/pilot';
-import { activeSchedule } from './routes.ts';
+import { activeSchedule, checkSchedule } from './routes.ts';
 
 const START = Date.UTC(2026, 7, 14, 12);
 const RUN = { model: 'icon-eu', cycle: START - 3_600_000, buildId: 'sample' } as const;
@@ -39,4 +39,13 @@ describe('activeSchedule', () => {
     expect(activeSchedule(base, START, { ...RUN, buildId: 'other' }, null)).toBeNull();
     expect(activeSchedule(base, START, RUN, 'gfs')).toBeNull();
   });
+});
+
+it('distinguishes an ordinary route, a check in progress, and a failed or stale schedule', () => {
+  expect(checkSchedule({ ...base, scheduledRun: null }, START, undefined).kind).toBe('ordinary');
+  expect(checkSchedule(base, START, undefined).kind).toBe('pending');
+  expect(checkSchedule(base, START, null).kind).toBe('unavailable');
+  expect(checkSchedule(base, START + 3600000, undefined).kind).toBe('unavailable');
+  expect(checkSchedule(base, START, { ...RUN, buildId: 'next' }).kind).toBe('unavailable');
+  expect(checkSchedule(base, START, RUN).kind).toBe('verified');
 });
