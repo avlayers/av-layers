@@ -5,7 +5,17 @@ import { valueOf, waitingFeed } from '@av/feed';
 import { xy } from '@av/pilot';
 import { createSampleFeed, ROUTES } from '@av/sample';
 import { sampleAssets } from '@av/sample/assets';
-import { S, act, connect, defineLazy, lazyCommands, isCommand, isLoadingCommand, reset, syncClock } from '@av/state';
+import {
+  S,
+  act,
+  connect,
+  defineLazy,
+  lazyCommands,
+  isCommand,
+  isLoadingCommand,
+  reset,
+  syncClock
+} from '@av/state/testing';
 import { h, render } from 'preact';
 import { weatherOverlay } from './map/loading.ts';
 import { keys, pages } from './register.ts';

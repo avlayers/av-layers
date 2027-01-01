@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { blank, LOADING, ready, unserved, valueOf, type Airspace, type Feed } from '@av/feed';
 import { xy, type Pos } from '@av/pilot';
 import type { Hour } from '@av/air';
-import { airspaceAt, assess, S } from '@av/state';
+import { airspaceAt, assess, S } from '@av/state/testing';
 import { blow } from '../../../packages/pilot/test/noon.ts';
 import { mapStage } from '../src/map/stage.ts';
 import { finger } from './hand.ts';

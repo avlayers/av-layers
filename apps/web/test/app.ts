@@ -38,7 +38,7 @@ import {
   type Bar,
   type Bars,
   type Message
-} from '@av/state';
+} from '@av/state/testing';
 import { readLink } from '@av/state/link';
 import { start } from '../src/app.ts';
 import { handOver } from '../src/map/camera.ts';

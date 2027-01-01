@@ -28,7 +28,7 @@ import {
   type Bar,
   type Bars,
   cancelRouteDrag
-} from '@av/state';
+} from '@av/state/testing';
 import { writeLink } from '@av/state/link';
 import { icons, type IconName } from '@av/tokens/icons';
 import { noon } from '../../../packages/pilot/test/noon.ts';

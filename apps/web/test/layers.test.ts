@@ -5,7 +5,7 @@ import { drawn } from '@av/tokens';
 import { isScreenLoading } from '../src/map/loading.ts';
 import { mapStage } from '../src/map/stage.ts';
 import { inkOn } from './pens.ts';
-import { fullHour, S, viewArea } from '@av/state';
+import { fullHour, S, viewArea } from '@av/state/testing';
 import { blow } from '../../../packages/pilot/test/noon.ts';
 import { windArea } from '../src/map/fields.ts';
 import { overlayLack } from '../src/map/overlays.ts';

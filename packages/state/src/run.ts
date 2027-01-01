@@ -4,13 +4,13 @@ import type { ArgumentOf, Command, CommandName } from './commands.ts';
 import { render } from './frames.ts';
 import type { SignName } from './design.ts';
 import { stillHere } from './navigation.ts';
-import { S } from './state.ts';
+import { assign, S } from './state.ts';
 
 type Run = (arg: string) => void;
 const commands = new Map<string, Run>();
 export function define(more: { readonly [N in CommandName]?: (arg: ArgumentOf<N>) => void }): void {
   for (const [name, command] of Object.entries(more as Readonly<Record<string, Run>>)) {
-    if (commands.has(name)) throw new Error(`Command ${name} is defined twice`);
+    if (commands.has(name)) throw new Error(`Duplicate command ${name}`);
     commands.set(name, command);
   }
 }
@@ -47,9 +47,23 @@ export function beforeDraw(task: () => void): () => void {
   tasks.add(task);
   return () => tasks.delete(task);
 }
-export const runBeforeDraw = (): void => {
-  for (const task of tasks) task();
-};
+let preparing = false;
+/** Changes while preparing a draw are already visible to that draw. */
+export function runBeforeDraw(prepare?: () => void): void {
+  preparing = true;
+  try {
+    prepare?.();
+    for (const task of tasks) task();
+  } finally {
+    preparing = false;
+  }
+}
+
+/** Publish a typed patch synchronously. Continuous gestures can move just their followers. */
+export function update<T extends object>(target: T, values: Partial<NoInfer<T>>, draw = render): void {
+  assign(target, values);
+  if (!preparing) draw();
+}
 
 type Watcher = (name: string, arg: string) => void;
 const watchers = new Set<Watcher>();
@@ -60,14 +74,15 @@ export function watch(listener: Watcher): () => void {
 }
 
 /** The command whose part is loading. A newer one that has to load too takes its place. */
-let pending: { text: Command; current: () => boolean } | null = null;
+let pending: { text: string; current: () => boolean } | null = null;
 /** Whether this command waits for its part, or any at all. */
 export const isLoadingCommand = (text?: string): boolean =>
   !!pending && (!text || pending.text === text) && pending.current();
 /** Runs a command that the page has as text. */
-export const actText = (text: string): void => act(text as Command);
+export const actText: (text: string) => void = dispatch;
 /** A caller can bind a delayed command to a selection within the current view. */
-export function act(text: Command, stillSelected?: () => boolean): void {
+export const act: (text: Command, stillSelected?: () => boolean) => void = dispatch;
+function dispatch(text: string, stillSelected?: () => boolean): void {
   const [name, arg] = splitCommand(text);
   const command = commands.get(name);
   if (!command) {
@@ -81,7 +96,7 @@ export function act(text: Command, stillSelected?: () => boolean): void {
   render();
 }
 /** Runs a command once its part has loaded, unless what it was meant for is not open any more. */
-function loadThenAct(name: string, text: Command, stillSelected?: () => boolean): void {
+function loadThenAct(name: string, text: string, stillSelected?: () => boolean): void {
   const load = parts.get(name);
   if (!load) throw new Error(`Unknown command ${name}`);
   const here = stillHere();
@@ -96,8 +111,8 @@ function loadThenAct(name: string, text: Command, stillSelected?: () => boolean)
   };
   load().then(
     finish(() => {
-      if (!isCommand(name)) throw new Error(`Command ${name} is not in the part that was loaded for it`);
-      act(text);
+      if (!commands.has(name)) throw new Error(`Missing lazy command ${name}`);
+      dispatch(text);
     }),
     finish(toastNotLoaded)
   );
@@ -106,8 +121,7 @@ function loadThenAct(name: string, text: Command, stillSelected?: () => boolean)
 /* ---- messages ---- */
 /** `undo` is the command of its undo button. */
 export function toast(icon: SignName, words: string, undo?: Command): void {
-  S.message = { icon, words, undo };
-  render();
+  update(S, { message: { icon, words, undo } });
 }
 /** A part of the app could not be loaded. */
 export const toastNotLoaded = (): void => {

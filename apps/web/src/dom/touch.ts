@@ -1,5 +1,5 @@
 /** Sliders, and drawings with an explanation for each position. */
-import { splitCommand } from '@av/state';
+import { splitCommand, update } from '@av/state';
 
 export interface Touch {
   readonly el: HTMLElement;
@@ -14,10 +14,9 @@ export interface Touch {
 }
 /** Snapshot just the fields owned by one gesture, before its first move. */
 export function rollback<T extends object, K extends keyof T>(target: T, ...keys: K[]): () => void {
-  const before = keys.map(key => [key, target[key]] as const);
-  return () => {
-    for (const [key, value] of before) target[key] = value;
-  };
+  const before: Partial<T> = {};
+  for (const key of keys) before[key] = target[key];
+  return () => update(target, before);
 }
 export interface Slider {
   /** Returns the undo for a system-cancelled touch. */
@@ -53,7 +52,7 @@ export function inSteps(px: number, turn: (steps: number, arg: string) => void):
 const sliders = new Map<string, Slider>();
 /** Defines the slider for `data-slide="name:argument"`. */
 export function slider(name: string, is: Slider): void {
-  if (sliders.has(name)) throw new Error(`Slider ${name} is defined twice`);
+  if (sliders.has(name)) throw new Error(`Duplicate slider ${name}`);
   sliders.set(name, is);
 }
 export function sliderOf(el: HTMLElement): readonly [slider: Slider, arg: string] | null {

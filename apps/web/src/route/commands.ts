@@ -17,7 +17,7 @@ import {
 import { clamp, minBy, stepped } from '@av/air/math';
 import {
   act,
-  assign,
+  update,
   beforeDraw,
   cancelRouteDrag,
   closeRelief,
@@ -101,7 +101,7 @@ beforeDraw(() => {
   }
   if (S.pane !== 'route' || !S.extent) settledExtent = null;
   else if (!isFlying() && !hidesMap()) {
-    if (S.extent === settledExtent && !isOnScreenLine(S.route.points)) S.extent = null;
+    if (S.extent === settledExtent && !isOnScreenLine(S.route.points)) update(S, { extent: null });
     settledExtent = S.extent;
   }
 });
@@ -111,7 +111,7 @@ beforeDraw(() => {
 function lay(points: readonly Pos[], { points: prev, along }: Pick<typeof S.route, 'points' | 'along'>): void {
   const wing =
     along !== null && points.length > 1 ? metresTo(points, placeOn(prev, along), { metres: along, within: 0 }) : null;
-  assign(S.route, { points, controlled: undefined, along: wing, given: S.route.given && points.length === 1 });
+  update(S.route, { points, controlled: undefined, along: wing, given: S.route.given && points.length === 1 });
 }
 function checkSendable(line: readonly Pos[]): boolean {
   if (isSendable(line)) return true;
@@ -130,7 +130,7 @@ function detachNow() {
   const { speed, overGround } = routeSpeedNow();
   if (hasLinked()) {
     rememberTiming();
-    assign(S.route, { speed, overGround, ...NO_SCHEDULE });
+    update(S.route, { speed, overGround, ...NO_SCHEDULE });
   }
   return { speed, overGround };
 }
@@ -144,23 +144,24 @@ function applyLine(points: readonly Pos[], clear?: boolean, controlled?: SavedRo
   const dirty = S.route.own !== null || hasLinked();
   if (diff || (clear && dirty)) {
     rememberLine(dirty ? 'plan' : 'line');
-    if (clear || dirty) assign(S.route, { ...ownSpeed(S), own: null, ...NO_SCHEDULE });
-    S.map.x += worldShift(line, points);
+    if (clear || dirty) update(S.route, { ...ownSpeed(S), own: null, ...NO_SCHEDULE });
+    update(S.map, { x: S.map.x + worldShift(line, points) });
     lay(line, S.route);
-    if (controlled) S.route.controlled = controlled;
+    if (controlled) update(S.route, { controlled });
   }
   return diff ? 2 : 1;
 }
 /** Shows a line while it is dragged, keeping it in the drag's world copy until `settle`. */
 export function pull(points: readonly Pos[]): void {
   const line = withoutRepeats(points);
-  S.route.beforeDrag ??= lineNow();
+  const before = S.route.beforeDrag ?? lineNow();
+  if (!S.route.beforeDrag) update(S.route, { beforeDrag: before });
   const shift = worldShift(points, line);
-  lay(shift ? line.map(([x, y]): Pos => [x + shift, y]) : line, S.route.beforeDrag);
+  lay(shift ? line.map(([x, y]): Pos => [x + shift, y]) : line, before);
 }
 /** Reapply the final line to the committed route as one ordinary edit. */
 export function settle(points: readonly Pos[]): void {
-  if (applyLine(points)) S.route.selected = null;
+  if (applyLine(points)) update(S.route, { selected: null });
 }
 /** A tap this close to a launch selects the launch, m; less on a closer map. */
 const SNAP_M = 700;
@@ -178,12 +179,12 @@ function replaceRoute(points: readonly Pos[], fit?: boolean, controlled?: SavedR
   const unsaved = prev.length > 1 && !suggestedMode && !keptRoute(prev);
   const res = applyLine(points, true, controlled);
   if (!res) return;
-  S.route.drawing = false;
+  update(S.route, { drawing: false });
   forgetDays();
   if (fit) openRoute();
   else {
     selectTurn(null);
-    S.extent = null;
+    update(S, { extent: null });
   }
   if (res > 1 && unsaved) toast('route', 'Route replaced', UNDO);
 }
@@ -194,7 +195,7 @@ function resetOffScreenRoute(): void {
 export function addPoint(at: Pos, reset?: boolean): void {
   const pt = snapped(at);
   if (reset) replaceRoute([pt]);
-  else if (applyLine([...S.route.points, pt])) S.route.drawing = false;
+  else if (applyLine([...S.route.points, pt])) update(S.route, { drawing: false });
 }
 /** Makes a place a turnpoint: on the leg of the wing, or else at the end. */
 export function addPlace(at: Pos): void {
@@ -215,7 +216,7 @@ const UNKNOWN_HEIGHT = 400;
 
 /* ---- the pane ---- */
 const changeSpeed = (steps: number): void => {
-  S.route.speed = clamp(stepped(detachNow().speed, format().turns.wind, steps), ...ROUTE_SPEEDS);
+  update(S.route, { speed: clamp(stepped(detachNow().speed, format().turns.wind, steps), ...ROUTE_SPEEDS) });
 };
 const savedById = (id: string) => S.routes.find(one => one.id === id);
 
@@ -234,7 +235,7 @@ define({
     if (S.route.points.length > 1 && isSamePlace(S.route.points[0]!, start)) openRoute();
     else {
       replaceRoute([start], true);
-      S.route.given = true;
+      update(S.route, { given: true });
       showSection('xc');
     }
   },
@@ -268,7 +269,7 @@ define({
   },
   /** The pencil needs the flat map. */
   'route-draw'() {
-    S.route.drawing = !S.route.drawing;
+    update(S.route, { drawing: !S.route.drawing });
     if (S.route.drawing) closeRelief();
   },
   'route-undo'() {
@@ -285,7 +286,7 @@ define({
     showSection(null);
   },
   'route-ground'() {
-    S.route.overGround = !detachNow().overGround;
+    update(S.route, { overGround: !detachNow().overGround });
   },
   'route-speed': by => changeSpeed(Number(by)),
   'route-pick'(index) {

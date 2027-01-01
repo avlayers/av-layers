@@ -3,7 +3,7 @@ import type { Spot } from '@av/pilot';
 import { NO_DATA, type Air } from '@av/air';
 import { nowGeo } from '@av/sky';
 import { clamp } from '@av/air/math';
-import { beat, dayOf, endScrub, hourOf, paneWidth, S, scrubTo, shownT, startScrub, wholeHour } from '@av/state';
+import { update, beat, dayOf, endScrub, hourOf, paneWidth, S, scrubTo, shownT, startScrub, wholeHour } from '@av/state';
 import { cameraAt, EDGE, explainedAt, GUTTER, heightAt, touchedAt } from '@av/charts';
 import { explain, rollback, slider, type Touch } from '../dom/touch.ts';
 import { airOf, placeOf } from '../paint/place.ts';
@@ -38,9 +38,8 @@ function placeIn(spot: Spot, { x, y }: Within, el: HTMLElement) {
 function pick(touch: Touch): void {
   if (!S.site) return;
   const { day, hour, z } = placeIn(S.site, touch, touch.el);
-  S.probe = z;
+  update(S, { probe: z }, beat);
   scrubTo(day, hour);
-  beat();
 }
 /** The picture of an hour has no such place. */
 export function pointedAt(spot: Spot, at: Within, el: HTMLElement): Moment | null {

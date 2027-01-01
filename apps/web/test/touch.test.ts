@@ -1,6 +1,6 @@
 /** Chart drags, the time bar and sliders. */
 import { describe, expect, it, vi } from 'vitest';
-import { dayOf, define, defineLazy, hourOf, S, shownT, toast, type CommandName } from '@av/state';
+import { dayOf, define, defineLazy, hourOf, S, shownT, toast, type CommandName } from '@av/state/testing';
 import { heightAt } from '@av/charts';
 import { rests } from '../src/parts/pane/index.ts';
 import { viewOf } from '../src/paint/view.ts';

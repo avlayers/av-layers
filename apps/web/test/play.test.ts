@@ -1,7 +1,7 @@
 /** The map time and visible wind while playing the forecast. */
 import { describe, expect, it } from 'vitest';
 import { blank, LOADING, ready } from '@av/feed';
-import { clockNow, firstHour, lastHour, msOf, pickDay, S, shownT, stopPlay } from '@av/state';
+import { clockNow, firstHour, lastHour, msOf, pickDay, S, shownT, stopPlay } from '@av/state/testing';
 import { changed, DESKTOP, feed, find, go, nameOf, NOON, open, pass, resize, saveData, settle, use } from './app.ts';
 
 describe('wind during map Play', () => {

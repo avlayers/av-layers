@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import { LOADING, mapReading, ready, type Feed, type Reading } from '@av/feed';
 import { boxAround, GROUND_CELL, kmh, metresPerUnit, searchRadius, type Box, type Pos, type Relief } from '@av/pilot';
 import { Cache } from '@av/air/cache';
-import { S } from '@av/state';
+import { S } from '@av/state/testing';
 import { glideAt, glideNow } from '../src/glide/model.ts';
 import { glideStart } from '../src/glide/start.ts';
 import { changed, eachHour, go, open, settle, use } from './app.ts';

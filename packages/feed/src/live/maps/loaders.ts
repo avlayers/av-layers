@@ -1,6 +1,6 @@
 /** Loads the tiles of a view for an hour: layers, the top of the lift, and winds. All are null if the run does not have them. */
 import { FieldMapSource, LiftMapSource, type PinnedBuild } from '@av/client';
-import { WindDataSource } from '@av/client/wind';
+import { WindSampler } from '@av/client/wind';
 import type { LayerId } from '@av/contracts/layers';
 import { publishedReduction, type ReductionSpec } from '@av/contracts/sample-reduction';
 import { fineGrid, nativeGrid } from '../cells.ts';
@@ -23,7 +23,7 @@ function reductionOf({ manifest }: PinnedBuild, layer: LayerId): ReductionSpec |
   const spec = manifest.descriptors.layers[layer];
   return spec && manifest.layers.includes(layer) ? publishedReduction(layer, spec) : null;
 }
-type WindRequest = Parameters<WindDataSource['load']>[0];
+type WindRequest = Parameters<WindSampler['load']>[0];
 /** What is loaded ahead of the screen waits behind it, and in the memory that is left for it. */
 const priorityOf = ({ isVisible = true }: Hold): 'foreground' | 'background' =>
   isVisible ? 'foreground' : 'background';
@@ -52,11 +52,11 @@ export function createLoaders({ baseUrl, cache, budget, fetchImpl, request, coal
   /** Winds at one height. Others can be loaded from the result. */
   async function winds(
     { frame, view }: MapView,
-    { isAveraged = false, ...height }: Pick<WindRequest, 'height' | 'reference'> & WindUse,
+    { isAveraged = false, ...height }: Pick<WindRequest, 'height' | 'reference' | 'screen'> & WindUse,
     signal: AbortSignal,
     hold: Hold
-  ): Promise<WindDataSource | null> {
-    const made = new WindDataSource(baseUrl, { ...server, coalesceSpans: true, priority: priorityOf(hold) });
+  ): Promise<WindSampler | null> {
+    const made = new WindSampler(baseUrl, { ...server, coalesceSpans: true, priority: priorityOf(hold) });
     hold(() => made.dispose());
     const { build, isStored } = frame.run;
     /* areas on the phone have averages only */
@@ -102,7 +102,7 @@ export function createLoaders({ baseUrl, cache, budget, fetchImpl, request, coal
       { heights, withGround = false, ...use }: WindHeights,
       signal: AbortSignal,
       hold: Hold
-    ): Promise<WindDataSource | null> {
+    ): Promise<WindSampler | null> {
       const made = await winds(mapView, { height: 'surface', ...use }, signal, hold);
       if (made) await Promise.all([made.loadHeights(heights, signal), withGround && made.warmTerrain(signal)]);
       return made;

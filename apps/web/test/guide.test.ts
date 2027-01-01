@@ -5,7 +5,7 @@ import { SURFACE_VISIBILITY_BANDS_M } from '@av/soaring';
 import { modelNames } from '@av/contracts/model-names';
 import { LIGHTNING_MODELS, VISIBILITY_MODELS } from '@av/contracts/model-options';
 import { NAMES, WORDS, type Topic } from '@av/sky';
-import { S } from '@av/state';
+import { S } from '@av/state/testing';
 import { written } from '../src/guide/parts.tsx';
 import { LAYER, SKY_TOPICS } from '../src/guide/words.ts';
 import { DESKTOP, find, go, open, resize, settle, textOf, textsOf } from './app.ts';

@@ -15,7 +15,7 @@ import {
 import groundUrl from '@av/sample/ground.png?url';
 import mapUrl from '@av/sample/map.json?url';
 import valleyUrl from '@av/sample/valley.json?url';
-import { act, isCommand, render, reset, S } from '@av/state';
+import { update, act, isCommand, render, reset, S } from '@av/state';
 import { readLink } from '@av/state/link';
 import { start } from './app.ts';
 import { follow } from './places/follow.ts';
@@ -45,7 +45,9 @@ async function loadSample(): Promise<SampleAssets> {
 export async function startDemo(root: HTMLElement, options: Omit<SampleOptions, 'assets'> = {}): Promise<SampleFeed> {
   const assets = await loadSample();
   const feed = createSampleFeed({ assets, ...options });
-  S.routes = ROUTES.map(({ id, name, pts }) => ({ id, name, points: pts.map(([lat, lon]) => xy(lat, lon)) }));
+  update(S, {
+    routes: ROUTES.map(({ id, name, pts }) => ({ id, name, points: pts.map(([lat, lon]) => xy(lat, lon)) }))
+  });
   start({
     root,
     feed,

@@ -2,7 +2,7 @@
 import { valueOf } from '@av/feed';
 import { GROUND_CELL, latLon, squareAround, xy, type LatLon, type Pos } from '@av/pilot';
 import { minBy } from '@av/air/math';
-import { act, define, feed, S } from '@av/state';
+import { update, act, define, feed, S } from '@av/state';
 import { flyTo } from '../../map/camera.ts';
 import { locate } from '../../places/locate.ts';
 import { PLACE_SCALE, requestPlace } from '../../places/open.ts';
@@ -34,10 +34,10 @@ const CLOSE = { launch: PLACE_SCALE, spot: 2, town: 1.5, summit: 1.6 };
 
 define({
   search(text) {
-    S.query = text;
+    update(S, { query: text });
   },
   'find-near'() {
-    S.query = '';
+    update(S, { query: '' });
     locate(() => {});
   },
   /** The typed position, or the first result. */

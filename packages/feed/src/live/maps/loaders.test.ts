@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FieldMapSource, LiftMapSource, WindDataCache, type FieldMosaic, type LiftMosaic } from '@av/client';
-import { WindDataSource } from '@av/client/wind';
+import { WindSampler } from '@av/client/wind';
 import { LAYERS, type LayerId } from '@av/contracts/layers';
 import type { Box } from '@av/pilot';
 import { buildOf, CYCLE } from '../../../test/served.ts';
@@ -83,7 +83,7 @@ describe('the winds', () => {
   type Use = Omit<Parameters<typeof surfaceWinds>[1], 'heights'>;
   /** Whether averages are requested for a use. */
   async function requested(use: Use) {
-    const load = vi.spyOn(WindDataSource.prototype, 'load').mockResolvedValue('unavailable');
+    const load = vi.spyOn(WindSampler.prototype, 'load').mockResolvedValue('unavailable');
     expect(await surfaceWinds(mapView, { heights: [], ...use }, signal, () => {})).toBeNull();
     return load.mock.lastCall![0].overview;
   }

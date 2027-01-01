@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { valueOf } from '@av/feed';
 import { distance, kmh, passingAt, wayReason, xy, type Pos } from '@av/pilot';
 import { climbAt } from '@av/air';
-import { assessNow, clockNow, format, hourOf, S } from '@av/state';
+import { assessNow, clockNow, format, hourOf, S } from '@av/state/testing';
 import { readLink, writeLink } from '@av/state/link';
 import { rows, type Row } from '../src/board/rows.ts';
 import { drawnColours } from '../src/map/colours.ts';

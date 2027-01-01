@@ -4,7 +4,7 @@
 import {
   act,
   actText,
-  assign,
+  update,
   define,
   inPane,
   isIn3d,
@@ -81,7 +81,7 @@ define({
   /** Opens and closes all pages of the open launch at full height. */
   whole() {
     if (S.pane !== 'launch') return;
-    assign(S, { tall: !isPaneFull(), isPicking: false });
+    update(S, { tall: !isPaneFull(), isPicking: false });
     unfoldPages();
   },
   zoom(steps) {
@@ -99,9 +99,8 @@ define({
 /** Hides the colours of the map while the space bar is held. */
 function peek(on: boolean): void {
   if (on === S.isPeeking || (on && S.map.hidesLayer)) return;
-  S.isPeeking = on;
-  S.map.hidesLayer = on;
-  render();
+  update(S, { isPeeking: on });
+  update(S.map, { hidesLayer: on });
 }
 
 /** Null leaves the key to the browser. */

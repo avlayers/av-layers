@@ -1,7 +1,7 @@
 /** The wing on the side view of a glide, and on the map. */
 import { glidingAt, type Glide } from '@av/pilot';
 import { asSlider } from '@av/sky/svg';
-import { format, S } from '@av/state';
+import { beat, update, format, S } from '@av/state';
 import { followWing, rides } from '../map/ride.ts';
 import { glideNow } from './model.ts';
 import { metresUnder } from './profile.ts';
@@ -19,7 +19,7 @@ const lineNow = (): Glide | null => {
 export function moveWing(metres: number): void {
   const line = lineNow();
   if (!line) return;
-  S.glide.along = metres;
+  update(S.glide, { along: metres }, beat);
   followWing(wingOn(line).at);
 }
 /** The attributes of the side view for the keyboard and screen readers. */

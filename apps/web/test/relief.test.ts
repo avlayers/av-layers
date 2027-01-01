@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { blank, LOADING, ready } from '@av/feed';
 import { xy } from '@av/pilot';
 import { HOUR_METRES } from '@av/route3d/contract';
-import { assessAt, S } from '@av/state';
+import { assessAt, S } from '@av/state/testing';
 import { isScreenLoading } from '../src/map/loading.ts';
 import { mapStage } from '../src/map/stage.ts';
 import { buildFlightTrack, elapsedForMetres, interpolateTrackByTime } from '../../../packages/route3d/src/track.ts';

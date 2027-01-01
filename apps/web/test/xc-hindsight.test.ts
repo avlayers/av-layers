@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { clockAt, LOADING, mapReading, ready } from '@av/feed';
 import { xy, type Pos } from '@av/pilot';
-import { barsName, clockNow, keptRoute, leaveSections, middle, S } from '@av/state';
+import { barsName, clockNow, keptRoute, leaveSections, middle, S } from '@av/state/testing';
 import { inViewRoute, xcOrigin } from '../src/route/selection.ts';
 import { handOver } from '../src/map/camera.ts';
 import { changed, DESKTOP, feed, find, go, open, PHONE, resize, setLine, settle, textOf, use } from './app.ts';

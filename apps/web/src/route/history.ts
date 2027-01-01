@@ -1,5 +1,5 @@
 /** Undo steps and the notification that refers to the latest step. */
-import { assign, isSameLine, S, type RouteStep } from '@av/state';
+import { update, isSameLine, S, type RouteStep } from '@av/state';
 
 const MAX_UNDO = 30;
 export const UNDO = 'route-undo';
@@ -33,8 +33,8 @@ function timingNow() {
   };
 }
 function push(step: RouteStep): void {
-  if (S.message?.undo === UNDO) S.message = null;
-  S.route.history = [...S.route.history, step].slice(-MAX_UNDO);
+  if (S.message?.undo === UNDO) update(S, { message: null });
+  update(S.route, { history: [...S.route.history, step].slice(-MAX_UNDO) });
 }
 export function rememberLine(change: 'line' | 'plan' | 'task'): void {
   push({
@@ -51,7 +51,7 @@ export function removeSaved(id: string): boolean {
   const index = S.routes.findIndex(one => one.id === id);
   if (index === -1) return false;
   push({ kind: 'removal', removed: S.routes[index]!, index });
-  S.routes = S.routes.toSpliced(index, 1);
+  update(S, { routes: S.routes.toSpliced(index, 1) });
   return true;
 }
 /** Only a line edit can require the camera to move. */
@@ -59,19 +59,19 @@ export function restore(): RouteStep['kind'] | undefined {
   const { history, beforeDrag } = S.route;
   const step = history.at(-1);
   if (!step || beforeDrag) return;
-  if (S.message?.undo === UNDO) S.message = null;
-  S.route.history = history.slice(0, -1);
+  if (S.message?.undo === UNDO) update(S, { message: null });
+  update(S.route, { history: history.slice(0, -1) });
   if (step.kind === 'removal') {
     const { removed, index } = step;
     const exists = S.routes.some(
       r => r.id === removed.id || (r.controlled === removed.controlled && isSameLine(r.points, removed.points))
     );
-    if (!exists) S.routes = S.routes.toSpliced(index, 0, removed);
+    if (!exists) update(S, { routes: S.routes.toSpliced(index, 0, removed) });
   } else {
-    if (step.timing) assign(S.route, step.timing);
+    if (step.timing) update(S.route, step.timing);
     if (step.kind === 'line') {
-      assign(S.route, { ...step.line, selected: null });
-      if (step.t !== undefined) S.t = step.t;
+      update(S.route, { ...step.line, selected: null });
+      if (step.t !== undefined) update(S, { t: step.t });
     }
   }
   return step.kind;
