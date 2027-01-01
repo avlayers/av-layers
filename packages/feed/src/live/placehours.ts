@@ -7,13 +7,13 @@ import type { LatLon } from '@av/pilot';
 import type { Hour } from '@av/air';
 import type { Clock } from '../clock.ts';
 import type { Choice } from '../feed.ts';
-import { blank, lackOf, LOADING, mapReading, ready, unserved, valueOf, type Reading } from '../reading.ts';
+import { blank, LOADING, mapReading, ready, unserved, valueOf, type Reading } from '../reading.ts';
 import type { Frames } from './air.ts';
 import { cellAt, centreOf, cellOf, nativeGrid } from './cells.ts';
 import { createPairCache } from './paircache.ts';
 import { atPlace, layersOf, loadCell } from './point.ts';
 import { DELAY_MS, type RequestCache } from './requests.ts';
-import { nameOf, runsWith, type RunAtMoment, type Runs } from './runs/index.ts';
+import { beyondRuns, nameOf, runsWith, type RunAtMoment, type Runs } from './runs/index.ts';
 import { isExcluded } from './runs/reach.ts';
 import { createSheets, type Samples, type SheetReading } from './sheets.ts';
 import { createHourOf, type Weeks } from './weeks.ts';
@@ -68,8 +68,7 @@ const standsIn =
     const [first] = runsWith(chain.value, ms, clock);
     const cell = first && cellOf(first.run.build, place);
     if (first && cell) return ready({ ...first, place, cell, clock });
-    /* a later run that may have the hour is still loading, or failed */
-    return lackOf(chain) ?? blank('outside');
+    return beyondRuns(chain);
   };
 /** Whether the cells of places are less to load than the tiles of the map. A saved area has the tiles, and the forecasts of few places. */
 function createAreFew(standAt: StandAt, few: number): (asked: Asked) => boolean {
