@@ -37,6 +37,7 @@ const sitePoint = (s: { readonly lat: number; readonly lon: number; readonly nam
 export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx, ops, deps) => {
   let planner: RoutePlanner | null = null, encodedNow: string | null = null, syncQueued = false;
   let suspended: { encoded: string; points: readonly Turnpoint[]; edits: PlannerEdits; briefing: RouteBriefing } | null = null;
+  const isSetAside = () => suspended !== null && (routeAside.peek() || glideOpen.peek());
   // The recipient can resume a shared briefing without adopting its speed as a personal preset.
   let closed: { stored: string | null; points: readonly Turnpoint[]; requestedTime: string | null; briefing: RouteBriefing } | null = null;
   // Lines the planner placed itself (the Route button's line, on a launch or not, and Clear's): untouched, they are not stored.
@@ -209,7 +210,7 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
     },
     forget() {
       // Glide suspends the route without setting it aside: its Back brings the route back.
-      const keep = !!planner || (suspended !== null && (routeAside.peek() || glideOpen.peek()));
+      const keep = !!planner || isSetAside();
       if (!keep) { closed = suspended = null; wrote = null; }
       return clearStoredRoutes(keep);
     },
@@ -223,10 +224,10 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
       suspended = draft;
       close();
       if (push) ops.writeUrl('push');
-      return () => {
+      return (fit = true) => {
         // Back or another route may already have taken over.
         if (suspended !== draft || ctx.aborted()) return;
-        open(draft.points, { fit: true, briefing: draft.briefing, edits: draft.edits, push: false });
+        open(draft.points, { fit, briefing: draft.briefing, edits: draft.edits, push: false });
         ops.writeUrl('replace');
       };
     },
@@ -239,7 +240,11 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
         return;
       }
       // Back records the route; the page's teardown does not.
-      if (encoded === null) { close(false, !ctx.aborted()); return; }
+      if (encoded === null) {
+        if (!isSetAside()) suspended = null;
+        close(false, !ctx.aborted());
+        return;
+      }
       if (encoded === suspended?.encoded) {
         const mergedBriefing: RouteBriefing = {
           ...suspended.briefing,

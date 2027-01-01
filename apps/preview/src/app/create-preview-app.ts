@@ -724,7 +724,6 @@ export function createPreviewApp(options: {
       { close: () => state.pending?.site ? commands.closePoint() : point.close() },
       live.route,
       live.packs && { close: () => void live.packs?.escape() },
-      () => ops.writeUrl('replace'),
       signal,
       { close: () => live.glide?.dismiss() }
     );

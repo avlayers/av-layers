@@ -93,8 +93,8 @@ export interface RouteWiring {
   /** The open route's `route=` value, or null. */
   encoded(): string | null;
   briefing(): RouteBriefing;
-  /** Retain edits while releasing the map and strip. A pushed view gets a single-use return action. */
-  suspend(push?: boolean): (() => void) | undefined;
+  /** Release the map and strip. Resume once, refitting after Glide or keeping the map after a point or download. */
+  suspend(push?: boolean): ((fit?: boolean) => void) | undefined;
   /** Opens a route or closes on null. A handoff pushes history only while its source still shows the same track. */
   restore(encoded: string | null, fit: boolean, briefing?: RouteBriefing, pushIfCurrent?: () => boolean): Promise<void> | void;
 }

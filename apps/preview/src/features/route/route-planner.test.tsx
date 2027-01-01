@@ -232,6 +232,26 @@ it('appends to a suspended in-view route on fromPoint instead of wiping it, and 
   }
 });
 
+it('starts a fresh line from the next point after Back abandons a suspended route', () => {
+  const store = createPreviewStore(createStartup('', null, false).initial);
+  const session = createRouteSession(routeContext(store, mockMap(root)), { writeUrl: vi.fn() }, {
+    root, hint: vi.fn(), snap: () => null, launch: () => null,
+    selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+  });
+  const start = { lat: 41, lon: 44.7 };
+  try {
+    session.restore(encodeRoute(northbound), false);
+    const resume = session.suspend(false);
+    session.restore(null, false);
+    resume?.();
+    expect(session.encoded()).toBeNull();
+    session.fromPoint(start);
+    expect(decodeRoute(session.encoded()!)?.[0]).toEqual(start);
+  } finally {
+    session.restore(null, false);
+  }
+});
+
 it('counts a leg across the screen as the route in view, and an empty corner of an L-shaped route as out of view', () => {
   const store = createPreviewStore(createStartup('', null, false).initial), map = mockMap(root);
   const session = createRouteSession(routeContext(store, map), { writeUrl: vi.fn() }, {
@@ -275,7 +295,7 @@ it('adds a point to a route set aside off the screen, and brings that route back
     selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), load: () => Promise.resolve({ createRouteSession })
   } as unknown as Parameters<typeof createRouteWiring>[2]);
   const point = signal({ open: false }), close = () => { point.value = { open: false }; }, stop = new AbortController();
-  installExclusivePanels({ view: { point } }, { close }, route, null, () => {}, stop.signal);
+  installExclusivePanels({ view: { point } }, { close }, route, null, stop.signal);
   const a = { lat: 45, lon: 8 }, b = { lat: 45.5, lon: 8.5 }, far = { lat: 46, lon: 9 };
   try {
     await route.restore(encodeRoute([a, b]), false);
@@ -295,6 +315,68 @@ it('adds a point to a route set aside off the screen, and brings that route back
   } finally {
     stop.abort();
     void route.restore(null, false);
+  }
+});
+
+it.each(['loaded', 'pending', 'early return', 'another link', 'Add', 'Back after Add', 'point after Add'] as const)('sets a linked briefing aside behind a forecast (%s)', async scenario => {
+  const store = createPreviewStore(createStartup('', null, false).initial), ctx = routeContext(store, mockMap(root));
+  const gate = deferred(), writeUrl = vi.fn();
+  const route = createRouteWiring(ctx, { writeUrl }, {
+    root, hint: vi.fn(), snap: () => null, launch: () => null,
+    selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), load: () => gate.promise.then(() => ({ createRouteSession }))
+  });
+  const point = signal({ open: false }), close = () => { point.value = { open: false }; }, stop = new AbortController();
+  const panels = installExclusivePanels({ view: { point } }, { close }, route, null, stop.signal);
+  const encoded = encodeRoute(northbound), other = encodeRoute([...northbound].reverse());
+  const briefing = { routeAt: '2026-03-30T12:15:00.000Z', routeSpeed: 55, routeSpeedMode: 'ground' as const, routeControlled: true };
+  const extra = { lat: 41, lon: 44.7 };
+  try {
+    const pending = route.restore(encoded, false, briefing);
+    if (scenario === 'loaded') { gate.resolve(); await pending; }
+    point.value = { open: true };
+    expect([route.encoded(), routeOpen.value, routeAside.value]).toEqual([null, false, true]);
+    if (scenario === 'another link') {
+      panels.clearAside();
+      close();
+      const next = route.restore(other, false);
+      gate.resolve();
+      await next;
+      expect(route.encoded()).toBe(other);
+      expect(route.briefing().routeControlled).toBeUndefined();
+      return;
+    }
+    if (scenario === 'pending') {
+      gate.resolve();
+      await pending;
+      expect([route.encoded(), routeOpen.value, ctx.live.channels.length]).toEqual([null, false, 0]);
+    }
+    if (scenario.endsWith('Add')) route.fromPoint(extra);
+    close();
+    if (scenario === 'Back after Add' || scenario === 'point after Add') {
+      if (scenario === 'Back after Add') {
+        panels.clearAside();
+        route.restore(null, false);
+      } else point.value = { open: true };
+      writeUrl.mockClear();
+      gate.resolve();
+      await pending;
+      await vi.dynamicImportSettled();
+      expect([route.encoded(), routeOpen.value, ctx.live.channels.length]).toEqual([null, false, 0]);
+      expect(writeUrl).not.toHaveBeenCalled();
+      return;
+    }
+    gate.resolve();
+    await pending;
+    await waitFor(() => expect(route.encoded()).toBe(scenario === 'Add' ? encodeRoute([...northbound, extra]) : encoded));
+    expect([routeOpen.value, routeAside.value, ctx.live.channels.length]).toEqual([true, false, 1]);
+    if (scenario !== 'Add') {
+      expect(route.briefing()).toEqual(briefing);
+      expect(writeUrl).toHaveBeenCalledExactlyOnceWith('replace');
+    }
+  } finally {
+    gate.resolve();
+    stop.abort();
+    route.restore(null, false);
   }
 });
 
