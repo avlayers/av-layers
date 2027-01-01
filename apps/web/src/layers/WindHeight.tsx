@@ -67,6 +67,7 @@ export function WindHeight() {
   const now = { surface: from, top: to };
   const line = positionOf(height, h);
   const isEnd = !('metres' in height);
+  const swap = `. Tap: ${REFERENCE[other()]}`;
   return (
     <div class="wind-altitude" style={{ '--h': `${h}px`, '--y': `${f(line)}px` }}>
       <div
@@ -84,20 +85,14 @@ export function WindHeight() {
         {isEnd && <em>{nameOf(height)}</em>}
       </div>
       {!isEnd && (
-        <button data-act="above" aria-label={`${nameOf(height)}. Tap: ${REFERENCE[other()]}`}>
+        <button data-act="above" aria-label={nameOf(height) + swap}>
           {nameOf(height)}
         </button>
       )}
       {foot && (
-        <button
-          class="fab wind-ref"
-          data-act="above"
-          aria-keyshortcuts="A"
-          title="AGL or MSL (A)"
-          aria-label={`Altitudes ${REFERENCE[reference()]}. Tap: ${REFERENCE[other()]}`}
-        >
-          {(['ground', 'sea'] as const).map(kind => (
-            <b data-on={kind === reference() || undefined}>{REFERENCE[kind]}</b>
+        <button class="fab wind-ref" data-act="above" aria-keyshortcuts="A" aria-label={REFERENCE[reference()] + swap}>
+          {Object.entries(REFERENCE).map(([kind, name]) => (
+            <b data-on={kind === reference() || undefined}>{name}</b>
           ))}
         </button>
       )}

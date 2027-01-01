@@ -43,11 +43,7 @@ it('swaps AGL and MSL from the switch below the column, which marks the one in u
   await settle();
   expect([textsOf('.wind-ref > b'), textOf('.wind-ref > [data-on]')]).toEqual([['AGL', 'MSL'], 'AGL']);
   await tap('.wind-ref');
-  expect([S.above, textOf('.wind-ref > [data-on]'), nameOf('.wind-ref')]).toEqual([
-    false,
-    'MSL',
-    'Altitudes MSL. Tap: AGL'
-  ]);
+  expect([S.above, textOf('.wind-ref > [data-on]'), nameOf('.wind-ref')]).toEqual([false, 'MSL', 'MSL. Tap: AGL']);
 });
 it('swaps from the switch at the surface too, where the altitude has no number', async () => {
   await shownAt({ kind: 'surface' }, 2450);
