@@ -152,6 +152,9 @@ export function createSampleFeed({ assets, now = SAMPLE_NOW, ...conditions }: Sa
       return maps.lack(what, clock.t(ms), choice) ?? (isOnline ? null : blank('offline'));
     },
 
+    get savesAreas() {
+      return !outside.gaps;
+    },
     areas: () => (outside.gaps ? unserved('areas') : ready(phone.now(now)))
   };
 }

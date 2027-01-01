@@ -53,4 +53,4 @@ export const endDraw = (): void => feed().endDraw();
 /** The selected model. */
 export const chosen = (): Choice => ({ model: S.model });
 /** Whether forecasts can be saved for offline use. */
-export const canSaveAreas = (): boolean => feed().areas().state !== 'blank';
+export const canSaveAreas = (): boolean => feed().savesAreas;

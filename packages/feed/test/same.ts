@@ -6,7 +6,16 @@ import { utcDay } from './xc.ts';
 
 type Method = Exclude<
   keyof Feed,
-  'subscribe' | 'beginDraw' | 'endDraw' | 'retry' | 'online' | 'clock' | 'finds' | 'invented' | 'layerLack'
+  | 'subscribe'
+  | 'beginDraw'
+  | 'endDraw'
+  | 'retry'
+  | 'online'
+  | 'clock'
+  | 'finds'
+  | 'savesAreas'
+  | 'invented'
+  | 'layerLack'
 >;
 type Questions = Readonly<Record<Method | 'ridge', () => Reading<unknown>>>;
 interface Subject {
@@ -50,3 +59,9 @@ export const madeAnew = (questions: Questions): readonly string[] =>
   Object.entries(questions)
     .filter(([, ask]) => valueOf(ask()) !== valueOf(ask()))
     .map(([method]) => method);
+
+/** Whether a feed that says it saves areas has `areas()` missing with gap `'areas'`. One-way until the live feed serves areas. */
+export function promisesUnservedAreas(feed: Feed): boolean {
+  const areas = feed.areas();
+  return feed.savesAreas && areas.state === 'blank' && areas.gap === 'areas';
+}

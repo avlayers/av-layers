@@ -338,6 +338,8 @@ export interface Feed {
     day?: XcDay
   ): Reading<never> | null;
 
+  /** Whether this feed saves areas for offline use. Read without loading anything, unlike `areas()`. If true, `areas()` is not missing with gap `'areas'`. */
+  readonly savesAreas: boolean;
   /** Areas saved for offline use. */
   areas(): Reading<Areas>;
 }
