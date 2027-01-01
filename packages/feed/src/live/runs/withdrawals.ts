@@ -8,24 +8,15 @@ export function watchWithdrawals(api: ApiClient, now: () => number, storage: Sto
   if (!signal || !('indexedDB' in globalThis)) return;
   const read = async (): Promise<void> => {
     try {
-      const { withPackStore, deviceDecisions } = await import('@av/packs/store');
+      const { readWithdrawals } = await import('../areas/index.ts');
       if (signal.aborted) return;
-      const decisions = await withPackStore(deviceDecisions);
+      const decisions = await readWithdrawals();
       if (!signal.aborted) api.rollbacks.merge(decisions, now());
     } catch {
       /* Blocked storage must not prevent reading the live catalogue. */
     }
   };
-  try {
-    const channel = new BroadcastChannel(PACK_CHANNEL);
-    channel.onmessage = ({ data }) => {
-      if (data === 'changed') void read();
-    };
-    signal.addEventListener('abort', () => channel.close(), { once: true });
-  } catch {
-    /* Without a channel the next wake or renewal still checks the database. */
-  }
-  return () => {
+  const check = () => {
     /* Do not load pack code or open a database on a device without packs. */
     if (storage.isListStored()) return read();
     try {
@@ -34,4 +25,14 @@ export function watchWithdrawals(api: ApiClient, now: () => number, storage: Sto
       /* Device storage is inaccessible. */
     }
   };
+  try {
+    const channel = new BroadcastChannel(PACK_CHANNEL);
+    channel.onmessage = ({ data }) => {
+      if (data === 'changed') void check();
+    };
+    signal.addEventListener('abort', () => channel.close(), { once: true });
+  } catch {
+    /* Without a channel the next wake or renewal still checks the database. */
+  }
+  return check;
 }

@@ -1,6 +1,6 @@
 /** Two tabs use one worker. Only the other tab receives the server's rollback. */
 import 'fake-indexeddb/auto';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { createLiveFeed } from '@av/feed/live';
 import { valueOf } from '@av/feed';
 import { PACK_CHANNEL } from '@av/packs/reply';
@@ -80,4 +80,16 @@ it.each(['broadcast', 'wake', 'retry', 'renewal', 'no replacement'])('withdraws 
     channel.close();
     db.close();
   }
+});
+
+it('never opens a pack database for a clean profile on wake or reconnect', async () => {
+  const open = vi.spyOn(indexedDB, 'open');
+  const fetch = vi.fn(async () => Response.json({ models: [] }));
+  const feed = createLiveFeed({ api, fetch });
+  try {
+    feed.renew();
+    feed.retry();
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    expect(open).not.toHaveBeenCalled();
+  } finally { feed.dispose(); }
 });

@@ -1,6 +1,6 @@
 /**
  * Offline areas of the live feed, from `@av/packs`: the engine that v1 runs too, over the same database and service worker. Its own chunk,
- * which only a page that reads the areas loads.
+ * loaded when a page reads areas or the withdrawals recorded by its packs.
  */
 import type { GeographicBounds } from '@av/contracts/geometry';
 import { browserEnvironment, packFetch } from '@av/packs/browser';
@@ -17,6 +17,8 @@ import { xy, type Box, type Pos } from '@av/pilot';
 import type { Areas, Extent, SavedArea, Weight } from '../../areas.ts';
 import { boundsOf } from '../../bounds.ts';
 import { blank, LOADING, ready, type Reading } from '../../reading.ts';
+
+export { readWithdrawals } from '@av/packs/parent';
 
 /** What the app gives the engine: its service worker, its settings and its link. */
 export interface OfflineHost {
