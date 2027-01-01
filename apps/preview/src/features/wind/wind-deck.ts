@@ -342,6 +342,7 @@ export class WindDeck {
     const iconLayer = (id: string, data: BarbFeature[], image: WindBarbAtlas['staticImage'], iconMapping: WindBarbAtlas['mapping'], label = false) =>
       new WindIconLayer({
         id, data, iconMapping, extensions,
+        // IconLayer declares URL or Texture, but its image prop also uploads our canvas or ImageData directly.
         iconAtlas: image as unknown as string,
         textureParameters: ATLAS_SAMPLER,
         alphaCutoff: 0.002,

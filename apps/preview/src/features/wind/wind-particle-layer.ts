@@ -85,6 +85,8 @@ export function isSoftwareOrAutomatedRenderer(): boolean {
   return env?.VITE_OFFLINE_FIXTURE === 'true';
 }
 
+/** The browser scrub check reads this profile from the page. */
+const diagnostics: typeof globalThis & { __avWindProfile?: EffectiveWindProfile } = globalThis;
 interface EffectiveWindProfile {
   readonly reduced: boolean;
   readonly numParticles: number;
@@ -93,7 +95,7 @@ interface EffectiveWindProfile {
 }
 
 /** Particle count, trail length and first-upload prewarm steps for the requested profile. */
-function particleProfile(reduced: boolean, numParticles: number, trailSteps = DEFAULT_TRAIL_STEPS): { numParticles: number; trailSteps: number; prewarmSteps: number } {
+function particleProfile(reduced: boolean, numParticles: number, trailSteps = DEFAULT_TRAIL_STEPS): Omit<EffectiveWindProfile, 'reduced'> {
   return reduced ? { numParticles: Math.min(numParticles, 64), trailSteps: Math.min(trailSteps, 8), prewarmSteps: 2 } : { numParticles, trailSteps, prewarmSteps: PREWARM_STEPS };
 }
 
@@ -539,7 +541,7 @@ export class WindParticleLayer extends Layer<WindParticleLayerProps> {
     const { props } = params;
     const reduced = isSoftwareOrAutomatedRenderer();
     const { numParticles, trailSteps: steps, prewarmSteps } = particleProfile(reduced, props.numParticles, props.trailSteps);
-    (globalThis as unknown as { __avWindProfile?: EffectiveWindProfile }).__avWindProfile = { reduced, numParticles, trailSteps: steps, prewarmSteps };
+    diagnostics.__avWindProfile = { reduced, numParticles, trailSteps: steps, prewarmSteps };
     if (!props.prepared || !props.visible || numParticles <= 0) {
       this.destroyResources();
       return;
