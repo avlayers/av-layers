@@ -274,7 +274,7 @@ export async function createBuildPlan(options: PlanOptions & ForecastInputs): Pr
   const { product, provider, mask } = options, root = resolve(options.out);
   assertForecastInputs(mask, product);
   if (typeof options.cycle !== 'string' || !Number.isFinite(Date.parse(options.cycle))) throw new Error('A resolved forecast cycle is required');
-  const groups = forecastShardGroups(product, product.frameHours, options.shards);
+  const groups = forecastShardGroups(product, options.shards);
   const execution = { zoom: product.maxNativeZoom, workers: product.execution.workers };
   const prepared = await prepareWholeDomain({ product, mask, out: root, maxLevels: provider.maxLevels, wholeDomain: options.wholeDomain, signal: options.signal });
   const capacity = admitWholeDomain(wholeDomainCapacityInput(product, provider, prepared, groups, Boolean(options.numericWind)));
@@ -343,7 +343,7 @@ async function admitPlan(plan: BuildPlan, inputs: ForecastInputs & Pick<BuildOpt
   assertForecastInputs(mask, product);
   if (plan.model !== product.modelId || plan.providerId !== provider.id
       || !plan.buildId.startsWith(plan.createdAt.replace(/[-:]/g, '').slice(0, 15) + 'Z-')
-      || !sameJsonValue(plan.groups, forecastShardGroups(product, product.frameHours,
+      || !sameJsonValue(plan.groups, forecastShardGroups(product,
         // A single-rate plan may carry the test-only shard override; a two-rate plan must match its configured groups.
         product.tailFramesPerShard === undefined ? plan.groups.length : undefined))) {
     throw new Error('Invalid forecast plan identity or frame groups');
