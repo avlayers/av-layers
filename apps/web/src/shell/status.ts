@@ -18,7 +18,8 @@ import {
   S,
   shownLayer,
   weekOf,
-  type Command
+  type Command,
+  type Overlay
 } from '@av/state';
 import type { IconName } from '@av/tokens/icons';
 import { layerReading } from '../map/fields.ts';
@@ -112,18 +113,18 @@ function xcStatus(): Status | null {
 }
 
 export interface Lost {
+  readonly id: Overlay;
   readonly icon: IconName;
   readonly name: string;
   readonly hint?: string | undefined;
 }
-/** The overlays that are not on the map, although they are on. After the last map hour only airspace can be one. Without a signal nothing new is. */
+/** The overlays that are not on the map, although they are on. After the last map hour only airspace can be one. */
 function lostOverlays(isMapOver: boolean): readonly Lost[] {
-  if (!isOnline()) return [];
   return drawnOverlays().flatMap((id): readonly Lost[] => {
     const lack = overlayLack(id);
     const { icon, name, hint } = OVERLAY_INFO[id];
     if (lack?.state !== 'blank' || lack.gap === 'map-days' || (isMapOver && id !== 'airspace')) return [];
-    return [{ icon, name: name.toLowerCase(), hint: lack.why === 'outside' ? hint : undefined }];
+    return [{ id, icon, name: name.toLowerCase(), hint: lack.why === 'outside' ? hint : undefined }];
   });
 }
 interface DataStatus {

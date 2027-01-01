@@ -17,7 +17,9 @@ function Chip({ problems, lost }: ChipProps) {
   const missing = names.length ? `Missing on the map: ${names.join(', ')}` : '';
   const wrong = [...problems.map(p => p.label), missing, ...hints].filter(Boolean).join('. ');
   const { icon, from } = problems[0] ?? { icon: 'off' };
-  const inspect = problems.length > 1 || !!problems[0]?.act;
+  const inspect = problems.length + lost.length > 1 || !!problems[0]?.act;
+  // Keep the chip clear of the map controls. Details names every missing overlay.
+  const overlay = lost.find(item => item.id === 'airspace') ?? lost[0];
   const close = () => show(false);
   const action = inspect ? 'Details' : 'Retry';
   const command = isHint ? 'zoom:3' : (`retry:${wrong}` as const);
@@ -32,9 +34,7 @@ function Chip({ problems, lost }: ChipProps) {
         >
           <Icon id={isHint ? 'plus' : icon} size="sm" />
           {from}
-          {lost.map(overlay => (
-            <Icon key={overlay.name} id={overlay.icon} size="sm" />
-          ))}
+          {overlay && <Icon id={overlay.icon} size="sm" />}
         </button>
       </div>
       {open && <Details problems={problems} wrong={wrong} close={close} />}

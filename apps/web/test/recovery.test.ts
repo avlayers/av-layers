@@ -1,12 +1,13 @@
 /** Late or rejected work must not leave a misleading picture, position or confirmation. */
 import { expect, it, vi } from 'vitest';
+import { blank, LOADING } from '@av/feed';
 import { xy } from '@av/pilot';
 import { momentText, msOf, S } from '@av/state';
 import { reportLink } from '../src/pages/contact.ts';
 import * as shots from '../src/share/shot/index.ts';
 import { routeShot } from '../src/share/shot/route.ts';
 import { sendPicture } from '../src/share/send.ts';
-import { find, go, has, open, press, said, settle, tap } from './app.ts';
+import { changed, feed, find, go, has, open, press, said, settle, tap, use } from './app.ts';
 
 function locate() {
   const requests: { ok: PositionCallback; fail: PositionErrorCallback }[] = [];
@@ -62,6 +63,25 @@ it('replaces a rejected preview with a retry and leaves the link available', asy
   expect(has('[data-act="send-link"]')).toBe(true);
   expect(has('.shot svg')).toBe(false);
   await tap('.shot button');
+  expect(has('.shot svg')).toBe(true);
+});
+it.each([
+  ['route', 'route-load:stubai'],
+  ['open:elfer', 'glide']
+])('distinguishes missing ground from a pending preview after %s and %s', async (first, second) => {
+  await open(first, second);
+  use(changed({ relief: () => LOADING }));
+  await go('show:share');
+  expect(has('.shot .loading')).toBe(true);
+  const retry = vi.fn(() => use(feed));
+  use(changed({ relief: () => blank('failed'), retry }));
+  await settle();
+  expect(has('.shot .loading')).toBe(false);
+  expect(has('[data-act="send-link"]')).toBe(true);
+  await go('send-picture');
+  expect(said.at(-1)?.words).toBe('Image unavailable');
+  await tap('.shot button');
+  expect(retry).toHaveBeenCalledOnce();
   expect(has('.shot svg')).toBe(true);
 });
 it('clears the old picture while the next one loads', async () => {

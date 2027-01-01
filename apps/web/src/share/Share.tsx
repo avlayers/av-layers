@@ -11,7 +11,7 @@ import { paneIcons } from '@av/tokens/pane-icons';
 
 /** A new target gets a new preview, even before the effect runs. */
 function Preview() {
-  const [shot, set] = useState<Shot | 'failed' | null>(null);
+  const [shot, set] = useState<Shot | null>();
   const [attempt, retry] = useState(0);
   const version = dataVersion();
   useEffect(() => {
@@ -21,20 +21,21 @@ function Preview() {
         if (isCurrent) set(made);
       },
       () => {
-        if (isCurrent) set('failed');
+        if (isCurrent) set(null);
       }
     );
     return () => {
       isCurrent = false;
     };
   }, [version, attempt]);
-  if (shot === 'failed')
+  if (shot === null)
     return (
       <div class="shot">
         <button
           class="button"
+          data-act="retry"
           onClick={() => {
-            set(null);
+            set(undefined);
             retry(attempt + 1);
           }}
         >

@@ -34,7 +34,6 @@ describe('the status chip', () => {
   const chip = (): string | null => nameOf('.signal button');
   const inspect = async (): Promise<void> => {
     await tap('.signal button');
-    await import('../src/shell/Details.tsx');
     await settle();
   };
   /** Only some layers of the map return this. */
@@ -64,9 +63,9 @@ describe('the status chip', () => {
       if (size) resize(size);
       await open('over:airspace', 'over:cloud', 'over:rain');
       await change({ airspace: () => blank('failed'), ...layersAre(['storm', 'cover'], blank('failed')) });
-      expect(chip()).toBe('Missing on the map: rain, clouds, airspace. Retry');
+      expect(chip()).toBe('Missing on the map: rain, clouds, airspace. Details');
       await go('over:cloud');
-      expect(chip()).toBe('Missing on the map: rain, airspace. Retry');
+      expect(chip()).toBe('Missing on the map: rain, airspace. Details');
       use(feed);
     }
     await open();
@@ -98,7 +97,7 @@ describe('the status chip', () => {
     const field: Feed['field'] = () => blank('outside');
     use(changed({ runs, field, airspace: () => blank('failed') }));
     await open('over:rain', 'over:airspace');
-    expect(chip()).toMatch(/^No map after .*\. Missing on the map: airspace\. Retry$/);
+    expect(chip()).toMatch(/^No map after .*\. Missing on the map: airspace\. Details$/);
   });
   it('is a loading line on the map and in the legend while a layer loads', async () => {
     await open('layer:climb');
@@ -190,6 +189,20 @@ describe('the status chip', () => {
     await change({ online: false, clock: at => ({ ...feed.clock(at), lack: blank('failed') }) });
     expect(chip()).toContain('Time zone not loaded');
     expect(chip()).toContain('No signal');
+  });
+  it('explains missing airspace and weather over a saved forecast offline', async () => {
+    await open('over:airspace', 'over:rain', 'over:cloud');
+    await change({
+      online: false,
+      airspace: () => blank('offline'),
+      ...layersAre(['storm', 'cover'], blank('offline'))
+    });
+    expect(chip()).toContain('No signal');
+    expect(findAll('.signal svg')).toHaveLength(2);
+    await inspect();
+    expect(textOf('dialog[open]')).toContain('Missing on the map: rain, clouds, airspace');
+    await tap('dialog[open] button');
+    expect([S.t, S.map.airspace]).toEqual([NOON, true]);
   });
   it('reports model substitution without changing the selection before confirmation', async () => {
     await open();

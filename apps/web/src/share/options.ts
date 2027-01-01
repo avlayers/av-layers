@@ -11,7 +11,7 @@ define({
     try {
       const shot = await shotNow();
       if (shot) await sendPicture(await pngOf(shot));
-      else toast('camera', 'Image not ready yet');
+      else toast('camera', shot === null ? 'Image unavailable' : 'Image not ready yet');
     } catch {
       toast('camera', 'Image could not be saved');
     }

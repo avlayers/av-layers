@@ -123,6 +123,7 @@ const cloudSigns = createSigns(
     return clouds;
   }
 );
+/** @internal */
 export function drawClouds(stage: Stage, cover: Reading<Field>): void {
   const field = valueOf(cover);
   const clouds = field ? cloudSigns(stage, field) : [];
@@ -257,6 +258,7 @@ function drawStorms(stage: Stage, storm: Field): void {
     });
   }
 }
+/** @internal */
 export function drawRain(stage: Stage, rain: Reading<Field>, storm: Reading<Field>): void {
   const wet = valueOf(rain);
   const heavy = valueOf(storm);
