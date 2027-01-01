@@ -160,7 +160,12 @@ export function lookAhead(): void {
 }
 /** What loads ahead for a view that is left stops, and starts again once it rests. */
 function stop(): void {
-  if (view) viewFeed().ahead(() => null, ++pass);
+  if (!view) return;
+  clearTimeout(settleTimer);
+  viewFeed().ahead(() => null, ++pass);
+  /* A pan or a move within the hour can draw only the map. Finish one screen draw to cancel the old pass,
+     including loads beside a failed layer. */
+  if (inFlight.length || hasEnded) render();
   [view, inFlight] = ['', []];
 }
 function walk(t: number, isSettled: boolean): void {
