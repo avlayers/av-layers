@@ -29,6 +29,8 @@ export interface ReadOptions<T> {
   readonly wait?: number;
   /** Reads one side of the map's hourly blend. A rapid scrub can pass it before the blend ends. */
   readonly blend?: boolean;
+  /** A complete answer shown on screen gets the same grace against trimming as one loaded ahead. */
+  readonly keepOnRead?: boolean;
   /** Reads the same data from a newer run, which has another key. */
   readonly repeat?: () => unknown;
 }
@@ -48,7 +50,7 @@ export interface Entry {
   failures: number;
   /** Time of the next retry or refresh, ms. Infinity for a final answer. */
   retryAt: number;
-  /** Last read by `ahead`. Promotion keeps its time for trimming but ends ownership by that pass. */
+  /** Last read with grace against trimming. A visible read ends ownership by the pass of `ahead`. */
   keptAt: number;
   keptPass: number;
   /** Its running load was started by `ahead`. */
@@ -129,17 +131,18 @@ export function mapScrub(wait: number, notify: () => void) {
   };
 }
 
-/** An answer loaded ahead is kept this long after its last pass, ms. */
+/** Grace against count-based trimming, ms. Hidden answers still yield to memory pressure. */
 const KEEP_MS = 30_000;
-/** Whether the end of a draw removes an answer that it did not read: a running load, or an answer over the greatest number, unless `ahead` keeps it. */
+/** Drop hidden loads outside the pass. Completed answers over the count also need their grace to have ended. */
 export const isDropped = (entry: Entry, isOver: boolean, pass: number, now: number): boolean =>
   entry.keptPass !== pass && (entry.running !== null || (isOver && now - entry.keptAt >= KEEP_MS));
 /** A complete answer that was loaded ahead. */
 export const wasAhead = (entry: Entry): boolean =>
   entry.keptPass !== -1 && !entry.running && entry.reading.state === 'ready';
-/** A complete answer keeps its original grace. A load started ahead starts again in front, with the tiles that have arrived. */
-export function inFront(held: Entry): Entry {
+/** Only a complete answer can renew its grace. A load started ahead starts again with the tiles that have arrived. */
+export function inFront(held: Entry, keepAt?: number): Entry {
   if (held.running || held.failures || held.reading.state !== 'ready') held.keptAt = -Infinity;
+  else if (keepAt !== undefined && !held.reading.rest) held.keptAt = keepAt;
   if (!held.running || !held.isAhead) return held;
   held.controller.abort();
   return { ...unread(), load: held.load, options: held.options, reading: held.reading, retryAt: 0 };

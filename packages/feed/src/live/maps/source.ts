@@ -25,7 +25,7 @@ interface MapRequest<T> {
   readonly what?: string;
   /** The map blends these answers between hours. */
   readonly blend?: boolean;
-  /** Keep the displayed neighbour through ordinary cache trimming until this view loads. */
+  /** Keep a displayed view for quick return pans and the neighbour while this view loads. */
   readonly keepNeighbour?: boolean;
   readonly load: (signal: AbortSignal, hold: Hold, optional: Optional) => Promise<T | Blank>;
   /** A visible first read can call complete to start the whole answer while it returns the part on screen. */
@@ -130,6 +130,7 @@ export function createMapSource(options: MapSourceOptions) {
         max,
         wait: DELAY_MS,
         blend: !!request.blend,
+        keepOnRead: !!request.keepNeighbour,
         repeat,
         release: ({ release }) => release()
       });
