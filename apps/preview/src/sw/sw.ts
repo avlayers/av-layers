@@ -137,10 +137,19 @@ function syncV2(strict = false): Promise<void> {
   })();
 }
 
+// A rollback can still be pruning the shared shell and deleting other v2 caches when the next install starts.
+function priorActivation(): Promise<void> {
+  const active = self.registration.active;
+  if (active?.state !== 'activating') return Promise.resolve();
+  return new Promise((resolve, reject) => active.addEventListener('statechange', () =>
+    active.state === 'activated' ? resolve() : reject(new Error('Previous activation abandoned')), { once: true }));
+}
+
 self.addEventListener('install', event => {
-  event.waitUntil(installShell());
+  const ready = priorActivation();
+  event.waitUntil(ready.then(installShell));
   if (!V2_CACHE) return;
-  event.waitUntil(Promise.all([allWindows(), caches.keys()])
+  event.waitUntil(ready.then(() => Promise.all([allWindows(), caches.keys()]))
     .then(([windows, names]) => (names.some(n => n.startsWith(V2_PREFIX)) || windows.some(w => w.url && isV2Nav(new URL(w.url).pathname))) ? syncV2(true) : undefined));
 });
 

@@ -34,6 +34,7 @@ interface SwHarness {
 }
 
 interface BootOptions {
+  active?: EventTarget & { state: ServiceWorkerState };
   cacheNames?: string[];
   shell?: Map<string, Response>;
   pages?: { url: string; revision: string }[];
@@ -136,6 +137,7 @@ async function bootWorker(fetchImpl: typeof fetch, options: BootOptions = {}): P
       matchAll: vi.fn(async (): Promise<{ id: string; visibilityState: string; url?: string }[]> => options.windows ?? [])
     },
     registration: {
+      active: options.active,
       navigationPreload: { disable: disablePreloadSpy },
       unregister: unregisterSpy
     },
@@ -753,6 +755,38 @@ describe('service worker /v2/ offline lifecycle', () => {
     expect(await (await harness.dispatchFetch(new Request(`${ORIGIN}/assets/w-lazy.js`)).response!).text()).toBe(V2_LAZY);
     // Asset request with unexpected query string must not silently match unqueried cache entry.
     await expect(harness.dispatchFetch(new Request(`${ORIGIN}/assets/w-entry.js?v=other`)).response).rejects.toThrow('offline');
+  });
+
+  it('waits for a rollback to finish pruning before filling either shell cache', async () => {
+    const active = Object.assign(new EventTarget(), { state: 'activating' as ServiceWorkerState });
+    const worker = await bootWorker(v2Server({ onFetch: path => path === NEW_CHUNK ? new Response('new') : undefined }), {
+      active,
+      assets: [NEW_CHUNK],
+      v2Rev: V2_REV,
+      cacheNames: ['av-v2-old']
+    });
+    const installing = Promise.all(worker.dispatchInstall());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(worker.fetchSpy).not.toHaveBeenCalled();
+    expect(worker.cacheStore.has(`av-v2-${V2_REV}`)).toBe(false);
+    active.state = 'activated';
+    active.dispatchEvent(new Event('statechange'));
+    await installing;
+    expect(worker.cacheStore.get('av-shell-v1')!.has(NEW_CHUNK)).toBe(true);
+    expect(worker.cacheStore.get(`av-v2-${V2_REV}`)!.has('/v2/index.html')).toBe(true);
+    expect(worker.deletedCaches).toEqual([]);
+  });
+
+  it('abandons an overlapping install if the previous worker becomes redundant', async () => {
+    const active = Object.assign(new EventTarget(), { state: 'activating' as ServiceWorkerState });
+    const worker = await bootWorker(v2Server(), { active, v2Rev: V2_REV, cacheNames: ['av-v2-old'] });
+    const installing = Promise.all(worker.dispatchInstall());
+    active.state = 'redundant';
+    active.dispatchEvent(new Event('statechange'));
+    await expect(installing).rejects.toThrow('Previous activation abandoned');
+    expect(worker.fetchSpy).not.toHaveBeenCalled();
+    expect(worker.deletedCaches).toEqual([]);
+    expect(worker.cacheStore.has(`av-v2-${V2_REV}`)).toBe(false);
   });
 
   it('FRONT=v1 with V2: hydrates av-v2-<rev> during install when a /v2/ window is open and cleans superseded av-v2-* on activate', async () => {

@@ -452,6 +452,7 @@ try {
     deploy,
     prepareOther: other => prepare('v1b', other),
     until,
+    updateWorker,
     reloadUntil,
     check
   });
