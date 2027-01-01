@@ -109,7 +109,7 @@ has the same links on a phone and a desktop, and the steps for each question of 
 - [ ] Keeping a route offline from v2's planner
       ([#2522](https://github.com/avlayers/av-layers/issues/2522)). Until then v2 keeps and
       refreshes the route that v1 kept, and cannot keep or drop one.
-- [ ] Download on v2's launch page ([#2523](https://github.com/avlayers/av-layers/issues/2523)).
+- [x] Download on v2's launch page ([#2523](https://github.com/avlayers/av-layers/issues/2523)).
 - [ ] A week of use on an iPhone and an Android phone: 3D view, dragging the time over
       several days, the installed app
       ([#1583](https://github.com/avlayers/av-layers/issues/1583)).
