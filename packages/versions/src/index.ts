@@ -33,6 +33,13 @@ export function storedRoute(text: string | null, store?: Pick<Storage, 'getItem'
   catch { return { line: text, controlled: true }; }
 }
 
+/** Old shells can still reopen an ordinary line unless their separate warning would give it the wrong meaning. */
+export function compatibleRoute(record: string, store: Pick<Storage, 'getItem'> | null) {
+  if (record[0] !== '0') return record;
+  const line = record.slice(1);
+  return storedRoute(line, store)?.controlled ? record : line;
+}
+
 export const ROUTE_SPEED_KEY = 'av.route.speed';
 export const ROUTE_MODE_KEY = 'av.route.speedMode';
 /** v1's recently closed routes, newest first (`route-recent.ts`). */

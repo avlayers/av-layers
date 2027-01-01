@@ -120,6 +120,8 @@ export interface Entry {
   read(text: string | null, store?: Store | null): void;
   /** A legacy field replaced by this entry. Only remove it after the replacement was saved. */
   readonly obsoleteKey?: string;
+  /** Choose a backward-compatible encoding at write time, independently of local change detection. */
+  forStorage?(text: string, store: Store | null): string;
   merge?(before: string | null, own: string | null, latest: string | null): string;
   /** All windows share the entry, so another one can change it. */
   readonly isShared?: true;

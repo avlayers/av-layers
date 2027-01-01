@@ -4,6 +4,7 @@ import {
   ROUTE_KEY,
   ROUTE_MODE_KEY,
   ROUTE_SPEED_KEY,
+  compatibleRoute,
   routeRecord,
   storedRoute
 } from '@av/versions';
@@ -34,6 +35,7 @@ export const ROUTES: readonly Entry[] = [
     key: ROUTE_KEY,
     isUserData: true,
     obsoleteKey: ROUTE_CONTROLLED_KEY,
+    forStorage: compatibleRoute,
     write: () => ownValue(OPEN, openRoute()),
     read(text, store) {
       const route = storedRoute(text, store);

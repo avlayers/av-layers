@@ -100,13 +100,14 @@ export function save(store: Store | null, onMerge?: () => void): boolean {
     const last = synced.get(key);
     if (own === last?.own) continue;
     const text = marker === undefined ? undefined : textToStore(store, entry, last, own);
-    if (text !== undefined && write(store, key, text)) {
+    const stored = text && entry.forStorage ? entry.forStorage(text, store) : text;
+    if (stored !== undefined && write(store, key, stored)) {
       if (entry.obsoleteKey) write(store, entry.obsoleteKey, null);
-      if (text !== own) {
+      if (text !== undefined && text !== own) {
         entry.read(text);
         merged = true;
       }
-      synced.set(key, { stored: text, own: text === own ? own : entry.write() });
+      synced.set(key, { stored, own: text === own ? own : entry.write() });
       lost.delete(key);
     } else if (isUserData && lost.get(key) !== own) {
       lost.set(key, own);

@@ -1,6 +1,6 @@
 import { routeAside, glideOpen } from '../../app/exclusive-panels';
 import { decodeRoute, encodeRoute, pointAlong, type Turnpoint } from '@av/client/route/model';
-import { ROUTE_CONTROLLED_KEY, ROUTE_KEY, ROUTE_RECENT_KEY, routeRecord, storedRoute } from '@av/versions';
+import { ROUTE_CONTROLLED_KEY, ROUTE_KEY, ROUTE_RECENT_KEY, compatibleRoute, routeRecord, storedRoute } from '@av/versions';
 import type { Map } from 'maplibre-gl';
 import { offlineAfter, offlineRoute, routePackBounds, setOfflineRoute } from '../../app/pack-wiring';
 import { clearStoredRoutes } from '../../app/route-wiring';
@@ -146,7 +146,8 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
 
   function saveRoute(): boolean {
     if (!encodedNow || placed.has(encodedNow)) return false;
-    if (!writeStored(ROUTE_KEY, routeRecord(encodedNow, !!planner?.routeControlled))) {
+    const record = routeRecord(encodedNow, !!planner?.routeControlled);
+    if (!writeStored(ROUTE_KEY, compatibleRoute(record, safeStorage()))) {
       deps.hint("Couldn't save route");
       return false;
     }
