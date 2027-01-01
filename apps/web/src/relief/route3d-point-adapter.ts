@@ -253,11 +253,19 @@ function buildDaySeries(
   return { samples, hours, totalMetres, selectedMetres };
 }
 
-export function buildV2Point3DData(open: OpenView, basemapOverride: Route3DBasemap | null): V2Point3DBuilt {
+export function buildV2Point3DData(
+  open: OpenView,
+  basemapOverride: Route3DBasemap | null,
+  isDrawn = true
+): V2Point3DBuilt {
   const center = resolveAnchorCenter(open);
   const ll = latLon(center.at);
   const radius = radiusOf(center.at);
-  const relief: Relief | null = valueOf(feed().relief(boxAround(center.at, radius), GROUND_CELL)) ?? null;
+  // A launch knows its own height, so its ground loads after the first frame, which needs the network more.
+  const needsRelief = isDrawn || open.kind === 'glide' || !center.spot;
+  const relief: Relief | null = needsRelief
+    ? (valueOf(feed().relief(boxAround(center.at, radius), GROUND_CELL)) ?? null)
+    : null;
   const groundM = relief?.at(...center.at) ?? center.elevM;
   const { zones } = knownZones(feed().airspace(boxAround(center.at, radius)));
   const place = center.spot ? { lat: ll.lat, lon: ll.lon, id: center.spot.id } : ll;

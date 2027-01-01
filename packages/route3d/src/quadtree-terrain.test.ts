@@ -28,6 +28,7 @@ it('covers the view with each piece of ground once, whatever the camera does whi
     originLon: 11,
     routeSpanM: 32_000,
     exaggeration: 1,
+    maxAnisotropy: 1,
     online: false,
     useTopo: true,
     heightTiles: '',
@@ -48,7 +49,7 @@ it('covers the view with each piece of ground once, whatever the camera does whi
     camera.updateMatrixWorld();
     // The first cover leaves out the ground beside the view.
     const wasCovered = terrain.isCovered;
-    terrain.update(camera, target, 600);
+    terrain.update(camera, 600);
     if (wasCovered) {
       const wrong = roots.filter(root => root.state === 'ready' && !isShownOnce(root));
       expect(wrong, `step ${step}`).toEqual([]);
@@ -71,14 +72,14 @@ it('asks a missing tile once, a failed one after longer waits, and all of them w
   const open = (heightTiles: string) => {
     const onChange = vi.fn();
     const terrain = new QuadtreeTerrain({
-      originLat: 47, originLon: 11, routeSpanM: 32_000, online: false, useTopo: true, heightTiles, splitPx: 1e9,
+      originLat: 47, originLon: 11, routeSpanM: 32_000, exaggeration: 1, maxAnisotropy: 1, online: false, useTopo: true, heightTiles, splitPx: 1e9,
       fallbackElevation: () => () => 1000, onChange
     });
     const camera = new THREE.PerspectiveCamera(75, 1, 10, 300_000);
     camera.position.set(0, 3000, 0);
     camera.lookAt(5000, 1000, 5000);
     camera.updateMatrixWorld();
-    for (let i = 0; i < 3; i++) terrain.update(camera, new THREE.Vector3(), 600);
+    for (let i = 0; i < 3; i++) terrain.update(camera, 600);
     return { terrain, onChange };
   };
   const callsIn = async (ms: number) => {
@@ -123,14 +124,14 @@ it('stops waiting for a height tile that never arrives', async () => {
   vi.stubGlobal('navigator', { onLine: true });
   vi.stubGlobal('fetch', () => new Promise(() => {}));
   const terrain = new QuadtreeTerrain({
-    originLat: 47, originLon: 11, routeSpanM: 32_000, online: false, useTopo: true, heightTiles: 'https://stalled.test/{z}/{x}/{y}', splitPx: 360, fallbackElevation: () => null
+    originLat: 47, originLon: 11, routeSpanM: 32_000, exaggeration: 1, maxAnisotropy: 1, online: false, useTopo: true, heightTiles: 'https://stalled.test/{z}/{x}/{y}', splitPx: 360, fallbackElevation: () => null
   });
   const camera = new THREE.PerspectiveCamera(75, 1, 10, 300_000);
   camera.position.set(0, 3000, 0);
   camera.updateMatrixWorld();
   const isCoveredAfter = async (ms: number) => {
     await vi.advanceTimersByTimeAsync(ms);
-    terrain.update(camera, new THREE.Vector3(5000, 1000, 5000), 600);
+    terrain.update(camera, 600);
     return terrain.isCovered;
   };
   expect([await isCoveredAfter(0), await isCoveredAfter(1000), await isCoveredAfter(10_000)]).toEqual([false, false, true]);
@@ -163,6 +164,8 @@ it('gives up a stalled picture, asks again, and frees each picture once with the
     originLat: 47,
     originLon: 11,
     routeSpanM: 32_000,
+    exaggeration: 1,
+    maxAnisotropy: 1,
     online: true,
     useTopo: false,
     heightTiles: 'https://heights.test/{z}/{x}/{y}',
@@ -176,7 +179,7 @@ it('gives up a stalled picture, asks again, and frees each picture once with the
   camera.updateMatrixWorld();
   const run = async (ms: number) => {
     for (let at = 0; at < ms; at += 1000) {
-      terrain.update(camera, new THREE.Vector3(5000, 1000, 5000), 600);
+      terrain.update(camera, 600);
       await vi.advanceTimersByTimeAsync(1000);
     }
   };
@@ -196,3 +199,106 @@ it('gives up a stalled picture, asks again, and frees each picture once with the
   vi.restoreAllMocks();
   vi.useRealTimers();
 }, 30_000);
+
+it.each([
+  ['arrives', 0],
+  ['is missing', 404]
+])('covers the view with a few shared pictures, then sharpens what shows, when finer detail %s', async (_, detail) => {
+  vi.stubGlobal('navigator', { onLine: true });
+  const asked: string[] = [];
+  const zoomOf = (url: string): number => Number(url.split('/')[3]);
+  vi.stubGlobal('fetch', async (url: string) => {
+    if (url.includes('heights')) return new Response(null, { status: 404 });
+    asked.push(url);
+    return detail && zoomOf(url) > 12 ? new Response(null, { status: detail }) : new Response(url);
+  });
+  vi.stubGlobal('createImageBitmap', async () => ({ close: () => {} }));
+  const terrain = new QuadtreeTerrain({
+    originLat: 47,
+    originLon: 11,
+    routeSpanM: 32_000,
+    exaggeration: 1,
+    maxAnisotropy: 1,
+    online: true,
+    useTopo: false,
+    heightTiles: `https://heights.test/${detail}/{z}/{x}/{y}`,
+    imagery: { url: 'https://pictures.test/{z}/{x}/{y}', size: 256, deepest: 17 },
+    splitPx: 512,
+    fallbackElevation: () => () => 1000
+  });
+  const camera = new THREE.PerspectiveCamera(52, 0.5, 10, 300_000);
+  camera.position.set(0, 4000, 6000);
+  camera.lookAt(0, 1000, 0);
+  const walk = async (times: number, isDone = () => false) => {
+    for (let i = 0; i < times && !isDone(); i++) {
+      terrain.update(camera, 865);
+      await new Promise(resolve => setTimeout(resolve));
+    }
+  };
+  await walk(500, () => terrain.isCovered);
+  expect(asked.length).toBeLessThan(15);
+  expect(Math.max(...asked.map(zoomOf))).toBe(10);
+
+  type Shown = Node & { readonly z: number; readonly sat: { readonly z: number } | null };
+  const all = (node: Node): readonly Node[] => [node, ...(node.children?.flatMap(all) ?? [])];
+  const { roots } = terrain as unknown as { readonly roots: readonly Node[] };
+  const shown = () => roots.flatMap(all).filter(({ mesh }) => mesh?.visible) as Shown[];
+  const deepest = () => Math.max(...shown().map(({ z }) => z));
+  await walk(1);
+  expect(deepest()).toBe(12);
+
+  // Ground that a turn brings into view loads whole before it splits.
+  const unseen = roots.filter(({ children }) => !children);
+  camera.lookAt(0, 1000, 12_000);
+  await walk(1);
+  expect(unseen.filter(({ children }) => children)).toEqual([]);
+  camera.lookAt(0, 1000, 0);
+
+  await walk(300);
+  expect(deepest()).toBe(detail ? 12 : 15);
+  expect(shown().filter(({ z, sat }) => sat?.z !== z)).toEqual([]);
+  terrain.dispose();
+}, 10_000);
+
+it('sharpens the view while one of its first pictures stalls', async () => {
+  vi.useFakeTimers({ toFake: ['performance'] });
+  vi.stubGlobal('navigator', { onLine: true });
+  const asked: string[] = [];
+  const zoomOf = (url: string): number => Number(url.split('/')[3]);
+  vi.stubGlobal('fetch', async (url: string) => {
+    if (url.includes('heights')) return new Response(null, { status: 404 });
+    asked.push(url);
+    const stalled = asked.find(first => zoomOf(first) === 10);
+    return url === stalled ? new Promise(() => {}) : new Response(url);
+  });
+  vi.stubGlobal('createImageBitmap', async () => ({ close: () => {} }));
+  const terrain = new QuadtreeTerrain({
+    originLat: 47,
+    originLon: 11,
+    routeSpanM: 32_000,
+    exaggeration: 1,
+    maxAnisotropy: 1,
+    online: true,
+    useTopo: false,
+    heightTiles: 'https://heights.test/stall/{z}/{x}/{y}',
+    imagery: { url: 'https://pictures.test/{z}/{x}/{y}', size: 256, deepest: 17 },
+    splitPx: 512,
+    fallbackElevation: () => () => 1000
+  });
+  const camera = new THREE.PerspectiveCamera(52, 0.5, 10, 300_000);
+  camera.position.set(0, 4000, 6000);
+  camera.lookAt(0, 1000, 0);
+  const walk = async (times: number) => {
+    for (let i = 0; i < times; i++) {
+      terrain.update(camera, 865);
+      await new Promise(resolve => setTimeout(resolve));
+    }
+  };
+  await walk(20);
+  expect(terrain.isCovered).toBe(false);
+  vi.advanceTimersByTime(8_000);
+  await walk(100);
+  expect(Math.max(...asked.map(zoomOf))).toBe(12);
+  terrain.dispose();
+  vi.useRealTimers();
+}, 10_000);

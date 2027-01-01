@@ -204,7 +204,7 @@ export function buildLiftEnvelopeGroup(
 
     const tex = getTolHeightTexture(format.top(topM, groundM), hex);
     if (tex) {
-      const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: true, depthWrite: false, opacity: 0.9 });
+      const mat = new THREE.SpriteMaterial({ map: tex, depthWrite: false });
       const sprite = new THREE.Sprite(mat);
       sprite.renderOrder = 11;
       sprite.userData['active'] = true;
@@ -274,7 +274,7 @@ export const STORM_AGL_M = 900;
 /** A bolt over a station with a forecast thunderstorm, the same size at any distance. */
 export function buildStormMark(): THREE.Sprite {
   const sprite = new THREE.Sprite(
-    new THREE.SpriteMaterial({ map: getMarkTexture('⚡', '#facc15'), transparent: true, depthTest: false, depthWrite: false, sizeAttenuation: false })
+    new THREE.SpriteMaterial({ map: getMarkTexture('⚡', '#facc15'), depthTest: false, depthWrite: false, sizeAttenuation: false })
   );
   sprite.scale.set(0.09, 0.045, 1);
   sprite.renderOrder = 12;
@@ -318,7 +318,7 @@ export function buildNearbyPeakCircles(
 
     const tex = getTolHeightTexture(format.top(topM, lm.elevM), hex);
     if (tex) {
-      const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: true, depthWrite: false, opacity: 0.86 });
+      const mat = new THREE.SpriteMaterial({ map: tex, depthWrite: false });
       const sprite = new THREE.Sprite(mat);
       sprite.renderOrder = 11;
       sprite.userData['active'] = true;
@@ -362,7 +362,7 @@ export function buildPointColumnVisual(lat: number, lon: number, toLocal: ToLoca
   const tolCircle = new THREE.Mesh(getSharedCircleGeo(), tolCircleMat);
   group.add(tolCircle);
 
-  const tolBadgeMat = new THREE.SpriteMaterial({ transparent: true, depthTest: true, depthWrite: false, opacity: 0.92 });
+  const tolBadgeMat = new THREE.SpriteMaterial({ depthWrite: false });
   const tolBadgeSprite = new THREE.Sprite(tolBadgeMat);
   tolBadgeSprite.visible = false;
   tolBadgeSprite.renderOrder = 11;

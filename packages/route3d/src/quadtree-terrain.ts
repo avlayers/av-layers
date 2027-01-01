@@ -12,8 +12,8 @@ const HEIGHTS_KEPT = 48;
 const IMAGERY_Z_MAX = 17;
 /** Nodes to here cover the view; deeper ones sharpen it. */
 const COVER_Z = 12;
-/** The first cover splits this much later, for fewer tiles. */
-const COVER_SPLIT = 1.6;
+/** The first cover shares imagery this many zooms coarser; each node then gets its own. */
+const COVER_BLUR = 2;
 /** The first cover holds back detail for at most this long, ms. */
 export const COVER_WAIT_MS = 8_000;
 /** A tile that has not arrived by now has failed, ms. */
@@ -108,10 +108,12 @@ function within(z: number, x: number, y: number, atZ: number): Within {
   const ty = y >> shift;
   return { z: z - shift, x: tx, y: ty, u0: (x - (tx << shift)) * span, v0: (y - (ty << shift)) * span, span };
 }
-const demZOf = (z: number): number => Math.min(DEM_Z_MAX, Math.max(0, z - 1));
+/** The height tile of a node, shared by its neighbours. To zoom 14 it is finer than the mesh. The flat map reads zoom 10 too. */
+const demZOf = (z: number): number => (z > 13 ? DEM_Z_MAX : z > 10 ? 10 : z > 9 ? 8 : 6);
 
 interface SharedTexture {
   readonly key: string;
+  readonly z: number;
   readonly tex: Promise<THREE.Texture | null>;
   refs: number;
 }
@@ -130,6 +132,10 @@ interface QuadNode {
   mat: THREE.ShaderMaterial | null;
   /** The imagery tile the node holds a reference to. */
   sat: SharedTexture | null;
+  /** The sharper one it waits for. */
+  nextSat: SharedTexture | null;
+  /** Shows the first cover's coarse imagery. */
+  isBlurred: boolean;
   state: 'idle' | 'loading' | 'ready' | 'failed';
   /** Failed loads so far; sets the wait before the next. */
   tries: number;
@@ -138,17 +144,20 @@ interface QuadNode {
   lastUsedFrame: number;
 }
 
+const nearestTo = (x: number, z: number) => (a: QuadNode, b: QuadNode): number =>
+  Math.hypot(a.centerX - x, a.centerZ - z) - Math.hypot(b.centerX - x, b.centerZ - z);
+
 interface QuadtreeTerrainOptions {
   readonly originLat: number;
   readonly originLon: number;
   readonly routeSpanM: number;
-  readonly exaggeration?: number;
-  readonly online?: boolean;
-  readonly useTopo?: boolean;
+  readonly exaggeration: number;
+  readonly online: boolean;
+  readonly useTopo: boolean;
   /** Terrarium height tiles (512 px), `{z}/{x}/{y}` template. */
   readonly heightTiles: string;
   readonly imagery?: Route3DImagery | null;
-  readonly maxAnisotropy?: number;
+  readonly maxAnisotropy: number;
   /** Screen size past which a 256 px tile splits into four, CSS px. */
   readonly splitPx: number;
   /** The host's own heights, read on each use: they can load after the view opens. */
@@ -231,7 +240,6 @@ export class QuadtreeTerrain {
   private lastDemTy = -1;
   private lastDemTile: DecodedDemTile | null = null;
   private lastUpdateCam = new THREE.Vector3(Number.NaN, 0, 0);
-  private lastUpdateFocus = new THREE.Vector3(Number.NaN, 0, 0);
   private needsQuadWalk = true;
 
   private readonly lastUpdateTurn = new THREE.Quaternion();
@@ -250,7 +258,6 @@ export class QuadtreeTerrain {
   /** Counts height tiles as the ground takes them. */
   heightEpoch = 0;
   private readonly openedAt = performance.now();
-  private readonly maxConcurrentLoads = 24;
   private useTopo: boolean;
   private disposed = false;
   private overlayKey = '';
@@ -266,12 +273,12 @@ export class QuadtreeTerrain {
     this.originLat = opts.originLat;
     this.originLon = opts.originLon;
     this.mPerDegLon = EQUATOR_M_PER_DEGREE * Math.max(0.2, Math.cos(opts.originLat * THREE.MathUtils.DEG2RAD));
-    this.exaggeration = opts.exaggeration ?? 1.15;
-    this.online = opts.online ?? true;
-    this.useTopo = opts.useTopo ?? !this.online;
+    this.exaggeration = opts.exaggeration;
+    this.online = opts.online;
+    this.useTopo = opts.useTopo;
     this.demTemplate = opts.heightTiles;
     this.imagery = this.online ? (opts.imagery ?? null) : null;
-    this.maxAnisotropy = Math.min(16, opts.maxAnisotropy ?? 16);
+    this.maxAnisotropy = opts.maxAnisotropy;
     this.splitPx = opts.splitPx;
     this.fallbackElevation = opts.fallbackElevation;
     this.onChange = opts.onChange ?? (() => {});
@@ -282,7 +289,7 @@ export class QuadtreeTerrain {
       uOrigin: { value: new THREE.Vector3(this.originLon, this.originLat, this.mPerDegLon) }
     };
 
-    this.minZ = opts.routeSpanM > 70_000 ? 8 : 9;
+    this.minZ = 8;
     window.addEventListener('online', this.onOnline);
 
     const halfAmpM = Math.max(115_000, opts.routeSpanM * 0.9 + 65_000);
@@ -302,6 +309,8 @@ export class QuadtreeTerrain {
         this.roots.push(this.createNode(this.minZ, tx, ty));
       }
     }
+    // The ground around the place loads first.
+    this.roots.sort(nearestTo(0, 0));
   }
 
   /** The tile's topo picture, drawn from its heights. */
@@ -351,12 +360,11 @@ export class QuadtreeTerrain {
     topoTex.flipY = false;
     topoTex.colorSpace = THREE.SRGBColorSpace;
     topoTex.anisotropy = 4;
-    topoTex.needsUpdate = true;
     return topoTex;
   }
 
   private get maxZ(): number {
-    return this.online ? Math.min(IMAGERY_Z_MAX, this.imagery?.deepest ?? 15) : Math.min(11, this.minZ + 2);
+    return this.online ? Math.min(IMAGERY_Z_MAX, this.imagery?.deepest ?? 15) : 11;
   }
 
   get imageryUrl(): string | null {
@@ -408,10 +416,6 @@ export class QuadtreeTerrain {
     tex.flipY = false;
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.minFilter = THREE.LinearFilter;
-    tex.magFilter = THREE.LinearFilter;
-    tex.wrapS = THREE.ClampToEdgeWrapping;
-    tex.wrapT = THREE.ClampToEdgeWrapping;
-    tex.needsUpdate = true;
     this.overlayTex = tex;
     this.sharedOverlayUniforms.uOverlay.value = tex;
     this.sharedOverlayUniforms.uOverlayBounds.value.set(
@@ -444,6 +448,8 @@ export class QuadtreeTerrain {
       topoTex: null,
       mat: null,
       sat: null,
+      nextSat: null,
+      isBlurred: false,
       state: 'idle',
       tries: 0,
       disposed: false,
@@ -466,21 +472,17 @@ export class QuadtreeTerrain {
     return loadHeights(this.demUrlOf(node));
   }
 
-  /** Where a node sits in its imagery tile: a 512 px tile covers four 256 px nodes, and nodes past `deepest` stretch their ancestor. */
-  private satWithin(node: QuadNode): Within {
+  /** The imagery tile of a node: a 512 px tile covers four 256 px nodes, and nodes past `deepest` stretch their ancestor. */
+  private satUrl(node: QuadNode, blur = 0): readonly [url: string, z: number] {
     const im = this.imagery!;
-    return within(node.z, node.x, node.y, Math.min(im.deepest, node.z - (im.size === 512 ? 1 : 0)));
-  }
-
-  private satUrl(node: QuadNode): string {
-    const at = this.satWithin(node);
-    return formatTileUrl(this.imagery!.url, at.z, at.x, at.y);
+    const at = within(node.z, node.x, node.y, Math.min(im.deepest, node.z - blur - (im.size === 512 ? 1 : 0)));
+    return [formatTileUrl(im.url, at.z, at.x, at.y), at.z];
   }
 
   /** One texture per imagery tile, shared by the nodes inside it and freed with the last of them. */
-  private acquireSat(node: QuadNode): Promise<THREE.Texture | null> {
-    if (!this.imagery) return Promise.resolve(null);
-    const key = this.satUrl(node);
+  private acquireSat(node: QuadNode, blur?: number): SharedTexture | null {
+    if (!this.imagery) return null;
+    const [key, z] = this.satUrl(node, blur);
     let shared = this.satTextures.get(key);
     if (!shared) {
       const tex = loadBitmap(key, this.abortCtrl.signal).then(bmp => {
@@ -492,20 +494,15 @@ export class QuadtreeTerrain {
         t.flipY = false;
         t.colorSpace = THREE.SRGBColorSpace;
         t.anisotropy = this.maxAnisotropy;
-        t.minFilter = THREE.LinearMipmapLinearFilter;
-        t.magFilter = THREE.LinearFilter;
-        t.wrapS = THREE.ClampToEdgeWrapping;
-        t.wrapT = THREE.ClampToEdgeWrapping;
         t.needsUpdate = true;
         return t;
       });
-      const made: SharedTexture = { key, tex, refs: 0 };
+      const made: SharedTexture = { key, z, tex, refs: 0 };
       shared = made;
       this.satTextures.set(key, made);
     }
     shared.refs++;
-    node.sat = shared;
-    return shared.tex;
+    return shared;
   }
 
   /** Lets the next node ask for the tile again. A newer load of the same tile stays. */
@@ -513,9 +510,7 @@ export class QuadtreeTerrain {
     if (this.satTextures.get(shared.key) === shared) this.satTextures.delete(shared.key);
   }
 
-  private releaseSat(node: QuadNode): void {
-    const shared = node.sat;
-    node.sat = null;
+  private releaseSat(shared: SharedTexture | null): void {
     if (!shared || --shared.refs > 0) return;
     this.forgetSat(shared);
     void shared.tex.then(t => {
@@ -555,7 +550,7 @@ export class QuadtreeTerrain {
         return this.sampleFromDemTile(this.lastDemTile, fx - tx, fy - ty);
       }
     }
-    for (let z = DEM_Z_MAX; z >= this.minZ - 1; z--) {
+    for (let z = DEM_Z_MAX; z >= demZOf(this.minZ); z--) {
       const fx = lonToTileX(lon, z);
       const fy = latToTileY(lat, z);
       const tx = Math.floor(fx);
@@ -584,19 +579,28 @@ export class QuadtreeTerrain {
     this.retries.set(again, setTimeout(due, RETRY_MS * 2 ** Math.min(RETRY_DOUBLINGS, node.tries++)));
   }
 
-  /** Asks again for the imagery of a node that shows without it. */
+  /** Asks for the imagery of a node that shows without it, or with a coarser one. */
   private retrySat(node: QuadNode): void {
-    if (this.disposed || node.disposed || node.satTex || node.sat || !this.imagery || absent.has(this.satUrl(node))) return;
-    void this.acquireSat(node).then(tex => {
+    if (this.disposed || node.disposed || node.nextSat || !this.imagery) return;
+    const [url] = this.satUrl(node);
+    if (node.sat?.key === url || absent.has(url)) return;
+    const next = (node.nextSat = this.acquireSat(node)!);
+    void next.tex.then(tex => {
       if (this.disposed || node.disposed) return;
       if (!tex) {
-        this.releaseSat(node);
-        this.later(node, () => this.retrySat(node));
+        this.releaseSat(next);
+        this.later(node, () => {
+          node.nextSat = null;
+          this.retrySat(node);
+        });
         return;
       }
+      this.releaseSat(node.sat);
+      node.sat = next;
+      node.nextSat = null;
       node.satTex = tex;
       this.applyMap(node);
-      this.onChange(true);
+      this.onChange(false);
     });
   }
 
@@ -616,24 +620,30 @@ export class QuadtreeTerrain {
     const sat = !this.useTopo && node.satTex !== null;
     node.mat.uniforms['uMap']!.value = sat ? node.satTex : (node.topoTex ?? node.satTex);
     node.mat.uniforms['uIsTopo']!.value = sat ? 0 : 1;
-    const at = sat ? this.satWithin(node) : null;
+    const at = sat ? within(node.z, node.x, node.y, node.sat!.z) : null;
     node.mat.uniforms['uSub']!.value.set(at?.u0 ?? 0, at?.v0 ?? 0, at?.span ?? 1);
   }
 
   private ensureLoaded(node: QuadNode): void {
     if (this.disposed) return;
     if (node.state !== 'idle') return;
-    // Tiles to COVER_Z keep a third of the loads, so near detail never holds up the ridges beyond.
-    if (this.hasCovered && node.z > this.minZ && this.inFlight >= (node.z <= COVER_Z ? this.maxConcurrentLoads : Math.floor(this.maxConcurrentLoads * 0.65))) return;
+    // Near detail waits for the ridges beyond, but not for the last few.
+    if (this.hasCovered && node.z > this.minZ && this.inFlight >= (node.z <= COVER_Z ? 24 : this.coverInFlight > 5 ? 0 : 12)) return;
 
     node.state = 'loading';
     this.inFlight++;
     if (node.z <= COVER_Z) this.coverInFlight++;
 
+    node.isBlurred = !this.hasCovered;
+    const sat = (node.sat = this.acquireSat(node, node.isBlurred ? COVER_BLUR : 0));
+    const dropSat = () => {
+      node.sat = null;
+      this.releaseSat(sat);
+    };
     /** `missing` are the tiles this load could not do without. */
     const fail = (missing: readonly string[]) => {
       node.state = 'failed';
-      this.releaseSat(node);
+      dropSat();
       this.needsQuadWalk = true;
       this.onChange(false);
       if (missing.some(url => absent.has(url))) return;
@@ -645,14 +655,13 @@ export class QuadtreeTerrain {
     };
 
     const { imagery } = this;
-    void Promise.all([this.getDemTile(node), this.acquireSat(node)])
+    void Promise.all([this.getDemTile(node), sat?.tex ?? null])
       .finally(() => {
         this.inFlight--;
         if (node.z <= COVER_Z) this.coverInFlight--;
       })
       .then(([dem, satTex]) => {
         if (this.disposed || node.disposed) {
-          this.releaseSat(node);
           this.needsQuadWalk = true;
           this.onChange(false);
           return;
@@ -660,12 +669,12 @@ export class QuadtreeTerrain {
         // Imagery above stays in place of ground without it.
         const missing: string[] = [];
         if (!dem && !this.fallbackElevation()) missing.push(this.demUrlOf(node));
-        if (!satTex && imagery && hasImageryAbove(node)) missing.push(this.satUrl(node));
+        if (!satTex && imagery && hasImageryAbove(node)) missing.push(sat!.key);
         if (missing.length > 0) {
           fail(missing);
           return;
         }
-        if (!satTex) this.releaseSat(node);
+        if (!satTex) dropSat();
         this.build(node, dem, satTex);
         if (!satTex && imagery) this.later(node, () => this.retrySat(node));
         else if (!satTex) this.retrySat(node);
@@ -698,8 +707,7 @@ export class QuadtreeTerrain {
 
     const stepU = 1 / segs;
     const stepV = 1 / segs;
-    const halfSpanX = Math.max(4, node.sizeM / segs);
-    const halfSpanZ = Math.max(4, node.sizeM / segs);
+    const stepM = Math.max(4, node.sizeM / segs);
 
     for (let j = 0; j < n; j++) {
       const v = j / segs;
@@ -726,15 +734,12 @@ export class QuadtreeTerrain {
         const hE = elevAt(u + stepU, v, lat, lonE);
         const hN = elevAt(u, v - stepV, latN, lon);
         const hS = elevAt(u, v + stepV, latS, lon);
-        const dzdx = (hE - hW) / (2 * halfSpanX);
-        const dzdz = (hS - hN) / (2 * halfSpanZ);
-        const nx = -dzdx;
-        const ny = 1;
-        const nz = -dzdz;
-        const nl = Math.hypot(nx, ny, nz) || 1;
-        normals[idx * 3] = nx / nl;
-        normals[idx * 3 + 1] = ny / nl;
-        normals[idx * 3 + 2] = nz / nl;
+        const dzdx = (hE - hW) / (2 * stepM);
+        const dzdz = (hS - hN) / (2 * stepM);
+        const length = Math.hypot(dzdx, 1, dzdz);
+        normals[idx * 3] = -dzdx / length;
+        normals[idx * 3 + 1] = 1 / length;
+        normals[idx * 3 + 2] = -dzdz / length;
       }
     }
 
@@ -876,19 +881,17 @@ export class QuadtreeTerrain {
    * imagery near one texel per pixel. Nodes outside the view stay coarse. `pxPerRadian` is the viewport height over
    * 2·tan(fov/2), CSS px.
    */
-  update(camera: THREE.PerspectiveCamera, focusPos: THREE.Vector3 | undefined, pxPerRadian: number): void {
+  update(camera: THREE.PerspectiveCamera, pxPerRadian: number): void {
     const cameraPos = camera.position;
     if (this.disposed) return;
     if (pxPerRadian !== this.pxPerRadian) {
       this.pxPerRadian = pxPerRadian;
       this.needsQuadWalk = true;
     }
-    const focus = focusPos ?? cameraPos;
     if (
       !this.needsQuadWalk &&
       this.inFlight === 0 &&
       cameraPos.distanceToSquared(this.lastUpdateCam) < 25 &&
-      focus.distanceToSquared(this.lastUpdateFocus) < 25 &&
       camera.quaternion.angleTo(this.lastUpdateTurn) < 0.01
     ) {
       return;
@@ -899,7 +902,6 @@ export class QuadtreeTerrain {
       this.viewProj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
     );
     this.lastUpdateCam.copy(cameraPos);
-    this.lastUpdateFocus.copy(focus);
     this.needsQuadWalk = false;
     this.frameIdx++;
 
@@ -910,7 +912,6 @@ export class QuadtreeTerrain {
 
     const isShowable = (node: QuadNode): boolean => node.state === 'ready' || (node.children?.every(isShowable) ?? false);
     const isCovering = !this.hasCovered;
-    const splitPx = isCovering ? this.splitPx * COVER_SPLIT : this.splitPx;
 
     const visit = (node: QuadNode) => {
       node.lastUsedFrame = this.frameIdx;
@@ -925,10 +926,13 @@ export class QuadtreeTerrain {
         )
       );
       const isInView = this.inView(node);
-      // Detail and the ground beside the view wait until the view is covered.
-      if (!isInView && isCovering) return;
+      // The ground beside the view waits for the ground in it.
+      if (!isInView && (isCovering || (node.z === this.minZ && node.state === 'idle' && this.inFlight > 5))) return;
       const deepest = isCovering ? COVER_Z : this.maxZ;
-      if (node.z < deepest && (node.sizeM / dist) * this.pxPerRadian > splitPx && isInView) {
+      // After the first cover, ground that comes into view shows whole before it splits.
+      const canSplit = isCovering || node.children !== null || node.state === 'ready' || node.state === 'failed';
+      const isSplit = canSplit && node.z < deepest && (node.sizeM / dist) * this.pxPerRadian > this.splitPx && isInView;
+      if (isSplit) {
         if (!node.children) {
           node.children = [
             this.createNode(node.z + 1, node.x * 2, node.y * 2, node),
@@ -937,11 +941,7 @@ export class QuadtreeTerrain {
             this.createNode(node.z + 1, node.x * 2 + 1, node.y * 2 + 1, node)
           ];
         }
-        const sortedKids = [...node.children].sort((a, b) => {
-          const da = Math.hypot(cameraPos.x - a.centerX, cameraPos.z - a.centerZ);
-          const db = Math.hypot(cameraPos.x - b.centerX, cameraPos.z - b.centerZ);
-          return da - db;
-        });
+        const sortedKids = [...node.children].sort(nearestTo(cameraPos.x, cameraPos.z));
         // To COVER_Z every level loads at once and a split node stays unloaded; deeper, each level shows until the next.
         const isBelowCover = node.z >= COVER_Z;
         for (const kid of sortedKids) {
@@ -954,9 +954,9 @@ export class QuadtreeTerrain {
           if (isBelowCover) for (const kid of sortedKids) visit(kid);
           return;
         }
+        // The children of an unloaded node show as they load, unless a loaded node above takes their place.
+        if (!node.mesh && !node.children.some(k => k.state === 'failed')) return;
         for (const kid of sortedKids) hideSubtree(kid);
-        // An unloaded node leaves its place to the nearest loaded node above it.
-        if (!node.mesh && node.z > this.minZ && !node.children.some(k => k.state === 'failed')) return;
       }
 
       this.ensureLoaded(node);
@@ -966,12 +966,18 @@ export class QuadtreeTerrain {
         return;
       }
       if (node.mesh) node.mesh.visible = true;
+      // A split node is about to give way to its children, unless one failed.
+      if (node.isBlurred && node.mesh && this.coverInFlight < 6 && !isCovering && (!isSplit || node.children!.some(k => k.state === 'failed'))) {
+        node.isBlurred = false;
+        this.retrySat(node);
+      }
       if (node.children) for (const kid of node.children) hideSubtree(kid);
     };
 
     for (const root of this.roots) visit(root);
     if (isCovering && (this.coverInFlight === 0 || performance.now() - this.openedAt >= COVER_WAIT_MS)) {
       this.hasCovered = true;
+      this.coverInFlight = 0;
       this.needsQuadWalk = true;
       this.onChange(true);
     }
@@ -1005,7 +1011,10 @@ export class QuadtreeTerrain {
     }
     node.disposed = true;
     this.dropMesh(node);
-    this.releaseSat(node);
+    this.releaseSat(node.sat);
+    this.releaseSat(node.nextSat);
+    node.sat = null;
+    node.nextSat = null;
     node.satTex = null;
   }
 
