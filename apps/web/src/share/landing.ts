@@ -74,7 +74,7 @@ function glideEnd(): End | null {
     at: now.goal,
     t: S.t + now.line.minutes / 60,
     source: S.glide.still ? NO_WIND : FORECAST,
-    isWaiting: !!now.waiting
+    isWaiting: !!now.waiting || exportStatus() === 'pending'
   };
 }
 /** The linked landing stays useful even when the linked day is outside the forecast. A driver link's stated arrival comes first. */

@@ -66,8 +66,10 @@ function openAt(at: Pos): void {
 // A selected pin can still resolve to a tow field. An explicit height or a moved start ends the lookup.
 beforeDraw(() => {
   const { from } = S.glide;
-  if (S.pane !== 'glide' || !from?.pending) return;
-  const spot = valueOf(requestedPlace(from.pending));
+  if (S.pane !== 'glide' || !from?.pending || launchAt(from.at).state !== 'ready') return;
+  // The glide can already know the ground. A pin must never overwrite a saved closure.
+  const start = glideStart()?.spot;
+  const spot = start?.closed ? start : (valueOf(requestedPlace(from.pending)) ?? start);
   if (!spot) return;
   S.glide.from = { at: from.at, spot };
   S.glide.startHeight = heightAt(spot);

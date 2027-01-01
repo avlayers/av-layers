@@ -1,7 +1,7 @@
 /** The page for the driver: its landing, chosen in a glide, and kept while the linked departure is outside the forecast. */
 import { describe, expect, it, vi } from 'vitest';
 import { blank, clockAt, LOADING, ready, type Feed } from '@av/feed';
-import { kmh, xy } from '@av/pilot';
+import { bareSpot, kmh, xy } from '@av/pilot';
 import * as state from '@av/state';
 import { S } from '@av/state';
 import { tellMissed } from '../src/places/follow.ts';
@@ -190,6 +190,71 @@ describe('a pickup link', () => {
       expect.stringMatching(/:\d0, without wind$/)
     ]);
   });
+  it.each([LOADING, blank('failed')])(
+    'sends the selected glide pin when its own terrain read is $state',
+    async spot => {
+      const share = vi.fn(async (_data: ShareData) => {});
+      vi.stubGlobal('navigator', { share });
+      const wind = calmWeek({ from: 270, speed: 25, gust: kmh(25) });
+      use(changed({ launches: () => ready([]), spot: () => spot }, wind));
+      await open('?site=47.09860,11.32430', 'glide', 'tap:195912,129480', 'glide-tune', 'show:share', 'show:pickup');
+      expect(textOf('.pickup-when b')).toContain('13:10');
+      expect(find<HTMLButtonElement>('[data-act=send-driver]').disabled).toBe(false);
+      await tap('[data-act=send-driver]');
+      expect(share).toHaveBeenCalledOnce();
+      const { text, url } = share.mock.calls[0]![0];
+      expect(text).toContain('13:10');
+      const query = new URL(url!).searchParams;
+      expect(query.get('glide')).toBe('47.09860,11.32430');
+      expect(query.get('glidePolar')?.split(',')[2]).toBe('10');
+      expect(query.get('driver')).toBe('1');
+    }
+  );
+
+  it.each([true, false])(
+    'holds the driver link until the list resolves and keeps a known closure (pin pending %s)',
+    async pending => {
+      const share = vi.fn(async (_data: ShareData) => {});
+      vi.stubGlobal('navigator', { share });
+      const wind = calmWeek({ from: 270, speed: 25, gust: kmh(25) });
+      const closed = bareSpot({
+        kind: 'launch',
+        name: 'Elfer (Closed)',
+        area: '',
+        id: '47.09860,11.32430',
+        lat: 47.0986,
+        lon: 11.3243
+      });
+      use(changed({ launches: () => LOADING, spot: () => LOADING }, wind));
+      await open();
+      S.saved = [closed];
+      await go('?site=47.09860,11.32430', 'glide', 'tap:195912,129480', 'glide-tune', 'show:share', 'show:pickup');
+      expect(find<HTMLButtonElement>('[data-act=send-driver]').disabled).toBe(true);
+      await tap('[data-act=send-driver]');
+      expect(share).not.toHaveBeenCalled();
+      expect(linkTo({ toDriver: true })).toBeNull();
+      use(changed({ launches: () => ready([]), spot: pending ? () => LOADING : wind.spot }, wind));
+      await settle();
+      expect(S.glide.from?.spot?.closed).toBe(true);
+      expect(find<HTMLButtonElement>('[data-act=send-driver]').disabled).toBe(false);
+      await tap('[data-act=send-driver]');
+      expect(share).toHaveBeenCalledOnce();
+    }
+  );
+
+  it('uses the listed tow height when the launch arrives after opening a glide', async () => {
+    const wind = calmWeek();
+    use(changed({ launches: () => LOADING }, wind));
+    await open('?site=47.96510,11.77130', 'glide');
+    expect(linkTo({ toDriver: true })).toBeNull();
+    use(wind);
+    await settle();
+    expect(S.glide.startHeight).toBe(400);
+    const sent = new URLSearchParams(pickupLink());
+    expect(sent.get('glide')).toBe('47.96510,11.77130');
+    expect(sent.get('glidePolar')?.split(',')[2]).toBe('400');
+  });
+
   it.each(['missing', 'failed', 'waiting', 'known', 'still', 'area', 'path'])(
     'reports the wind used along a glide to the driver (%s)',
     async mode => {
