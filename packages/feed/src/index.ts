@@ -46,7 +46,7 @@ export { hasMissingParts, loadWithRetry } from './retry.ts';
 export { HEIGHT_TILES } from './terrain.ts';
 export { XC_POLAR_WINGS } from './xc-wings.ts';
 export { standIn } from './standin.ts';
-export { waitingFeed } from './waiting.ts';
+export { LOADS_NOTHING, waitingFeed } from './waiting.ts';
 export {
   bordersOf,
   choiceKey,
