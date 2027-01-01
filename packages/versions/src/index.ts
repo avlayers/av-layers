@@ -16,8 +16,23 @@ export const FIX_KEY = 'av.fix.v1';
 export const SAVED_PLACES_KEY = 'av.places.v1';
 export const LEGACY_PLACES_KEY = 'preview-favorite-sites';
 export const ROUTE_KEY = 'av.route.v1';
-/** Encoded open route chosen with controlled airspace included. */
+/** Legacy second copy of the line chosen with controlled airspace included. */
 export const ROUTE_CONTROLLED_KEY = 'av.route.controlled';
+
+/**
+ * One av.route.v1 value. A leading 0 or 1 is the clearance flag. Neither occurs in an encoded polyline
+ * (ASCII 63–126), so older readers reject a flagged line instead of silently dropping its warning.
+ */
+export const routeRecord = (line: string, controlled: boolean): string => (controlled ? '1' : '0') + line;
+
+/** Legacy records were bare lines. If access to their separate warning fails, ask for a clearance check. */
+export function storedRoute(text: string | null, store?: Pick<Storage, 'getItem'> | null) {
+  if (!text) return null;
+  if (text[0] === '1' || text[0] === '0') return { line: text.slice(1), controlled: text[0] === '1' };
+  try { return { line: text, controlled: store?.getItem(ROUTE_CONTROLLED_KEY) === text }; }
+  catch { return { line: text, controlled: true }; }
+}
+
 export const ROUTE_SPEED_KEY = 'av.route.speed';
 export const ROUTE_MODE_KEY = 'av.route.speedMode';
 /** v1's recently closed routes, newest first (`route-recent.ts`). */

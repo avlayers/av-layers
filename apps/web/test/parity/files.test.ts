@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { decodeLine, distance, encodeLine, encodePoints, IMPERIAL, latLon, lengthOf, METRIC, xy } from '@av/pilot';
 import { taskFile, waypoints, xctrackCode, xctrackLink } from '@av/client/route/tasks';
+import { storedRoute } from '@av/versions';
 import { firstPlace, reset, S } from '@av/state';
 import { restore, save, syncWindows } from '@av/state/store';
 import { waypoints as before } from '../../../preview/src/features/route/route-export';
@@ -249,6 +250,6 @@ describe('stored data', () => {
       zoom: expect.closeTo(Math.log2(1.5 * 720), 1)
     });
     expect(readSavedUnitPreferences(store)).toMatchObject({ system: 'imperial' });
-    expect(decodeRoute(own.get('av.route.v1')!)).toHaveLength(2);
+    expect(decodeRoute(storedRoute(own.get('av.route.v1')!, store)!.line)).toHaveLength(2);
   });
 });

@@ -11,7 +11,7 @@ import { CLIMB_BANDS, climbBandForNet, thermalVelocityForNetClimb } from '@av/co
 import { starReasonCode } from '@av/soaring';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Window } from 'happy-dom';
-import { ROUTE_CONTROLLED_KEY, ROUTE_KEY, ROUTE_MODE_KEY, ROUTE_RECENT_KEY, ROUTE_SPEED_KEY } from '@av/versions';
+import { ROUTE_CONTROLLED_KEY, ROUTE_KEY, ROUTE_MODE_KEY, ROUTE_RECENT_KEY, ROUTE_SPEED_KEY, storedRoute } from '@av/versions';
 import { offlineRoute, packStates, ROUTE_PACK, setOfflineRoute } from '../../app/pack-wiring';
 import { northbound, departureBuild, delayedStorm } from '~tests/route-flight-fixture';
 import { mockMap, viewBounds } from '~tests/route-map-fixture';
@@ -44,6 +44,7 @@ vi.mock('../xc/xc-field', () => { throw new Error('XC Field imported by Route');
 
 const HOUR = 3_600_000;
 let win: Window;
+const stored = () => storedRoute(win.localStorage.getItem(ROUTE_KEY), win.localStorage);
 let root: HTMLDivElement;
 let host: HTMLDivElement;
 beforeEach(() => {
@@ -584,7 +585,7 @@ it('forgets the closed route on Clear location data, so the Route button opens a
   try {
     session.restore(route, false);
     session.forget();
-    expect([win.localStorage.getItem(ROUTE_KEY), session.encoded()]).toEqual([route, route]);
+    expect([stored()?.line, session.encoded()]).toEqual([route, route]);
     session.toggle();
     expect(win.localStorage.getItem(ROUTE_RECENT_KEY)).not.toBeNull();
     session.forget();
@@ -599,7 +600,7 @@ it('forgets the closed route on Clear location data, so the Route button opens a
     session.forget();
     glideOpen.value = false;
     back();
-    expect([win.localStorage.getItem(ROUTE_KEY), session.encoded()]).toEqual([route, route]);
+    expect([stored()?.line, session.encoded()]).toEqual([route, route]);
   } finally {
     glideOpen.value = false;
     session.restore(null, false);
@@ -642,6 +643,29 @@ describe('Recent routes (#2014)', () => {
     return { session, elsewhere, home, look, edit, tearDown, hint };
   }
   afterEach(() => { win.localStorage.clear(); vi.unstubAllGlobals(); });
+
+  it.each([0, 1])('reopens only a whole route and clearance warning with room for a line plus %i characters', async spare => {
+    const { session, hint, tearDown } = recentSession();
+    const setItem = win.localStorage.setItem.bind(win.localStorage);
+    const write = vi.spyOn(win.localStorage, 'setItem').mockImplementation((key, value) => {
+      if (key.length + value.length > ROUTE_KEY.length + line(0).length + spare) throw new Error('quota');
+      setItem(key, value);
+    });
+    try {
+      session.restore(line(0), false, { routeControlled: true });
+      await waitFor(() => expect(host.textContent).toContain('Check clearance'));
+      if (!spare) expect(hint).toHaveBeenCalledWith("Couldn't save route");
+    } finally { tearDown(); write.mockRestore(); }
+    const fresh = recentSession();
+    try {
+      fresh.session.toggle();
+      if (!spare) expect(fresh.session.encoded()).not.toBe(line(0));
+      else {
+        expect(fresh.session.encoded()).toBe(line(0));
+        await waitFor(() => expect(host.textContent).toContain('Check clearance'));
+      }
+    } finally { fresh.tearDown(); }
+  });
 
   it('reports a failed coordinate copy when the browser has no clipboard', async () => {
     const { session, hint } = recentSession();
@@ -694,7 +718,7 @@ describe('Recent routes (#2014)', () => {
       expect(recent()).toEqual(planned);
       for (let i = 0; i < 5; i++) { elsewhere(i); look(); }
       expect(recent()).toEqual(planned);
-      expect(win.localStorage.getItem(ROUTE_KEY)).toBe(line(4));
+      expect(stored()?.line).toBe(line(4));
 
       home();
       session.restore(line(9), false);
@@ -706,7 +730,7 @@ describe('Recent routes (#2014)', () => {
       // Hidden with Route or Back and edited again: still one entry.
       for (let i = 0; i < 5; i++) { session.toggle(); edit(); session.toggle(); }
       session.toggle(); edit(); session.restore(null, false);
-      expect(recent()).toEqual([win.localStorage.getItem(ROUTE_KEY), ...planned.slice(0, 4)]);
+      expect(recent()).toEqual([stored()?.line, ...planned.slice(0, 4)]);
       const kept = recent();
       session.toggle(); edit(); tearDown();
       expect(recent()).toEqual(kept);
@@ -1147,6 +1171,7 @@ describe('route planner map line subcloud climb colouring (#695)', () => {
 });
 
 it.each(['flown', 'blocked', 'blocked origin', 'missing wind', 'past horizon', 'pending', 'expired', 'speed change'] as const)('opens a turnpoint at its committed hour or identifies map time (%s)', async scenario => {
+  vi.stubGlobal('localStorage', win.localStorage);
   const store = createPreviewStore(createStartup('', null, false).initial);
   store.writer.forecast({ build: departureBuild, selectedFrame: 'f2', timeZone: 'UTC' });
   const ctx = routeContext(store, { ...mockMap(root), getCenter: () => ({ lng: 44.7 }) });
@@ -2232,7 +2257,7 @@ describe('XC route suggestions', () => {
       const picked = session.encoded();
       expect(session.briefing().routeLegSpeeds).toBeUndefined();
       expect(session.briefing().routeControlled).toBe(true);
-      expect(win.localStorage.getItem(ROUTE_CONTROLLED_KEY)).toBe(picked);
+      expect(stored()).toEqual({ line: picked, controlled: true });
 
       include().click();
       await settled(111);
@@ -2245,7 +2270,7 @@ describe('XC route suggestions', () => {
       expect(session.briefing().routeControlled).toBe(true);
       planner.edit([...planner.points()].reverse());
       expect(session.briefing().routeControlled).toBeUndefined();
-      expect(win.localStorage.getItem(ROUTE_CONTROLLED_KEY)).toBeNull();
+      expect(stored()?.controlled).toBe(false);
       button('[aria-label="Undo"]').click();
       expect(session.briefing().routeControlled).toBe(true);
 
