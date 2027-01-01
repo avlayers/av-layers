@@ -12,15 +12,22 @@ export interface LaunchDetails {
 
 /** The directory and legacy shards leave the sectors out. Only an unresolved row at the
  * same launch may borrow saved directions until its tile arrives. */
-export function launchDetails(catalog: LaunchCatalog, current: Site, saved?: Site | null): LaunchDetails {
+export function launchDetails(catalog: LaunchCatalog, current: Site, saved: Site | null = current): LaunchDetails {
   const key = siteTileAt(current.lat, current.lon);
+  const resolved = catalog.hasDirections(current), loaded = catalog.hasLoadedTile(key);
+  if (loaded && !resolved) current = catalog.launchAt(current) ?? current;
   const excluded = paraglidingExcludedName(current.name);
-  const pending = !current.wind && !excluded && !catalog.hasDirections(current) && hasSiteTile(key) && !catalog.hasLoadedTile(key);
+  const pending = !current.wind && !excluded && !resolved && !loaded && hasSiteTile(key);
   let site = current;
-  if (saved && saved.lat === current.lat && saved.lon === current.lon) {
+  if (saved && saved !== current && saved.lat === current.lat && saved.lon === current.lon) {
     const { own: _, wind, windEstimated, ...metadata } = saved;
-    const prior = pending && !current.wind && wind ? { wind, ...(windEstimated ? { windEstimated } : {}) } : {};
+    const prior = pending && wind ? { wind, ...(windEstimated ? { windEstimated } : {}) } : {};
     site = { ...metadata, ...prior, ...current };
+  }
+  // An older pack can contain sectors alongside a restriction in its own name.
+  if (excluded && (site.wind || site.windEstimated)) {
+    const { wind: _, windEstimated: __, ...restricted } = site;
+    site = restricted;
   }
   return { kind: 'ready', site, directions: pending ? 'pending' : site.wind ? 'known' : 'empty' };
 }

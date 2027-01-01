@@ -3747,6 +3747,31 @@ describe('LaunchPage missing launch directions (#1936)', () => {
     expect(host.querySelector('.rose-unknown')).toBeNull();
   });
 
+  it('honors the saved exclusion while offline even when an old pack still carries sectors', async () => {
+    setupForecast();
+    mocks.hasPacks.mockReturnValue(true);
+    const name = SITE.name + ' (no PG)';
+    mocks.savedLaunch.mockResolvedValue({ ...SITE, name, wind: 2, windEstimated: true });
+    Object.defineProperty(win.navigator, 'onLine', { value: false, configurable: true });
+    mountPage({ catalog: new LaunchCatalog(async () => null), route: makeRoute({ slug: SLUG }) });
+    await flushEffects();
+    expect(host.querySelector('h1')?.textContent).toBe(name);
+    expect(host.querySelector('#point-rose')?.getAttribute('aria-label')).not.toContain('Good wind');
+    expect(host.querySelector('.rose-unknown')).toBeNull();
+  });
+
+  it('uses a known tile while offline instead of the incomplete saved launch', async () => {
+    setupForecast();
+    mocks.hasPacks.mockReturnValue(true);
+    mocks.savedLaunch.mockResolvedValue(SITE);
+    const catalog = new LaunchCatalog(async () => TILE_BODY);
+    await catalog.loadTile(TILE_KEY);
+    Object.defineProperty(win.navigator, 'onLine', { value: false, configurable: true });
+    mountPage({ catalog, route: makeRoute({ slug: SLUG }) });
+    await flushEffects();
+    expect(host.querySelector('.rose-lee')?.textContent).toBe('LEE');
+  });
+
   it('shows unknown directions offline and retries a saved launch on reconnect', async () => {
     setupForecast();
     mocks.hasPacks.mockReturnValue(true);

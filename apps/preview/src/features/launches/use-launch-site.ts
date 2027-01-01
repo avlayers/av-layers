@@ -42,8 +42,7 @@ export function useLaunchSite(
       await catalog.loadTile(key, force);
       if (!active || !catalog.hasLoadedTile(key)) return;
       stop?.();
-      const tiled = lat === undefined ? catalog.launchAt(site) : catalog.at(site);
-      publish(launchDetails(catalog, tiled ?? site, site));
+      publish(launchDetails(catalog, site));
     };
 
     const refresh = async (saved: Site | null, opening?: typeof lookup) => {
@@ -68,9 +67,6 @@ export function useLaunchSite(
           else publish({ kind: found === null ? 'missing' : 'error' });
           return;
         }
-        if (!catalog.hasDirections(found) && catalog.hasLoadedTile(siteTileAt(found.lat, found.lon))) {
-          found = catalog.launchAt(found) ?? found;
-        }
       }
       const details = launchDetails(catalog, found, saved);
       publish(details);
@@ -85,8 +81,9 @@ export function useLaunchSite(
         ? await import('../packs/launch-offline').then(module => module.savedLaunch(slug)).catch(() => null)
         : null;
       if (!active) return;
-      if (saved) publish({ kind: 'ready', site: saved, directions: saved.wind ? 'known' : 'pending' });
-      await refresh(saved, attempt.lookup);
+      const fallback = saved && launchDetails(catalog, saved);
+      if (fallback) publish(fallback);
+      await refresh(fallback?.site ?? null, attempt.lookup);
     };
     void resolve();
     return () => { active = false; clearTimeout(timer); stop?.(); };
