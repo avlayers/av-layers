@@ -611,6 +611,14 @@ export async function apiCode(bundleDir: string, config: string, wranglerVersion
   return hash.digest('hex');
 }
 
+/** The newest version in `wrangler versions list --json` output, which prints an array after its banner. */
+export function newestVersion(output: string): string | undefined {
+  const start = output.search(/^\[/m);
+  const versions = z.array(z.object({ id: z.string(), metadata: z.object({ created_on: z.string() }) })).parse(JSON.parse(output.slice(start)));
+  return versions.reduce<(typeof versions)[number] | undefined>((newest, version) =>
+    !newest || version.metadata.created_on > newest.metadata.created_on ? version : newest, undefined)?.id;
+}
+
 type Pages = Awaited<ReturnType<typeof verifyPagesProduction>>;
 
 interface PairSteps extends Omit<ApiDeploySteps, 'deploy'> {
@@ -1153,9 +1161,7 @@ export async function runOperation(command: string): Promise<void> {
     },
     superseded,
     code,
-    latestVersion: async () => z.array(z.object({ id: z.string(), metadata: z.object({ created_on: z.string() }) }))
-      .parse(wranglerJson(await wrangler(['versions', 'list', '--json'], true)))
-      .reduce<{ id: string; metadata: { created_on: string } } | undefined>((newest, version) => !newest || version.metadata.created_on > newest.metadata.created_on ? version : newest, undefined)?.id,
+    latestVersion: async () => newestVersion(await wrangler(['versions', 'list', '--json'], true)),
     compatible: async (revision, local) => {
       const { checkShell } = await import('./check-shell.js');
       await checkShell(pages.url, local ? cloud.apiBaseUrl : priorApiBaseUrl, revision, local);

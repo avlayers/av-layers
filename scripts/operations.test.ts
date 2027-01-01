@@ -22,7 +22,7 @@ import { uploadForecastControlPlan } from './forecast-control.js';
 import { writePlannedXcFile, writeXcFile } from './xc-file.js';
 import { assertCurrentMain, isCurrentMain, planForecast, runForecastShard, servesRevision } from './publication-workflow.js';
 import { ANALYTICS_ENV } from './analytics.js';
-import { apiCode, ASSETS_MANIFEST_PATH, deployPair, deployApi, deployMcp, isAirspaceLive, liveWorker, mcpOrigin, PAGES_MAX_FILES, pagesBuildEnv, parsePagesDeployUrl, readPriorPage, RETAINED_ASSET_RELEASES, stageRetainedAssets, tilesOrigin, withTilesSecrets, type LiveWorker, forecastPlanReport, deploymentMarker, PAGES_VERIFICATION_PATHS, pagesVerificationUrls, verifyPagesRevision, validateOperationInputs, loadWranglerConfig, validateCiEnvironment, validatePublicationEnvironment, validateShardEnvironment, verifyPagesProduction, runOperation, type WranglerConfig } from './operations';
+import { apiCode, ASSETS_MANIFEST_PATH, newestVersion, deployPair, deployApi, deployMcp, isAirspaceLive, liveWorker, mcpOrigin, PAGES_MAX_FILES, pagesBuildEnv, parsePagesDeployUrl, readPriorPage, RETAINED_ASSET_RELEASES, stageRetainedAssets, tilesOrigin, withTilesSecrets, type LiveWorker, forecastPlanReport, deploymentMarker, PAGES_VERIFICATION_PATHS, pagesVerificationUrls, verifyPagesRevision, validateOperationInputs, loadWranglerConfig, validateCiEnvironment, validatePublicationEnvironment, validateShardEnvironment, verifyPagesProduction, runOperation, type WranglerConfig } from './operations';
 
 const temp = useTempDirs();
 
@@ -1747,4 +1747,11 @@ it('digests the Worker bundle with its config, Wrangler and airspace, leaving ou
   writeFileSync(join(dir, 'chunk.js'), 'more');
   changed.push(await apiCode(dir, '{}', '4.0.0'));
   expect(new Set([first, ...changed]).size).toBe(5);
+});
+
+it('reads the newest Worker version from the list Wrangler prints after its banner', () => {
+  const version = (id: string, created: string) => ({ id, metadata: { created_on: created } });
+  const output = ` ⛅️ wrangler 4.156.0\n────\n${JSON.stringify([version('b', '2027-01-01T17:00:00Z'), version('c', '2027-01-01T18:00:00Z'), version('a', '2027-01-01T16:00:00Z')], null, 2)}\n`;
+  expect(newestVersion(output)).toBe('c');
+  expect(() => newestVersion('no versions')).toThrow();
 });
