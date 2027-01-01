@@ -226,9 +226,13 @@ export function selectedPlace(flown = routeNow()): Arrival | null {
 export function selectedTools(flown = routeNow()) {
   const place = selectedPlace(flown);
   if (place?.t == null) return toolsFor(place, null, null);
-  const ms = forecastHourMs(clockNow(), place.t);
   const at = latLon(place.at);
-  if (!canShowForecast(at, feed().clock(at), ms)) return toolsFor(place, null, null);
+  const from = clockNow();
+  const to = feed().clock(at);
+  /* A provisional device clock can admit an arrival outside the destination's daylight hours. */
+  if (place.kind === 'ready' && (from.lack || to.lack)) return toolsFor(place, null, null);
+  const ms = forecastHourMs(from, place.t);
+  if (!canShowForecast(at, to, ms)) return toolsFor(place, null, null);
   const ground = place.z === null ? null : (valueOf(reliefOf(S.route.points))?.at(...place.at) ?? null);
   return toolsFor(place, ground, ms);
 }

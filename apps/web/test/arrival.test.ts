@@ -46,7 +46,8 @@ describe.each(['route-here', 'route-glide'])('%s', command => {
     ['Europe/Lisbon', 'Europe/Madrid'],
     ['Europe/Madrid', 'Europe/Lisbon'],
     ['Asia/Karachi', 'Asia/Kolkata'],
-    ['Asia/Kolkata', 'Asia/Karachi']
+    ['Asia/Kolkata', 'Asia/Karachi'],
+    ['UTC', 'UTC']
   ] as const)('opens the same forecast instant from %s to %s', async (from, to) => {
     const reverse = from === 'Europe/Madrid';
     const [start, end] = reverse ? ([madrid, lisbon] as const) : ([lisbon, madrid] as const);
@@ -88,18 +89,46 @@ describe.each(['route-here', 'route-glide'])('%s', command => {
     await go('route');
     expect([S.pane, clockNow().zone, msOf(S.t), S.linked]).toEqual(['route', 'Europe/Lisbon', departure, linked]);
   });
-  it('corrects the arrival and departure independently when the civil border loads', async () => {
+  it('waits for the civil border before opening an arrival', async () => {
     const base = clockAt('Europe/Lisbon', now);
     calmRoute(() => ({ ...base, lack: LOADING }));
     await open('route', setLine(lisbon, madrid), 'route-ground', 'route-pick:1');
     const departure = msOf(S.t);
     const arrival = msOf(Math.round(selectedPlace()!.t!));
-    await tap(button(command));
+    expect(find<HTMLButtonElement>(button(command)).disabled).toBe(true);
+    await go(command);
+    expect(S.pane).toBe('route');
     calmRoute(({ lat }) => clockAt(lat < 42.1 ? 'Europe/Lisbon' : 'Europe/Madrid', now));
     await settle();
+    await tap(button(command));
     expect(msOf(S.t)).toBe(arrival);
     await go('back');
     expect(msOf(S.t)).toBe(departure);
+  });
+  it('cannot open a polar day arrival beyond the last local hour while zones load or retry', async () => {
+    const summer = Date.UTC(2026, 5, 21, 8);
+    const start = xy(69.65, 18.96);
+    const device = clockAt('UTC', summer);
+    calmRoute(() => ({ ...device, lack: LOADING }));
+    await open('route', setLine(start, step(start, 145, 60000)), 'route-ground', 'later:5', 'route-pick:1');
+    const departure = msOf(S.t);
+    const arrival = Date.UTC(2026, 5, 21, 21);
+    const blocked = async () => {
+      expect(forecastHourMs(clockNow(), selectedPlace()!.t!)).toBe(arrival);
+      expect(find<HTMLButtonElement>(button(command)).disabled).toBe(true);
+      await go(command);
+      expect([S.pane, msOf(S.t)]).toEqual(['route', departure]);
+    };
+    await blocked();
+    calmRoute(() => ({ ...device, lack: blank('failed') }));
+    await settle();
+    await blocked();
+    calmRoute(() => clockAt('Europe/Oslo', summer));
+    await settle();
+    await blocked();
+    await go('later:-1');
+    await tap(button(command));
+    expect([S.t, msOf(S.t)]).toEqual([22, Date.UTC(2026, 5, 21, 20)]);
   });
   it.each(['route-pick:1', 'route-at:2250'])('blocks a stalled arrival at %s', async selection => {
     use(calmWeek({ from: 45, speed: 25 }));
