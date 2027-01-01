@@ -1,5 +1,5 @@
 /** The square on the map around a new area: its size, its drawing and its commands. */
-import { fitsSide, sideOf, valueOf, type AreaStatus, type Reading, type Weight } from '@av/feed';
+import { tooLongKm, valueOf, type AreaStatus, type Reading, type Weight } from '@av/feed';
 import { edges, type Stage } from '@av/map';
 import { squareAround, type Box } from '@av/pilot';
 import { clamp } from '@av/air/math';
@@ -40,7 +40,7 @@ export function frameNow(): FrameNow | null {
   if (!areas) return null;
   const extent = extentNow();
   const weight = areas.weigh(extent);
-  const tooLong = fitsSide(extent) ? null : Math.ceil(sideOf(extent)!);
+  const tooLong = tooLongKm(extent);
   const covered = areas.covering(extent);
   const isFull = weight.state === 'ready' && !weight.value.fits;
   const isOffline = !isOnline();

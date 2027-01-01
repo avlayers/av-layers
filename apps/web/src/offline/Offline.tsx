@@ -18,7 +18,7 @@ const ring = (share: number | null): string =>
     'progress',
     { ...RING, label: share === null ? 'Waiting' : `${Math.round(share * 100)} percent` },
     circle('progress-track', 0, 0, 14) +
-      placed({ turn: -90 }, circle('progress-done', 0, 0, 14, { share: share ?? 0 })),
+      (share === null ? '' : placed({ turn: -90 }, circle('progress-done', 0, 0, 14, { share }))),
     { wait: share === null }
   );
 
@@ -63,8 +63,7 @@ function Details(area: SavedArea) {
 }
 function State({ id, status, progress }: SavedArea) {
   if (status === 'whole') return <IconButton act={`area-refresh:${id}`} icon="refresh" label="Update" size="md" />;
-  if (status === 'stopped')
-    return <IconButton act="area-retry" icon="play" label="Download stopped. Retry" word="Retry" size="md" />;
+  if (status === 'stopped') return <IconButton act="area-retry" icon="play" label="Retry" size="md" />;
   return (
     <>
       {status === 'active' && <IconButton act="area-stop" icon="close" label="Stop" size="md" />}

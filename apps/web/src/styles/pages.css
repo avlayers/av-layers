@@ -68,6 +68,13 @@
     font-size: var(--wm-text-base);
     font-weight: var(--wm-weight-strong);
   }
+  /* a follower's sign stands in the column of Delete, as wide and as easy to hold */
+  .line > span > .sign {
+    display: grid;
+    place-items: center;
+    min-width: var(--wm-hit);
+    min-height: var(--wm-hit);
+  }
   .line .grid-km {
     display: flex;
     align-items: baseline;

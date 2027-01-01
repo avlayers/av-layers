@@ -17,7 +17,7 @@ import {
   BESIDE,
   blank,
   boundsOf,
-  fitsSide,
+  tooLongKm,
   LOADING,
   mapReading,
   reaches,
@@ -94,24 +94,24 @@ describe('a saved area', () => {
     expect([west, east]).toEqual([expect.closeTo(179.99, 2), expect.closeTo(-179.99, 2)]);
     expect(south).toBeLessThan(0);
     expect(north).toBeGreaterThan(0);
-    expect(fitsSide({ box: [x - 10, y - 10, x + 10, y + 10] })).toBe(true);
+    expect(tooLongKm({ box: [x - 10, y - 10, x + 10, y + 10] })).toBeNull();
   });
-  it('downloads a frame up to 250 km on its longer side, and any route', () => {
+  it('downloads a frame up to 250 km on its longer side, rounding a longer one up, and any route', () => {
     const frame = (degrees: number): SavedArea['extent'] => {
       const [x0, y0] = xy(46 + degrees / 2, 11);
       const [x1, y1] = xy(46 - degrees / 2, 11.1);
       return { box: [x0, y0, x1, y1] };
     };
     expect([
-      fitsSide(frame(2.2)),
-      fitsSide(frame(2.3)),
-      fitsSide({
+      tooLongKm(frame(2.2)),
+      tooLongKm(frame(2.3)),
+      tooLongKm({
         line: [
           [0, 0],
           [1e6, 0]
         ]
       })
-    ]).toEqual([true, false, true]);
+    ]).toEqual([null, 256, null]);
   });
 });
 describe('the feed before the live one has loaded', () => {

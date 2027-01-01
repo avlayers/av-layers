@@ -25,7 +25,7 @@ export {
   type SyncPolicy,
   type Weight
 } from './areas.ts';
-export { boundsOf, fitsSide, sideOf } from './bounds.ts';
+export { boundsOf, tooLongKm } from './bounds.ts';
 export { solarDayIndex, solarDayWindow, type XcDay } from '@av/contracts/xc-day';
 export { clockAt, dayName, hourOfDay, type Clock } from './clock.ts';
 export { lightHours } from './light.ts';

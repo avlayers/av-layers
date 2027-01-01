@@ -27,7 +27,7 @@ describe('the offline page', () => {
       !!stopped.querySelector('svg.progress, [data-act=area-stop]')
     ]).toEqual([true, false]);
     expect([
-      !!stopped.querySelector('small [data-old], small > span + span'),
+      /\d\d:\d\d/.test(stopped.querySelector('small')?.textContent ?? ''),
       [...stopped.querySelectorAll('[data-care]')].map(chip => chip.textContent)
     ]).toEqual([true, ['Stopped', 'No map']]);
   });
@@ -69,10 +69,15 @@ describe('the offline page', () => {
     const trash = `${row('stubai')} button:not([data-act])`;
     expect(has("[data-act='area-drop:stubai']")).toBe(false);
     await tap(trash);
-    expect([nameOf(trash), has("[data-act='area-drop:stubai']")]).toEqual(['Keep', true]);
+    const update = "[data-act='area-refresh:stubai']";
+    expect([nameOf(trash), has("[data-act='area-drop:stubai']"), has(update)]).toEqual(['Keep', true, false]);
     await tap(trash);
-    expect(has("[data-act='area-drop:stubai']")).toBe(false);
-    expect(findAll('.line .sign').map(sign => sign.getAttribute('aria-label'))).toEqual(['Kept route', 'Saved launch']);
+    expect([has("[data-act='area-drop:stubai']"), has(update)]).toEqual([false, true]);
+    expect(findAll('.line .sign').map(sign => [sign.getAttribute('aria-label'), sign.textContent])).toEqual([
+      ['Kept route', ''],
+      ['Saved launch', '']
+    ]);
+    expect(find(row('karwendel')).querySelector('small')?.textContent).not.toContain('Windgram');
   });
   it('shows Manual for a stored Wi-Fi setting where the browser cannot tell Wi-Fi', async () => {
     const chosen = () =>
