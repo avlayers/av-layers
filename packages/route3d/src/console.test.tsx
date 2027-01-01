@@ -79,6 +79,18 @@ describe('Route3DConsole', () => {
     fold();
   });
 
+  it('shortens Turnpoints to TPs where the row has no room for it, and still names it in full', () => {
+    const button = () => {
+      if (!host.querySelector('.r3d-controls')) act(() => host.querySelector<HTMLButtonElement>('.r3d-fold')!.click());
+      const own = host.querySelector('[data-act="relief-menu:turnpoints"]')!;
+      return [own.textContent, own.getAttribute('aria-label')];
+    };
+    show({ flight, width: 320 });
+    expect(button()).toEqual(['TPs', 'Turnpoints']);
+    show({ flight, width: 360 });
+    expect(button()).toEqual(['Turnpoints', 'Turnpoints']);
+  });
+
   it('closes the popover on Escape and keeps the key from the app', () => {
     const onCloseMenu = vi.fn();
     const appKeys = vi.fn();
