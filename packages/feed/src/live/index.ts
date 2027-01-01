@@ -174,11 +174,7 @@ function laterAreas(opts: LiveOptions, requests: RequestCache, isOnline: () => b
   };
 }
 /** The code for XC tiles and route suggestions, loaded only on first XC use. */
-function laterXc(
-  options: Parameters<typeof createXcReaders>[0],
-  onChange: () => void,
-  load?: () => Promise<XcModule>
-) {
+function laterXc(options: Parameters<typeof createXcReaders>[0], onChange: () => void, load?: () => Promise<XcModule>) {
   const loaded = load ?? (() => import('./xc/index.ts'));
   return later(loaded, xc => xc.createXcReaders(options), options.isOnline, onChange);
 }
