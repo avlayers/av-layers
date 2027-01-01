@@ -256,7 +256,7 @@ export const JOURNEYS: Readonly<Record<string, Gate>> = {
     'Where does the driver meet me?': [
       ...DRAW,
       press('Share'),
-      press('Pickup', 'Landing, time and directions', /^Directions$/)
+      press('Pickup', 'Landing, time and directions', /^Directions in /)
     ]
   }
 };

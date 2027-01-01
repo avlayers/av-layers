@@ -2,18 +2,11 @@
 import type { LatLon } from '@av/pilot';
 import { Icon } from '@av/ui';
 import { deviceNow } from '../dom/device.ts';
-import { mapsApps } from './elsewhere.ts';
+import { mapsApps, opening } from './elsewhere.ts';
 
-/* a web link opens outside of the installed app, where the maps app can take it; a `geo:` link in a new tab would leave an empty tab behind */
 export const InMaps = ({ at, name }: { readonly at: LatLon; readonly name: string }) =>
   mapsApps(at, name, deviceNow()).map(({ app, href }) => (
-    <a
-      key={href}
-      class="button"
-      data-wide=""
-      href={href}
-      {...(href.startsWith('https:') && { target: '_blank', rel: 'noreferrer' })}
-    >
+    <a key={href} class="button" data-wide="" href={href} {...opening(href)}>
       <Icon id="pin" size="lg" />
       {app ? `Open in ${app}` : 'Open in maps app'}
     </a>
