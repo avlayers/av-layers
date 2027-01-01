@@ -14,6 +14,7 @@ import { groundEnvelope, type GroundEnvelope } from './route-ground';
 import type { RouteHost, RouteInputs } from './route-types';
 import type { Sheet } from './route-strip';
 import type { RouteProfile } from './route-profile';
+import { onRouteRecovery } from './route-recovery';
 import { knownHazard } from './route-verdict';
 
 /** Wind rows: read every 250 m, up to 1 km above the highest lift. */
@@ -299,14 +300,11 @@ export function createRouteReader({
 
   function retry() { if (!loading.peek()) retries.value++; }
   // A read that lost tiles reads again once the network is back or the page is shown again.
-  let wasOnline = online.peek();
   function retryMissing() {
     if (failed.peek()) retry();
     else if (hourScores.peek()?.failed) retryHours.value++;
   }
-  const stopNetwork = effect(() => { const on = online.value; if (on && !wasOnline) retryMissing(); wasOnline = on; });
-  const shown = () => { if (document.visibilityState === 'visible' && navigator.onLine !== false) retryMissing(); };
-  document.addEventListener('visibilitychange', shown);
+  const stopNetwork = onRouteRecovery(retryMissing);
 
   return {
     profile, loading, failed, offlineRouteDays, taskGround, complete, score, shownHourConditions, chart, sensitivity,
@@ -319,7 +317,6 @@ export function createRouteReader({
     },
     dispose() {
       stopProfile(); stopWinds(); stopHours(); stopNetwork();
-      document.removeEventListener('visibilitychange', shown);
       forecast.dispose();
     }
   };

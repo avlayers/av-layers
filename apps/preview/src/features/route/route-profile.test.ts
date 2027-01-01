@@ -175,7 +175,7 @@ describe('RouteProfileChart section load retry and cleanup', () => {
     }
   });
 
-  it('retries on visibilitychange when visible and online and releases all retry handles', async () => {
+  it.each([true, false])('rechecks connectivity when shown and releases retry handles (missed online event: %s)', async missed => {
     const section = await routeSectionPromise;
     const { host, mount, unmount, spy, handles } = await setupChart(call =>
       call === 1 ? Promise.reject(new Error('transient')) : Promise.resolve(section)
@@ -187,6 +187,7 @@ describe('RouteProfileChart section load retry and cleanup', () => {
       expect(host.querySelector('.route-section-host > svg')).toBeNull();
       expect(handles()).toEqual({ timers: 1, online: 1, visibility: 1 });
 
+      if (missed) window.dispatchEvent(new Event('offline'));
       Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
       await act(async () => {
         document.dispatchEvent(new Event('visibilitychange'));
