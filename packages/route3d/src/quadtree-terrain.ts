@@ -10,6 +10,8 @@ const DEM_Z_MAX = 11;
 const HEIGHTS_KEPT = 48;
 /** Deepest node, for its imagery alone: about 0.8 m a pixel in the Alps. */
 const IMAGERY_Z_MAX = 17;
+/** Away from a place, nodes to here fill the view first, from one or two height tiles. */
+const FILL_Z = 10;
 /** Nodes to here cover the view; deeper ones sharpen it. */
 const COVER_Z = 12;
 /** The first cover shares imagery this many zooms coarser; each node then gets its own. */
@@ -153,6 +155,8 @@ interface QuadtreeTerrainOptions {
   readonly originLat: number;
   readonly originLon: number;
   readonly routeSpanM: number;
+  /** One place at the origin: the view may open once the ground round it is sharp, with the rest still soft. */
+  readonly isPlace?: boolean;
   readonly exaggeration: number;
   readonly online: boolean;
   readonly useTopo: boolean;
@@ -252,6 +256,9 @@ export class QuadtreeTerrain {
   private pxPerRadian = 900;
   private inFlight = 0;
   private coverInFlight = 0;
+  private hasFilled = false;
+  /** The first fill leaves ground whose centre is this far from a place soft, m: the width of a zoom 10 tile. */
+  private readonly softFromM: number;
   private hasCovered = false;
   /** The coarsest height tiles, held here so ground heights stay known however far the camera has flown. */
   private readonly rootHeights = new Map<string, DecodedDemTile>();
@@ -292,6 +299,7 @@ export class QuadtreeTerrain {
     };
 
     this.minZ = 8;
+    this.softFromM = opts.isPlace ? (360 / (1 << FILL_Z)) * EQUATOR_M_PER_DEGREE * Math.cos((opts.originLat * Math.PI) / 180) : Infinity;
     window.addEventListener('online', this.onOnline);
 
     const halfAmpM = Math.max(115_000, opts.routeSpanM * 0.9 + 65_000);
@@ -872,7 +880,12 @@ export class QuadtreeTerrain {
     return this.hasCovered && this.group.children.length === 0;
   }
 
-  /** Ground has filled the view once. Sharper tiles may still be on their way. */
+  /** Ground has filled the view once. Ground away from a place may still be soft. */
+  get isFilled(): boolean {
+    return this.hasCovered || (this.hasFilled && this.group.children.length > 0);
+  }
+
+  /** Ground has covered the view once. Sharper tiles may still be on their way. */
   get isCovered(): boolean {
     return this.hasCovered;
   }
@@ -927,9 +940,11 @@ export class QuadtreeTerrain {
         )
       );
       const isInView = this.inView(node);
-      // The ground beside the view waits for the ground in it.
-      if (!isInView && (isCovering || (node.z === this.minZ && node.state === 'idle' && this.inFlight > 5))) return;
-      const deepest = isCovering ? COVER_Z : this.maxZ;
+      // The ground beside the view waits for the ground in it, unless a soft piece needs it to give way.
+      if (!isInView && ((isCovering && (!this.hasFilled || node.z <= FILL_Z)) || (node.z === this.minZ && node.state === 'idle' && this.inFlight > 5))) return;
+      // The flat map has usually read the four height tiles round the place, so those fill the view sharp.
+      const isSoft = !this.hasFilled && Math.max(Math.abs(node.centerX), Math.abs(node.centerZ)) >= this.softFromM;
+      const deepest = isSoft ? FILL_Z : isCovering ? COVER_Z : this.maxZ;
       // After the first cover, ground that comes into view shows whole before it splits.
       const canSplit = isCovering || node.children !== null || node.state === 'ready' || node.state === 'failed';
       const isSplit = canSplit && node.z < deepest && (node.sizeM / dist) * this.pxPerRadian > this.splitPx && isInView;
@@ -976,8 +991,11 @@ export class QuadtreeTerrain {
     };
 
     for (const root of this.roots) visit(root);
-    if (isCovering && (this.coverInFlight === 0 || performance.now() - this.openedAt >= COVER_WAIT_MS)) {
-      this.hasCovered = true;
+    const isLate = performance.now() - this.openedAt >= COVER_WAIT_MS;
+    if (isCovering && (this.coverInFlight === 0 || isLate)) {
+      // Without soft ground the fill is the whole cover.
+      this.hasCovered = this.hasFilled || isLate || this.softFromM === Infinity;
+      this.hasFilled = true;
       this.coverInFlight = 0;
       this.needsQuadWalk = true;
       this.onChange(true);

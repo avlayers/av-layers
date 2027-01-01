@@ -4,8 +4,9 @@
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
+    "build": "node --import tsx ../../scripts/worker-build.ts",
     "test": "vitest run",
-    "build": "node --input-type=module -e \"import { rm } from 'node:fs/promises'; await rm('dist', { recursive: true, force: true })\" && wrangler deploy --dry-run --env staging --outdir dist && node -e \"const bytes = require('node:fs').statSync('dist/index.js').size; if (bytes > 960000) { console.error('MCP Worker bundle ' + bytes + ' B exceeds 960000 B (docs/serving-budgets.md)'); process.exit(1); }\""
+    "typecheck": "tsc"
   },
   "dependencies": {
     "@av/client": "workspace:*",

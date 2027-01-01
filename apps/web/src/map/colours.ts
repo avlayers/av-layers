@@ -21,6 +21,7 @@ const BLENDS = 24;
 
 /** The samples of a field. */
 interface Sampling {
+  /** Values of wind at the surface are stored as -1 - value; `parts` are in the units of the scales. */
   readonly grid: ValueGrid;
   /** The values by scale: that of the legend, and at the top of the lift also the one for wind at the surface. Their colours do not mix. */
   readonly parts: readonly Float32Array[];
@@ -54,23 +55,35 @@ interface Canvas {
 /** The samples of fields at some places, in the units of the colour scale. */
 interface Samples {
   readonly places: Places;
+  /** By field object: a feed makes one for each layer, height, hour and view. */
+  readonly samplings: WeakMap<LayerField, Sampling>;
   of(id: Colour, field: LayerField): Sampling;
 }
-function samplesAt(places: Places): Samples {
+/** The samples at these places. Those of a field that `before` has are kept, so a pan reads only the new places. */
+function samplesAt(places: Places, before: Samples | null): Samples {
   const samplings = new WeakMap<LayerField, Sampling>();
+  /* the samplings alone, so grids do not chain across pans */
+  const kept = before?.samplings;
   const read = (id: Colour, field: LayerField): Sampling => {
     const { isAtSurface } = field;
-    const levels: boolean[] = [];
-    const grid = sampleGrid((x, y) => {
-      if (isAtSurface) levels.push(isAtSurface(x, y));
-      const value = field.at(x, y);
-      return value == null ? null : toned(id, value);
-    }, places);
-    const partAt = (isLow: boolean) => grid.v.map((value, n) => (levels[n] === isLow ? value : NaN));
-    return { grid, parts: isAtSurface ? [partAt(false), partAt(true)] : [grid.v] };
+    /* values of the wind at the surface are stored as -1 - value, so a kept sample keeps its level; a speed is never below 0 */
+    const grid = sampleGrid(
+      (x, y) => {
+        const value = field.at(x, y);
+        if (value == null) return value;
+        return isAtSurface?.(x, y) ? -1 - toned(id, value) : toned(id, value);
+      },
+      places,
+      kept?.get(field)?.grid
+    );
+    const parts = isAtSurface
+      ? [grid.v.map(v => (v < 0 ? NaN : v)), grid.v.map(v => (v < 0 ? -1 - v : NaN))]
+      : [grid.v];
+    return { grid, parts };
   };
   return {
     places,
+    samplings,
     of(id, field) {
       const sampling = samplings.get(field) ?? read(id, field);
       samplings.set(field, sampling);
@@ -95,7 +108,7 @@ function createColours() {
 
   function samplesOn({ area: { step }, needed, sampled }: Canvas): Samples {
     if (samples?.places.step !== step || !isCovering(samples.places, needed))
-      samples = samplesAt(placesOver(sampled, step));
+      samples = samplesAt(placesOver(sampled, step), samples);
     return samples;
   }
   function isOutdated(shownHour: number, hour: number, redraw: () => void): boolean {

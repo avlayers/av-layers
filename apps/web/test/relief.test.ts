@@ -123,7 +123,7 @@ describe('route 3D fly-along & glide handoff', () => {
     expect(landmarks.filter(({ kind }) => kind === 'launch').map(({ name }) => name)).toEqual(['Elfer', 'Habicht']);
   });
 
-  it('mounts the unified Flight Console in route mode with Fly/Pause, speed cycling, Stops, and Display options', async () => {
+  it('mounts the unified Flight Console in route mode with Fly/Pause, speed cycling, Turnpoints, and Display options', async () => {
     await open('route', 'route-load:stubai', 'relief');
     expect(route3dStub.data?.mode).toBe('route');
     expect(has('.r3d-console')).toBe(true);

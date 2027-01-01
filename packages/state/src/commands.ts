@@ -91,7 +91,7 @@ interface Arguments {
   'relief-speed': null;
   'relief-mode': 'overview' | 'chase' | 'cockpit' | 'stand' | 'free';
   'relief-anchor': string;
-  'relief-menu': 'stops' | 'alerts' | 'options' | '';
+  'relief-menu': 'turnpoints' | 'alerts' | 'options' | '';
   'relief-lift': null;
   'relief-basemap': 'satellite' | 'topo';
   'relief-quality': 'off' | 'low' | 'medium' | 'high';

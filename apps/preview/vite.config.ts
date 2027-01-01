@@ -3,7 +3,8 @@ import { SITE_PRIOR_VERSIONS, SITE_TILES } from '@av/client/site-version';
 import { AIRSPACE_PRODUCTION_TAG_RE } from '../../packages/contracts/src/airspace';
 import preact from '@preact/preset-vite';
 import { analyticsTag, webAnalytics } from '../../scripts/analytics.js';
-import { browserBundleBudget, bundleOverrun, chunkNames, compactShaders, ON_OPEN, reportBundle } from '../../scripts/browser-bundle.js';
+import { budgets } from '../../budgets.js';
+import { bundleBudget, bundleOverrun, chunkNames, compactShaders, ON_OPEN, reportBundle } from '../../scripts/browser-bundle.js';
 import { fixedMetrics } from '../../scripts/fixed-metrics.js';
 import { bundledNotices } from '../../scripts/licenses.js';
 import { localTiles } from '../../scripts/local-tiles.js';
@@ -369,7 +370,7 @@ export async function buildWorker(
       'self.__ON_OPEN': JSON.stringify(onOpen.join(' ')),
       'self.__ON_OPEN_AHEAD': JSON.stringify(ahead.join(' '))
     },
-    plugins: [swBudget(SW_BUDGET_BYTES)],
+    plugins: [swBudget(budgets.serviceWorker)],
     build: { outDir: dist, emptyOutDir: false, minify: 'terser', target: BROWSER_FLOOR, sourcemap: true,
       terserOptions,
       // Keep the /v2/ cache path in standalone builds so their budget includes it.
@@ -378,11 +379,7 @@ export async function buildWorker(
   });
 }
 
-/**
- * gzip budget for the service worker script. Its precache list names every hashed chunk, so the bytes move with chunk
- * names, up to 17 either way, and the production API address is longer than a fixture build's.
- */
-const SW_BUDGET_BYTES = 12_330;
+/** gzip budget for the service worker script. */
 function swBudget(limit: number): Plugin {
   return {
     name: 'sw-budget',
@@ -404,9 +401,7 @@ async function launchesBundle(base: string | undefined, config: ResolvedConfig, 
     define: { 'import.meta.env.LAUNCHES': true },
     plugins: [
       preact(), inlineTokens(), apiPreconnect(base),
-      browserBundleBudget({ entry: 66_200, firstForecast: 66_200, lazy: 163_400,
-        features: [{ entries: [/\/features\/packs\/launch-offline\.tsx$/], label: 'Launch downloads', limit: 21_400 }],
-        css: { entry: 5_800, firstForecast: 5_800, lazy: 13_000 } }),
+      bundleBudget('launches', { features: { 'Launch downloads': [/\/features\/packs\/launch-offline\.tsx$/] } }),
       {
         name: 'launch-precache',
         transformIndexHtml: {
@@ -499,24 +494,22 @@ export default defineConfig(({ mode }) => {
   // MapLibre uses WebGL2 for both interleaved and overlaid rendering.
   resolve: { conditions: [...defaultClientConditions, 'visgl:webgl-only'] },
   envPrefix: ['VITE_', 'AV_API_BASE'],
-  // Budgets: gzip as CI builds (ci.yml's env). How a cap moves: docs/preview-performance.md#bundle-caps.
-  // The first forecast counts MapLibre GL and the pinned @deck.gl/* and @luma.gl/* wind renderer; the MapLibre worker is
-  // prefetched beside it.
-  plugins: [preact(), compactShaders(), inlineTokens(), webglFp64(), localTiles(APP_ROOT, mode), launchesRewrite(), preloadFirstForecast(), apiPreconnect(base), basemapPreconnect(), webAnalytics(), contentSecurityPolicy(base, satelliteTilesEnv(mode), launchPreload), versionRedirects(airspaceTagEnv(mode), priorAirspaceEnv()), browserBundleBudget({ entry: 74_000, firstForecast: 802_700, lazy: 276_300,
-    features: [
-      { entries: [/\/app\/glide-wiring\.ts$/], label: 'Glide', limit: 16_800, css: 2_900 },
-      { entries: [/\/packages\/route3d\/src\/index\.ts$/, /\/features\/route\/route-3d-view\.tsx$/], label: '3D view', limit: 250_000, css: 2_800 },
-      { entries: [/\/features\/airspace\/airspace-inspector\.tsx$/], label: 'Airspace inspector', limit: 6_000, css: 1_200 },
-      { entries: [/\/features\/route\/wave-transect\.tsx$/], label: 'Wave transect', limit: 6_500 },
-      { entries: [/\/features\/ridge\/ridge-install\.ts$/], label: 'Ridge', limit: 5_100 },
-      { entries: [/\/features\/xc\/xc-install\.tsx$/, /\/features\/route\/route-suggestions\.tsx$/], label: 'XC reach', limit: 9_600 },
-      { entries: [/\/features\/route\/route-xc-card\.tsx$/], label: 'FAI rings', limit: 4_500 },
+  // Caps in budgets.ts, measured as CI builds (ci.yml's env). The MapLibre worker is prefetched beside the first forecast.
+  plugins: [preact(), compactShaders(), inlineTokens(), webglFp64(), localTiles(APP_ROOT, mode), launchesRewrite(), preloadFirstForecast(), apiPreconnect(base), basemapPreconnect(), webAnalytics(), contentSecurityPolicy(base, satelliteTilesEnv(mode), launchPreload), versionRedirects(airspaceTagEnv(mode), priorAirspaceEnv()), bundleBudget('map', {
+    features: {
+      Glide: [/\/app\/glide-wiring\.ts$/],
+      '3D view': [/\/packages\/route3d\/src\/index\.ts$/, /\/features\/route\/route-3d-view\.tsx$/],
+      'Airspace inspector': [/\/features\/airspace\/airspace-inspector\.tsx$/],
+      'Wave transect': [/\/features\/route\/wave-transect\.tsx$/],
+      Ridge: [/\/features\/ridge\/ridge-install\.ts$/],
+      'XC reach': [/\/features\/xc\/xc-install\.tsx$/, /\/features\/route\/route-suggestions\.tsx$/],
+      'FAI rings': [/\/features\/route\/route-xc-card\.tsx$/],
       // Lazy Guide dialog, its chart keys and example skies, loaded on Settings -> Guide.
-      { entries: [/\/features\/guide\/guide-view\.tsx$/, /\/packages\/windgram\/src\/guide\.ts$/], label: 'Guide', limit: 21_500, css: 3_500 },
+      Guide: [/\/features\/guide\/guide-view\.tsx$/, /\/packages\/windgram\/src\/guide\.ts$/],
       // Layers, Key, Settings and Help: loaded after the first forecast.
-      { entries: [/\/shell\/sheets\.tsx$/], label: 'Sheets', limit: 8_100, css: 3_500 }
-    ],
-    worker: { file: MAPLIBRE_WORKER, limit: 152_000 }, firstForecastModules: FIRST_FORECAST_MODULES, css: { entry: 14_500, firstForecast: 18_500, lazy: 19_900 } }), bundledNotices({ fileName: 'THIRD_PARTY_NOTICES.txt' }), serviceWorker(base, launchPreload)],
+      Sheets: [/\/shell\/sheets\.tsx$/]
+    },
+    mapWorker: MAPLIBRE_WORKER, firstForecastModules: FIRST_FORECAST_MODULES}), bundledNotices({ fileName: 'THIRD_PARTY_NOTICES.txt' }), serviceWorker(base, launchPreload)],
   build: {
     modulePreload: { polyfill: false },
     minify: 'terser',
