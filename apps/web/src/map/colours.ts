@@ -2,13 +2,12 @@
  * The coloured layer. It is sampled on a grid, on the flat map one larger than the view, and painted once. While time is scrubbed, two hours
  * are blended.
  */
-import { valueOf } from '@av/feed';
 import { isCovering, paintGrid, placesOver, sampleGrid, type Places, type Stage, type ValueGrid } from '@av/map';
 import type { Box } from '@av/pilot';
 import { Cache } from '@av/air/cache';
 import { dayOf, S, viewArea, type Area } from '@av/state';
 import type { Scale } from '@av/tokens';
-import { heightKey, layerAt, scalesOf, xcHour, xcKey, type LayerField } from './fields.ts';
+import { heightKey, layerAt, readPair, scalesOf, xcHour, xcKey, type LayerField } from './fields.ts';
 import { toned, type Colour } from './layers.ts';
 import { createStay } from './stay.ts';
 import { mapMoment } from './tools.ts';
@@ -148,20 +147,18 @@ function createColours() {
   return (id: Colour, canvas: Canvas): Drawn | null => {
     const isXc = id === 'xc';
     const t = mapMoment();
-    const hour = isXc ? xcHour() : Math.floor(t);
-    const share = isXc ? 0 : Math.round((t - hour) * BLENDS) / BLENDS;
+    const start = isXc ? xcHour() : Math.floor(t);
+    const share = isXc ? 0 : Math.round((t - start) * BLENDS) / BLENDS;
     const kind = `${isXc ? `xc|${xcKey()}` : `${id}|${S.above}|${heightKey()}`}|${S.model}`;
-    const reading = layerAt(id, hour, canvas.area);
-    const field = valueOf(reading);
-    if (field) shown = { kind, hour, ...samplesOn(canvas).of(id, field) };
-    else if (reading.state === 'blank' || shown?.kind !== kind) shown = null;
+    const { hour, from, to, blank } = readPair(start, share, h => layerAt(id, h, canvas.area));
+    if (from) shown = { kind, hour, ...samplesOn(canvas).of(id, from) };
+    else if (blank || shown?.kind !== kind) shown = null;
     if (!shown || isOutdated(shown.hour, hour, canvas.redraw)) {
       stay.end();
       shown = null;
       return null;
     }
-    const next = !isXc && field && share ? valueOf(layerAt(id, hour + 1, canvas.area)) : null;
-    return paint(id, shown, next && samplesOn(canvas).of(id, next), share, canvas.isDark);
+    return paint(id, shown, to && samplesOn(canvas).of(id, to), share, canvas.isDark);
   };
 }
 const coloursOfMap = createColours();
