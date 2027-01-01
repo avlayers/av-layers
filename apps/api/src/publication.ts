@@ -5,9 +5,9 @@ import { matchStorageBytes, storeStorageBytes } from './storage-cache';
 import { validateId, ensureLive } from './http';
 import { publishedVariant } from './published-variant';
 import { Problem, fail } from './problem';
+import { POINTER_TTL_MS, sharedPointer } from './pointer-copy';
 import { binaryRead, getR2Object, countCacheHit, ByteCache, ISOLATE_CACHE_BUDGETS, MaterializedReads, ObjectSizeError, perBucket, readObjectBytes, readVerifiedObject, parseBoundedJson, estimateJsonBytes, reserveAllocation, waitFor, type WaitContext } from './resources';
 
-const POINTER_TTL_MS = 15_000;
 const NEGATIVE_POINTER_TTL_MS = 5_000;
 const MEMBERSHIP_REFRESH_MS = 1_000;
 type PointerEntry = { pointer: ModelPointer; fetchedAt: number } | { problem: Problem };
@@ -54,32 +54,29 @@ export async function pointer(bucket: R2Bucket, model: ModelId, refresh = false,
       signal.addEventListener('abort', abort, { once: true });
     });
     signal.throwIfAborted();
-    const key = `pointer:${model}`;
-    const shared = refresh ? undefined : await matchStorageBytes(key, MAX_POINTER_BYTES, ctx, signal);
-    if (shared && shared.until <= Date.now() + POINTER_TTL_MS) {
-      try {
-        const parsed = storedModelPointerSchema.parse(parseBoundedJson(shared.bytes));
-        if (parsed.model === model && shared.until > Date.now()) {
-          const identity = await sha256Hex(new TextEncoder().encode(JSON.stringify(parsed)));
-          signal.throwIfAborted();
-          if (shared.until > Date.now()) {
-            pointerStates.set(parsed, { until: shared.until, identity });
-            entries.set(model, { pointer: parsed, fetchedAt: shared.until - POINTER_TTL_MS }, estimateJsonBytes(parsed) + 256, shared.until);
-            countCacheHit(ctx);
-            return parsed;
-          }
-        }
-      } catch { signal.throwIfAborted(); }
-    }
-    const object = await getR2Object(bucket, `catalog/${model}/latest.json`, ctx);
-    if (!object) {
+    const missing = () => {
       const problem = new Problem(503, 'publication-unavailable', `No publication available for ${model}`);
       const until = Date.now() + NEGATIVE_POINTER_TTL_MS;
       pointerStates.set(problem, { until, identity: `missing:${model}` });
       entries.set(model, { problem }, 256, until);
-      throw problem;
+      return problem;
+    };
+    const direct = () => getR2Object(bucket, `catalog/${model}/latest.json`, ctx);
+    // A membership refresh must see the newest pointer.
+    const read = ctx?.pointerCopy && !refresh
+      ? await sharedPointer(ctx.pointerCopy, model, direct, signal, object => { void object?.body.cancel().catch(() => {}); })
+      : { direct: await direct() };
+    if ('copy' in read) {
+      if (read.copy === 'none') throw missing();
+      const { pointer: shared, until, identity } = read.copy;
+      pointerStates.set(shared, { until, identity });
+      entries.set(model, { pointer: shared, fetchedAt: until - POINTER_TTL_MS }, estimateJsonBytes(shared) + 256, until);
+      countCacheHit(ctx);
+      return shared;
     }
-    const { bytes, value } = await readMetadata(object, MAX_POINTER_BYTES, undefined, ctx, signal, 'Invalid or oversized model pointer');
+    const object = read.direct;
+    if (!object) throw missing();
+    const { value } = await readMetadata(object, MAX_POINTER_BYTES, undefined, ctx, signal, 'Invalid or oversized model pointer');
     const result = storedModelPointerSchema.safeParse(value);
     if (!result.success || result.data.model !== model) fail(503, 'publication-invalid', 'Invalid model pointer');
     const fetchedAt = Date.now(), until = fetchedAt + POINTER_TTL_MS;
@@ -87,8 +84,6 @@ export async function pointer(bucket: R2Bucket, model: ModelId, refresh = false,
     signal.throwIfAborted();
     pointerStates.set(result.data, { until, identity });
     entries.set(model, { pointer: result.data, fetchedAt }, estimateJsonBytes(value) + 256, until);
-    const stored = storeStorageBytes(key, { bytes, until }, ctx);
-    if (ctx) ctx.waitUntil(stored); else await stored;
     return result.data;
   }, ctx, waiterSignal);
 }

@@ -50,6 +50,8 @@ interface LiveOptions {
   readonly loadXc?: () => Promise<typeof import('./xc/index.ts')>;
   /** The app's part of offline areas. Without it the feed saves none. */
   readonly offline?: () => Promise<OfflineHost>;
+  /** Whether the device keeps areas or has stars: their engine starts after the first forecast, and when the link comes back. */
+  readonly tracksAreas?: () => boolean;
   /** Override for loading the offline areas chunk (used by tests). */
   readonly loadAreas?: () => Promise<{ readonly createLiveAreas: typeof createLiveAreas }>;
 }
@@ -130,9 +132,16 @@ function later<M, T>(load: () => Promise<M>, make: (loaded: M) => T, isOnline: (
 }
 type Later<T> = ReturnType<typeof later<unknown, T>>;
 
-/** Offline areas, from the engine chunk and the app's host, both loaded on the first read. Without a host the feed saves none. */
+/**
+ * Offline areas, from the engine chunk and the app's host, both loaded on the first read, or after the first forecast on a device that
+ * keeps areas. Without a host the feed saves none.
+ */
 function laterAreas(opts: LiveOptions, requests: RequestCache, isOnline: () => boolean, onChange: () => void) {
-  const { offline, loadAreas = () => import('./areas/index.ts') } = opts;
+  const { offline, tracksAreas = () => false, loadAreas = () => import('./areas/index.ts') } = opts;
+  const shown = Promise.resolve(opts.landAfter).then(
+    () => {},
+    () => {}
+  );
   const engine =
     offline &&
     later(
@@ -144,18 +153,25 @@ function laterAreas(opts: LiveOptions, requests: RequestCache, isOnline: () => b
           host,
           foreground: () => requests.isLoadingVisible(),
           isOnline,
-          onChange
+          onChange,
+          shown
         }),
       isOnline,
       onChange
     );
+  /* the engine keeps their areas up to date */
+  const start = (): void => void (engine && tracksAreas() && engine.read());
+  void shown.then(start);
   return {
     feed: {
-      /* C3 turns this on with the scheduler, which keeps the areas of starred launches */
-      savesAreas: false,
+      savesAreas: !!engine,
       areas: () => (engine ? fromLater(engine.read(), made => ready(made.read())) : unserved('areas'))
     } satisfies Partial<Feed>,
-    retry: () => engine && engine.retry(),
+    /* the app retries when the link comes back */
+    retry(): void {
+      engine?.retry();
+      start();
+    },
     dispose(): void {
       if (!engine) return;
       engine.dispose();
