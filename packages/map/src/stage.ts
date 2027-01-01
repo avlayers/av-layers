@@ -101,6 +101,7 @@ export class Stage {
   /** The land has changed since its last drawing. */
   private hasNewLand = false;
   private frame = 0;
+  private afterFrame: (() => void) | undefined;
   /** What the next frame has to draw. */
   private parts: Parts = 'labels';
   private glide = 0;
@@ -242,14 +243,22 @@ export class Stage {
     if (!is) this.redraw();
   }
 
-  redraw(): void {
+  /** Repeated requests share one frame and its completion, even when drawing is skipped. */
+  redraw(finish?: () => void): void {
+    if (finish) this.afterFrame = finish;
     this.request('all');
   }
   private request(parts: Parts): void {
     if (parts === 'all') this.parts = parts;
     this.frame ||= requestAnimationFrame(() => {
       this.frame = 0;
-      this.draw(this.parts);
+      const finish = this.afterFrame;
+      this.afterFrame = undefined;
+      try {
+        this.draw(this.parts);
+      } finally {
+        finish?.();
+      }
     });
   }
   draw(asked: Parts = 'all'): void {

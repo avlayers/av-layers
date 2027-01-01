@@ -88,8 +88,8 @@ let shown: { readonly land: LandTheme; readonly photo: Photo | null } | null = n
 /** When this changes, the coloured layer cross-fades. */
 let shownColours = '';
 /** Runs after every render of the page. */
-export function syncMap(): void {
-  if (!stage) return;
+export function syncMap(finish: () => void): void {
+  if (!stage) return finish();
   const photo = photoNow();
   const land = landNow();
   if (land !== shown?.land || photo !== shown.photo) {
@@ -100,7 +100,7 @@ export function syncMap(): void {
   const now = [layer, layer === 'xc' ? xcKey() : '', S.model, dayOf(mapHour())].join();
   if (shownColours && now !== shownColours && !S.scrub && !S.play) stage.crossFade('colours');
   shownColours = now;
-  stage.redraw();
+  stage.redraw(finish);
 }
 
 /** Attach the document's live map when the map host mounts. */

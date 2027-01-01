@@ -15,7 +15,6 @@ import {
 } from '@av/map';
 import { xNear, type Pos } from '@av/pilot';
 import {
-  endDraw,
   format,
   isSavingData,
   isWide,
@@ -197,18 +196,13 @@ export function onDrawn(follow: () => void): () => void {
   return () => drawn.delete(follow);
 }
 export function paint(stage: Stage, parts: Parts): void {
-  try {
-    if (isFlatMapVisible()) {
-      drawAll(
-        stage,
-        parts,
-        updateLaunches(at => isOn(stage, at))
-      );
-      if (!paceHours(playWind)) lookAhead();
-    }
-  } finally {
-    /* The full map paint follows the page, including the 3D stage when it covers the map. */
-    if (parts === 'all') endDraw();
+  if (isFlatMapVisible()) {
+    drawAll(
+      stage,
+      parts,
+      updateLaunches(at => isOn(stage, at))
+    );
+    if (!paceHours(playWind)) lookAhead();
   }
   for (const follow of drawn) follow();
 }

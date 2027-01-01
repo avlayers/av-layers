@@ -13,6 +13,7 @@ export function invalidate(): void {
 }
 /** Connects a feed and draws whenever its data change. */
 export function connect(next: Feed): void {
+  finishDraw?.();
   disconnect();
   connected = next;
   const redraw = (): void => {
@@ -47,9 +48,27 @@ export const isHeld = (part: Part): boolean => held.has(part);
 const waiting = waitingFeed();
 /** The feed for the data of the whole map. */
 export const viewFeed = (): Feed => (isHeld('map') ? waiting : feed());
-/** Call them before and after every draw of the whole screen: the feed keeps what the draw reads. */
-export const beginDraw = (): void => feed().beginDraw();
-export const endDraw = (): void => feed().endDraw();
+/** Page updates coalesced into one map frame share its demand. Only the last reader finishes the draw. */
+let finishDraw: (() => void) | undefined;
+export function drawScreen(draw: (finish: () => void) => void): void {
+  if (!finishDraw) {
+    const source = feed();
+    source.beginDraw();
+    const finish = () => {
+      if (finish !== finishDraw) return;
+      finishDraw = undefined;
+      source.endDraw();
+    };
+    finishDraw = finish;
+  }
+  const finish = finishDraw;
+  try {
+    draw(finish);
+  } catch (error) {
+    finish();
+    throw error;
+  }
+}
 /** The selected model. */
 export const chosen = (): Choice => ({ model: S.model });
 /** Whether forecasts can be saved for offline use. */

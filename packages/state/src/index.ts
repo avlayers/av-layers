@@ -32,7 +32,7 @@ export {
 export { type CommandName } from './commands.ts';
 export { countryOf, hourOver } from './country.ts';
 export { THEMES, type Theme } from './design.ts';
-export { beginDraw, connect, endDraw, feed, hold, invalidate, viewFeed } from './feed.ts';
+export { connect, drawScreen, feed, hold, invalidate, viewFeed } from './feed.ts';
 export { firstPlace, startHour } from './first.ts';
 export { flightBars, isCalculating } from './flightbars.ts';
 export { detailVersion, extentAt, hourAt, loadedHourAt, routeRun, weekOf } from './forecast.ts';

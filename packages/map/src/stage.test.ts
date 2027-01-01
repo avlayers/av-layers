@@ -181,3 +181,26 @@ it('ends an animation of the camera with every zoom and drag, and once for each 
     expect(stage.busy).toBe(false);
   });
 });
+
+it('finishes once after a shared frame, including a skipped or failed paint', () => {
+  const paint = vi.fn();
+  const { stage } = openMap({ paint });
+  const finish = vi.fn();
+  stage.redraw(finish);
+  stage.redraw();
+  stage.draw();
+  expect(finish).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(20);
+  expect(finish).toHaveBeenCalledOnce();
+  stage.redraw(finish);
+  stage.el.remove();
+  vi.advanceTimersByTime(20);
+  expect(finish).toHaveBeenCalledTimes(2);
+  document.body.append(stage.el);
+  paint.mockImplementationOnce(() => {
+    throw new Error('map');
+  });
+  stage.redraw(finish);
+  expect(() => vi.advanceTimersByTime(20)).toThrow('map');
+  expect(finish).toHaveBeenCalledTimes(3);
+});
