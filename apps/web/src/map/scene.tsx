@@ -29,7 +29,7 @@ import { updateLaunches, type Shown } from './launches.ts';
 import { drawAirspace, drawConvergence } from './lines.ts';
 import { Marks, type PlacedExtra } from './Marks.tsx';
 import { drawNoData } from './nodata.ts';
-import { isDarkMap } from '../paint/look.ts';
+import { isDarkMap, landNow } from '../paint/look.ts';
 import { drawShade } from './shade.ts';
 import { standingMarks } from './standing.ts';
 import { mapHour, openTool, toolsBelow, type Extra } from './tools.ts';
@@ -49,6 +49,8 @@ const drawingsIf = (isWanted: boolean) => (isWanted ? loaded(onDemand) : null);
 
 /** Styles for what is on the land, and for what is on the coloured layer. */
 function stylesNow(): { readonly onLand: MapStyle; readonly onColours: MapStyle } {
+  const own = landNow().ink;
+  if (own) return { onLand: own, onColours: own };
   const onLand = isDarkMap() ? mapStyle.dark : mapStyle.light;
   return { onLand, onColours: shownLayer() ? mapStyle.dark : onLand };
 }

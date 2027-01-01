@@ -11,6 +11,17 @@ import { Key } from '../src/layers/Key.tsx';
 import { COLOURS } from '../src/map/layers.ts';
 import { changed, feed, go, nameOf, open, resize, textOf, use } from './app.ts';
 
+/** The numbered edges of the classic top of lift that fit, narrow and wide. */
+const CLASSIC = {
+  m: [
+    ['1500', '4550'],
+    ['1500', '3050', '4550']
+  ],
+  ft: [
+    ['5k', '10k', '15k'],
+    ['5k', '10k', '15k', '20k']
+  ]
+} as const;
 it.each([
   [320, 128],
   [340, 140],
@@ -21,8 +32,14 @@ it.each([
   expect(textOf('.key b')).toMatch(/[a-z]/);
   // Check every scale in the actual legend without repainting the map underneath.
   const legend = document.createElement('div');
+  const cases = [
+    ...([...COLOURS, 'agl'] as const).map(id => ['stone', id] as const),
+    ['classic', 'top'],
+    ['classic', 'agl']
+  ] as const;
   for (const units of [METRIC, IMPERIAL])
-    for (const id of [...COLOURS, 'agl'] as const) {
+    for (const [theme, id] of cases) {
+      S.theme = theme;
       S.units = units;
       S.above = id === 'agl';
       S.map.layer = id === 'agl' ? 'top' : id;
@@ -33,12 +50,14 @@ it.each([
       expect(numbered.length, id).toBeGreaterThan(0);
       if (id === 'xc' && units === IMPERIAL)
         expect(steps.filter(Boolean)).toEqual(['6', '20', '40', '65', '95', '140']);
-      if (id === 'agl' && units === METRIC)
+      if (theme === 'classic') expect(steps.filter(Boolean), id).toEqual(CLASSIC[units.height][Number(room >= 140)]);
+      else if (id === 'agl' && units === METRIC)
         expect(steps.filter(Boolean)).toEqual(room < 150 ? ['1000', '3000'] : ['1000', '2000', '3000', '4000']);
       const isTouching = (i: number, n: number): boolean =>
         widthOf(steps[i]!, 'xs') + 2 > (((numbered[n + 1] ?? Infinity) - i) * room) / steps.length;
-      expect(numbered.filter(isTouching), `${id}, ${units.wind}`).toEqual([]);
+      expect(numbered.filter(isTouching), `${theme} ${id}, ${units.wind}`).toEqual([]);
     }
+  S.theme = 'stone';
   render(null, legend);
 });
 

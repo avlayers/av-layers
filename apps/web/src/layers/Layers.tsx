@@ -115,7 +115,7 @@ const STYLES: Readonly<Record<LandName, string>> = {
   stone: 'Light',
   slate: 'Dark',
   chart: 'Chart',
-  classic: 'Topographic',
+  classic: 'Classic',
   sat: 'Satellite'
 };
 const PERCENT = OPACITY.map(share => share * 100) as [from: number, to: number];
