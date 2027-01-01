@@ -58,7 +58,7 @@ import { requestPlace } from '../places/open.ts';
 import { hasSelection, inViewRoute, isOnScreenLine } from './selection.ts';
 import { forgetDays } from './days.ts';
 import { lineNow, rememberLine, rememberTiming, removeSaved, restore, UNDO } from './history.ts';
-import { routeSpeedNow, selectedTools, wingNow } from './flight.ts';
+import { flightKey, routeSpeedNow, selectedTools, wingNow } from './flight.ts';
 import { moveWing } from './wing.ts';
 
 type View = { readonly x: number; readonly y: number; readonly k: number };
@@ -316,10 +316,12 @@ define({
     const { glide } = selectedTools();
     if (!glide) return;
     stopPlay();
-    const { along } = S.route;
+    const { t, route } = S;
+    const { along } = route;
+    const flight = flightKey(route.points);
     act(
       `glide-from:${placeText(glide.at)};${glide.height ?? UNKNOWN_HEIGHT};${glide.ms}`,
-      () => S.route.along === along
+      () => S.t === t && S.route.along === along && flightKey(S.route.points) === flight
     );
   },
   /** Moves the wing to a distance from the start, m. */

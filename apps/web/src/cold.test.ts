@@ -7,6 +7,7 @@ import { createSampleFeed, ROUTES } from '@av/sample';
 import { sampleAssets } from '@av/sample/assets';
 import { S, act, connect, defineLazy, lazyCommands, isCommand, isLoadingCommand, reset, syncClock } from '@av/state';
 import './register.ts';
+import './layers/commands.ts';
 import { requestPlace } from './places/open.ts';
 
 it('retries a stopped area from the status line before opening Offline', async () => {
@@ -38,7 +39,7 @@ it('does not start a route at a replacement pin while both places are loading', 
   expect([S.pane, S.requested, S.route.points]).toEqual(['launch', second, []]);
 });
 
-it('drops a pending Glide when the wing moves along the route', async () => {
+it('drops a pending Glide when the departure, model or wing position changes', async () => {
   reset({ still: true });
   connect(createSampleFeed({ assets: sampleAssets() }));
   await lazyCommands().get('route')!();
@@ -53,6 +54,16 @@ it('drops a pending Glide when the wing moves along the route', async () => {
   expect(S.play).toBe(false);
   expect(isLoadingCommand()).toBe(true);
   expect(S.map).toMatchObject({ x, y, k });
+  act('later:1');
+  expect(isLoadingCommand()).toBe(false);
+  act('later:-1');
+  act('route-glide');
+  expect(isLoadingCommand()).toBe(true);
+  act('model:gfs');
+  expect(isLoadingCommand()).toBe(false);
+  act('model:');
+  act('route-glide');
+  expect(isLoadingCommand()).toBe(true);
   act('route-at:8000');
   await vi.dynamicImportSettled();
   expect([S.pane, S.route.along]).toEqual(['route', 8000]);
