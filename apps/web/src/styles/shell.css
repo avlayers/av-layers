@@ -8,11 +8,8 @@
       forced-color-adjust: none;
     }
     .app button:is([aria-selected='true'], [aria-checked='true'], [aria-pressed='true']) {
-      outline: 2px solid ButtonText;
+      outline: 2px solid currentcolor;
       outline-offset: -2px;
-    }
-    .app button:disabled {
-      color: GrayText;
     }
     .app :is(button, a, input, [tabindex='0']):focus-visible {
       outline: 3px dashed Highlight;
