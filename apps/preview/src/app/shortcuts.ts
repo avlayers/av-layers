@@ -15,7 +15,13 @@ const TYPING = 'input,select,textarea,[contenteditable],[contenteditable] *,[rol
 const INTERACTIVE = 'button,summary,a[href],[role="button"],[role="link"],[role="option"],[role="menuitem"],[role="tab"],[role="switch"],[role="dialog"],details[open]';
 const OPACITY_STEP = 0.1;
 
+export interface ShellActions {
+  openHelp(): void;
+  openSearch(): void;
+}
+
 interface ShortcutOptions {
+  readonly shell?: ShellActions;
   readonly root: HTMLElement;
   readonly signal: AbortSignal;
   readonly store: PreviewStore;
@@ -85,12 +91,8 @@ export function installShortcuts(options: ShortcutOptions): void {
   /** Single-character shortcuts; true when the key was one. */
   const character = (event: KeyboardEvent): boolean => {
     const key = event.key, letter = letterOf(event), cur = intent();
-    if (key === '/') {
-      const input = root.querySelector<HTMLElement>('#site-search-panel input');
-      if (input) input.focus(); else root.querySelector<HTMLElement>('#site-search-open')?.click();
-      return true;
-    }
-    if (key === '?') { root.querySelector<HTMLElement>('#help-open')?.click(); return true; }
+    if (key === '/') { options.shell?.openSearch(); return true; }
+    if (key === '?') { options.shell?.openHelp(); return true; }
     // The map canvas handles + and - itself while it has focus.
     if ((key === '+' || key === '=' || key === '-') && !ownsTarget(event.target)) {
       if (key === '-') zoom?.out(); else zoom?.in();

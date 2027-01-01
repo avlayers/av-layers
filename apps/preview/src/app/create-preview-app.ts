@@ -60,7 +60,7 @@ import type { GlideOpenOptions } from '../features/glide/glide-settings';
 import { createPointWiring } from './point-wiring';
 import { closeSnowglobe, closeSnowglobeMenu, flushSnowglobeBrowserUrl, resetSnowglobeState, setSnowglobeUrlFlushHook, snowglobeOpen } from './snowglobe-state';
 import type { PreviewCommands } from './preview-commands';
-import { installShortcuts } from './shortcuts';
+import { installShortcuts, type ShellActions } from './shortcuts';
 import { singleKeysEnabled } from '../features/controls/single-keys';
 import { apiBaseUrl, offlineFixture, type Services } from './services';
 import { reportLiftFallback } from './lift-fallback-report';
@@ -81,7 +81,7 @@ export interface PreviewApp {
   readonly store: PreviewStore;
   readonly commands: PreviewCommands;
   readonly services?: Pick<Services, 'api' | 'mapSource'> & Partial<Pick<Services, 'pointSeries'>> & { readonly sites?: () => SiteCatalog | null };
-  start(root: HTMLElement): void;
+  start(root: HTMLElement, shell?: ShellActions): void;
   dispose(): void;
 }
 
@@ -107,7 +107,7 @@ export function createPreviewApp(options: {
   const commands = createCommands(ctx, ops);
   const page = createPageLifecycle(ctx, ops);
 
-  function start(root: HTMLElement): void {
+  function start(root: HTMLElement, shell?: ShellActions): void {
     if (live.map || state.destroyed) return;
     // First visible forecast picture (Field — coarse or detail — or wind, including field=0), or PRESENTED_WAIT_MS if none lands.
     let forecastVisible = false;
@@ -597,7 +597,7 @@ export function createPreviewApp(options: {
     }), { once: true });
     publishClearances(root, signal);
     installShortcuts({
-      root, signal, store, commands, popovers,
+      root, signal, store, commands, shell, popovers,
       point: { isOpen: point.isOpen, back: () => state.pending?.site ? commands.closePoint() : point.back(), isFull: () => view.point.value.full ?? false },
       zoom: { in: commands.zoomIn, out: commands.zoomOut, owns: target => map.getCanvasContainer().contains(target) },
       stepFrame: step => stepWith(stepFrameIndex, step),

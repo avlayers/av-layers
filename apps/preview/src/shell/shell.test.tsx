@@ -16,7 +16,7 @@ import { layerOptions } from '../features/forecast/forecast-model';
 import { reticleParts } from '../features/lift-map/map-reticle';
 import { createPreviewStore, emptyOverlay, type PreviewIntent } from '../stores/app-store';
 import * as lazy from '../platform/import-with-styles';
-import { App } from './app';
+import { App, mountApp } from './app';
 import { ClockRamp, FieldDock } from './field-dock';
 import { HOVER_PEEK_MS } from './gesture-tokens';
 import { hoverHtml } from './hover';
@@ -870,6 +870,30 @@ describe('App', () => {
     const html = page();
     for (const id of ['map', 'topbar', 'right-rail', 'map-controls', 'map-dock', 'field-dock', 'clock', 'clock-foot', 'frame-status', 'route-host', 'packs-host', 'settings-open', 'forecast-here'])
       expect(html, id).toContain(`id="${id}"`);
+  });
+
+  it('opens Search and Help by key without dispatching synthetic clicks', async () => {
+    const controller = new AbortController(), { signal } = controller;
+    const { store, appCommands } = world();
+    const commands = { ...appCommands, prepareSiteSearch: async () => true, findSites: () => [], searchMarks: () => null };
+    const shell = mountApp({ store, commands, start() {}, dispose() {} }, host);
+    const popovers = createDismissStack(document, signal);
+    installShortcuts({ root: host, signal, store, commands, shell, popovers, point: { isOpen: () => false, back() {} }, stepFrame: () => false });
+    const clicks = vi.fn();
+    host.addEventListener('click', clicks);
+    const key = (key: string) => act(() => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); });
+    try {
+      await key('/');
+      expect(document.activeElement).toBe(host.querySelector('#site-search-panel input'));
+      await key('Escape');
+      await key('?');
+      await act(async () => { await vi.dynamicImportSettled(); });
+      expect(host.querySelector('#help-open')?.getAttribute('aria-expanded')).toBe('true');
+      expect(clicks).not.toHaveBeenCalled();
+    } finally {
+      controller.abort();
+      shell.unmount();
+    }
   });
 
   it('cancels a pending sheet on Escape without closing the place underneath', async () => {

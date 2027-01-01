@@ -2,9 +2,9 @@
  * Thumb switches (#1037): a touch on the Place bar's view pill (Windgram | Sounding | Meteogram) or day pill
  * (1 day | 3 days) opens a big labelled strip above it at once. A lift in place is the touched button's tap; once the
  * finger slides sideways or reaches the strip, the pick is the strip's segment under it, like a menu. The lift commits
- * through the pill's own button, so every existing handler runs. Mouse and keys keep the pills' plain clicks.
+ * through the same chart and day actions as the buttons. Mouse and keys keep their plain clicks.
  */
-import { suppressNextClick } from '../app/dismiss-stack';
+import type { PointPanelView, PointViewMode } from '@av/windgram';
 import {
   GHOST_CLICK_MS,
   STRIP_CANCEL_PX,
@@ -39,7 +39,8 @@ export function placeStrip(x: number, index: number, count: number, pitch: numbe
 
 const centre = (r: DOMRect): number => (r.left + r.right) / 2;
 
-interface Seg { readonly key: string; readonly el: HTMLElement }
+type Choice = Exclude<PointPanelView, 'models'> | PointViewMode;
+interface Seg { readonly key: Choice | null; readonly el: HTMLElement }
 
 interface Gesture {
   readonly id: number;
@@ -64,14 +65,17 @@ const DAY_BUTTONS = ':scope > .day-view';
 const ALL_BUTTONS = '.wg-views > [data-point-view], .day-views > .day-view';
 
 /** Wires the thumb strip to `bar` (the Place sheet's bar), drawing it in `layer`. Returns the undo. */
-export function thumbSwitches(bar: HTMLElement, layer: HTMLElement): () => void {
+export function thumbSwitches(bar: HTMLElement, layer: HTMLElement, select: (choice: Choice) => boolean): () => void {
   const doc = bar.ownerDocument, win = doc.defaultView ?? window;
   let gesture: Gesture | null = null;
   let lingerTimer: ReturnType<typeof setTimeout> | undefined;
 
   const buttonsOf = (group: HTMLElement): HTMLButtonElement[] =>
     [...group.querySelectorAll<HTMLButtonElement>(group.matches('.wg-views') ? VIEW_BUTTONS : DAY_BUTTONS)];
-  const keyOf = (button: HTMLButtonElement): string => button.dataset.pointView ?? button.getAttribute('aria-label') ?? '';
+  const keyOf = (button: HTMLButtonElement): Choice | null => {
+    const id = button.dataset.pointView ?? button.value;
+    return id === '1d' || id === '3d' || id === 'windgram' || id === 'sounding' || id === 'meteogram' ? id : null;
+  };
   const inModels = (): boolean => !!bar.querySelector('[data-point-view="models"][aria-pressed="true"]');
 
   const clearStrip = (): void => {
@@ -88,7 +92,17 @@ export function thumbSwitches(bar: HTMLElement, layer: HTMLElement): () => void 
     gesture = null;
   };
 
+  // Suppress only this bar's compatibility click. A fresh press or keyboard activation is independent.
+  let trailingUntil = 0;
+  const onClick = (event: MouseEvent) => {
+    if (!event.detail || performance.now() >= trailingUntil) return;
+    trailingUntil = 0;
+    if (!(event.target instanceof Element) || !event.target.closest(ALL_BUTTONS)) return;
+    event.stopPropagation();
+    event.preventDefault();
+  };
   const onDown = (event: PointerEvent): void => {
+    trailingUntil = 0;
     if (event.pointerType === 'mouse' || !event.isPrimary) return;
     const target = event.target instanceof Element ? event.target : null;
     const group = target?.closest<HTMLElement>('.wg-views, .day-views');
@@ -160,13 +174,11 @@ export function thumbSwitches(bar: HTMLElement, layer: HTMLElement): () => void 
       // The bar can be rebuilt while the finger is down.
       const key = g.segs[g.hot]!.key;
       const live = [...bar.querySelectorAll<HTMLButtonElement>(ALL_BUTTONS)].find(b => keyOf(b) === key);
-      if (live && !live.disabled) {
-        live.click();
+      if (key && live && !live.disabled && !live.hidden && select(key)) {
         g.segs.forEach((s, i) => s.el.toggleAttribute('data-current', i === g.hot));
       }
     }
-    // Arm after the selected button's click so only the browser's follow-up is dropped.
-    suppressNextClick(GHOST_CLICK_MS);
+    trailingUntil = performance.now() + GHOST_CLICK_MS;
     if (g.dim) { clearStrip(); return; }
     g.strip.setAttribute('data-closing', '');
     lingerTimer = setTimeout(clearStrip, LINGER_MS);
@@ -185,11 +197,13 @@ export function thumbSwitches(bar: HTMLElement, layer: HTMLElement): () => void 
   // Moves and the lift are heard on the document: a captured pill that is rebuilt mid-gesture no longer bubbles to the bar.
   const docListeners = [['pointermove', onMove], ['pointerup', onUp], ['pointercancel', onCancel], ['lostpointercapture', onCancel]] as const;
   bar.addEventListener('pointerdown', onDown);
+  bar.addEventListener('click', onClick, true);
   bar.addEventListener('contextmenu', onContextMenu);
   for (const [type, listener] of docListeners) doc.addEventListener(type, listener as EventListener, true);
   win.addEventListener('resize', onCancel);
   return () => {
     bar.removeEventListener('pointerdown', onDown);
+    bar.removeEventListener('click', onClick, true);
     bar.removeEventListener('contextmenu', onContextMenu);
     for (const [type, listener] of docListeners) doc.removeEventListener(type, listener as EventListener, true);
     win.removeEventListener('resize', onCancel);

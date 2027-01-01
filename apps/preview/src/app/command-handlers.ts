@@ -565,6 +565,9 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       }
       void live.point.open(named, undefined, undefined, { push: false });
     },
+    selectPointPanel(view) {
+      return Boolean(ctx.store.view.point.peek().expanded && live.point?.feature.showPanel(view));
+    },
     pointAction(id) {
       if (id !== 'route') { live.point?.expand(id); return; }
       const at = live.point?.at();

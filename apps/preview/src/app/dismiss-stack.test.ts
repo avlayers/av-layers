@@ -34,13 +34,13 @@ function setup(onDepth?: (depth: number) => void) {
   return { stack, toggle, click };
 }
 
-it('distinguishes a thumb switch committing during an outside press from a key after a drag', () => {
+it('keeps keyboard activation independent of dismissing presses and drags', () => {
   const { stack, toggle, click } = setup();
   const menu = details(), tab = details().inner;
   toggle(menu, true);
   expect(stack.pressOutside(tab as never)).toBe(true);
-  // Thumb switches dispatch button.click() on release, before the native click.
-  expect(click(tab, 0).swallowed).toBe(true);
+  expect(click(tab, 0).swallowed).toBe(false);
+  expect(click(tab).swallowed).toBe(true);
   stack.suppressNextClick();
   expect(click(tab, 0).swallowed).toBe(false);
   expect(click(tab).swallowed).toBe(true);

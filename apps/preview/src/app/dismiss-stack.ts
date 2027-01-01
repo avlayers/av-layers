@@ -14,7 +14,7 @@ export interface DismissStack {
   pressOutside(target: EventTarget | null): boolean;
   /** Puts `el` on the stack until the returned call takes it off; `close` hides it. `modal`: the press that closes it does nothing else. */
   register(el: Element, close: () => void, modal?: boolean): () => void;
-  /** Drops the next synthetic click within `windowMs` (used after a drag or thumb-strip lift). */
+  /** Drops the trailing click within `windowMs` after a sheet drag. */
   suppressNextClick(windowMs?: number): void;
   readonly open: readonly HTMLDetailsElement[];
   /** The number of open layers. */
@@ -104,9 +104,8 @@ export function createDismissStack(doc: Pick<Document, 'addEventListener'>, sign
   // The click after a closing press would press whatever lay under the popover; another popover's summary still opens, and after a popover (not a sheet) so does a sheet's button.
   doc.addEventListener('click', event => {
     if (!guard || !isNode(event.target)) return;
-    // A thumb switch can dispatch button.click() during an outside press. Only a completed drag
-    // should leave keyboard and programmatic clicks alone while awaiting the browser's trailing click.
-    if (guard.reason === 'gesture' && event.detail === 0) return;
+    // Keyboard activation never belongs to the earlier pointer gesture.
+    if (event.detail === 0) return;
     const { until, reason } = guard;
     guard = null;
     if (performance.now() >= until) return;
