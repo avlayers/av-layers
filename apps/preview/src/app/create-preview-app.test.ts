@@ -119,7 +119,7 @@ vi.mock('../features/wind/wind-overlay', () => ({ WindOverlay: class { displayMe
 vi.mock('../features/wind/wind-session', () => ({ createWindSession: (options: { publish: { status(status: 'loading' | 'ready' | 'unavailable' | 'below-terrain'): void; displayed(displayed: boolean): void; pointWind(): void } }) => { mocks.windPublish = options.publish; return { ready: new Map(), preparation: { limited: false }, resident: false, get retryable() { return mocks.windRetryable; }, get installed() { return mocks.windInstalled; }, get staged() { return mocks.windStaged; }, get memory() { return mocks.windMemory(); }, get horizonNumericRemaining() { return mocks.windHorizonRemaining(); }, clear() { mocks.windClear(); }, destroy() { mocks.windDestroy(); }, update: mocks.updateWind, reconcile: mocks.reconcileWind, retry: mocks.windRetry, preferFrames: mocks.windPrefer, playbackChanged() {}, heightChanged() {}, showHour: mocks.windShow, canShow: () => mocks.windReady }; } }));
 vi.mock('../features/install/install-offer', () => ({ startInstallOffer: mocks.startInstallOffer }));
 vi.mock('../features/packs/pack-flag', async original => ({ ...await original<typeof import('../features/packs/pack-flag')>(), packsSupported: () => mocks.packsSupported }));
-vi.mock('../features/packs/pack-panel', () => ({ createPackSession: () => { mocks.packSessionCreated(); return { toggle() {}, escape: () => false, sync: mocks.packSync, retitle() {}, retry: async () => {}, resume() {} }; } }));
+vi.mock('../features/packs/pack-panel', () => ({ createPackSession: ({ opened }: PackSessionDeps) => { mocks.packSessionCreated(); return { toggle() { opened(true); }, escape() { opened(false); return true; }, sync: mocks.packSync, retitle() {}, retry: async () => {}, resume() {} }; } }));
 vi.mock('../features/location/location-controller', () => ({ createLocationController: () => ({ locate() {}, prime: mocks.locationPrime, clear() {}, position: async () => null, reset() { mocks.locationReset(); }, dispose() {} }) }));
 vi.mock('../shell/clock', () => ({
   createClock(_host: unknown, options: ClockOptions) {
@@ -130,7 +130,8 @@ vi.mock('../shell/clock', () => ({
 
 import { createPreviewApp } from './create-preview-app';
 import type { OverlayState } from '../channels/overlay-state';
-import { heldAreas, packsProgress } from './pack-wiring';
+import { type PackSessionDeps, packsOpen, heldAreas, packsProgress } from './pack-wiring';
+import { routeOpen } from './route-wiring';
 import { resetSnowglobeState, snowglobeOpen } from './snowglobe-state';
 
 let timelineOptions: ClockOptions;
@@ -274,6 +275,34 @@ it('refreshes a stationary hover and reticle when storm data arrives after the F
   reportSky({ rain: 'ready' });
   expect(refreshHover).toHaveBeenCalledOnce();
   expect(refreshReticle).toHaveBeenCalledOnce();
+});
+
+describe.each(['route', 'packs'])('opening %s on first use', panel => {
+  it.each(['point', 'Escape', 'Back', 'uninterrupted'])('honours the newer choice (%s) while loading', async choice => {
+    const ready = deferred();
+    const { app, requests, build, frames } = await harness(false, '?model=auto&wind=0', false, {
+      routePlanner: async () => {
+        await ready.promise;
+        return { createRouteSession: (_ctx, _ops, { opened }) => ({
+          toggle: () => opened(true), fromPoint() {}, forget: () => true, encoded: () => null, briefing: () => ({}),
+          suspend: () => undefined, restore: () => opened(false), escape: () => false, key: () => false
+        }) };
+      }
+    }, { packsSupported: true });
+    requests[0]!.resolve({ build, frame: frames[0] });
+    await until(() => expect(app.store.view.forecast.value.build).toBe(build));
+    mocks.publishPointOpen = true;
+    if (panel === 'route') app.commands.toggleRoute(); else app.commands.togglePacks();
+    if (choice === 'point') map.fire('click', { lngLat: { lat: 40, lng: -100 } });
+    if (choice === 'Escape') document.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key: 'Escape' }));
+    if (choice === 'Back') window.dispatchEvent(new Event('popstate'));
+    ready.resolve();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(app.store.view.point.value.open).toBe(choice === 'point');
+    expect(routeOpen.peek()).toBe(panel === 'route' && choice === 'uninterrupted');
+    expect(packsOpen.peek()).toBe(panel === 'packs' && choice === 'uninterrupted');
+    if (packsOpen.peek()) document.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key: 'Escape' }));
+  });
 });
 
 it('keeps the open card and its map marker together through a cached navigation', async () => {

@@ -7,6 +7,30 @@ import { routeAside, routeOpen } from './route-wiring';
 /** Whether the glide planner is open; lives here so startup never imports the glide chunk. */
 export const glideOpen = signal(false);
 
+type Panel = 'point' | 'route' | 'packs' | 'glide';
+
+/** Claim the next panel before loading it. Only its owner can consume that request, once. */
+export function createPanelRequests(signal: AbortSignal) {
+  let pending: { panel: Panel } | null = null;
+  function cancel() {
+    const hadRequest = pending !== null;
+    pending = null;
+    return hadRequest;
+  }
+  return {
+    cancel,
+    escape() {
+      const point = pending?.panel === 'point';
+      // A point can already have reserved its card. Escape must also dismiss that card.
+      return cancel() && !point;
+    },
+    request(panel: Panel) {
+      const mine = pending = { panel };
+      return () => !signal.aborted && pending === mine && cancel();
+    }
+  };
+}
+
 /**
  * The Windgram (point card), the route planner, Glide and the download view never show together: whichever opens last
  * wins. A forecast or the download view opened while planning sets the route aside, and closing it brings the route
@@ -20,45 +44,26 @@ export function installExclusivePanels(
   signal: AbortSignal,
   glide: { close(): void } | null = null
 ): { clearAside(): void } {
-  let pointWas = false, routeWas = false, packsWas = false, glideWas = false;
+  let active: Panel | null = null;
   // The session owns the whole briefing. Restoring the line as a new link would lose its warnings.
   let aside: ReturnType<RouteWiring['suspend']>;
   const keep = (resume?: typeof aside) => { aside = resume; routeAside.value = !!resume; };
-  const setAside = () => keep(route?.suspend(false));
   const stop = effect(() => {
-    const pointOpen = store.view.point.value.open, planning = routeOpen.value, downloading = packsOpen.value, gliding = glideOpen.value;
-    const pointNew = pointOpen && !pointWas, routeNew = planning && !routeWas, packsNew = downloading && !packsWas, glideNew = gliding && !glideWas;
-    const closed = (!pointOpen && pointWas) || (!downloading && packsWas) || (!gliding && glideWas);
-    pointWas = pointOpen; routeWas = planning; packsWas = downloading; glideWas = gliding;
-    if (downloading && packsNew) {
-      if (pointOpen) point.close();
-      if (gliding) glide?.close();
-      if (planning) setAside();
+    const visible = { point: store.view.point.value.open, route: routeOpen.value, packs: packsOpen.value, glide: glideOpen.value };
+    // A link that initially opens both the route and the point gives priority to the route.
+    const next = (['packs', 'glide', 'route', 'point'] as const).find(panel => visible[panel] && active !== panel);
+    if (next) {
+      active = next;
+      if (next === 'route') keep();
+      else if (visible.route) keep(route?.suspend(false));
+      if (next !== 'point' && visible.point) point.close();
+      if (next !== 'glide' && visible.glide) glide?.close();
+      if (next !== 'packs' && visible.packs) packs?.close();
       return;
     }
-    // A forecast, the route or Glide opened from the download view closes it; this effect runs again once it has.
-    if (downloading && (pointNew || routeNew || glideNew)) { packs?.close(); return; }
-    if (gliding && glideNew) {
-      if (pointOpen) point.close();
-      if (planning) setAside();
-      return;
-    }
-    if (gliding && (pointNew || routeNew)) {
-      glide?.close();
-      if (pointOpen && planning) {
-        if (routeNew || !pointNew) { keep(); point.close(); }
-        else setAside();
-      }
-      return;
-    }
-    if (pointOpen && planning) {
-      // Both at once (a link carrying both): the route wins.
-      if (routeNew || !pointNew) { keep(); point.close(); return; }
-      setAside();
-      return;
-    }
-    if (planning) keep();
-    if (closed && aside && !planning && !pointOpen && !downloading && !gliding) {
+    if (!active || visible[active]) return;
+    active = null;
+    if (aside) {
       const back = aside;
       keep();
       back(false);

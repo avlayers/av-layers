@@ -43,7 +43,7 @@ import { fieldOf, otherRowLayers } from '../features/controls/field-overlays';
 import { LiftRouter, type FallbackScope } from './lift-router';
 import { PresentationClock, type ShownHour } from './presentation-clock';
 import { installMapWiring } from './map-wiring';
-import { glideOpen, installExclusivePanels } from './exclusive-panels';
+import { createPanelRequests, glideOpen, installExclusivePanels } from './exclusive-panels';
 import { packsOpen, packsProgress, createPackWiring } from './pack-wiring';
 import { createDismissStack } from './dismiss-stack';
 import { layerDepth, layerPop } from './layer-history';
@@ -492,7 +492,10 @@ export function createPreviewApp(options: {
           if (!ctx.aborted() && facingAgain.delete(attempt)) ensureFacing(place, session);
         });
     };
+    const panelRequests = createPanelRequests(ctx.lifecycle.signal);
+    live.cancelPanel = panelRequests.cancel;
     const point = live.point = createPointWiring({
+      requestPanel: () => panelRequests.request('point'),
       root, map, store, series: services.pointSeries, build: ctx.build, selectedFrame: ctx.selectedFrame,
       mapOffsetMinutes: () => {
         const frame = ctx.build()?.manifest.frames.find(item => item.id === ctx.selectedFrame());
@@ -601,7 +604,7 @@ export function createPreviewApp(options: {
       stepDay: step => stepWith((frames, index, by) => stepDayIndex(frames, index, by, ctx.forecast().timeZone), step),
       hint: commands.hint,
       singleKeys: singleKeysEnabled,
-      route: { escape: () => live.glide?.escape() || (live.packs?.escape() ?? false) || (live.route?.escape() ?? false), key: event => live.route?.key(event) ?? false },
+      route: { escape: () => panelRequests.escape() || live.glide?.escape() || (live.packs?.escape() ?? false) || (live.route?.escape() ?? false), key: event => live.route?.key(event) ?? false },
       downloading: () => packsOpen.peek()
     });
 
@@ -624,14 +627,13 @@ export function createPreviewApp(options: {
       signal.addEventListener('abort', () => dockWatch.disconnect(), { once: true });
     }
     const snap = (at: GeoPoint, zoom: number) => sites?.snap(at, zoom) ?? null;
-    let glideRequest = 0;
     let glideLaunch: GeoPoint | null = null;
     const openGlide = async (at: GeoPoint & { readonly name?: string }, destination?: GeoPoint, glideOptions?: GlideOpenOptions) => {
-      const id = ++glideRequest;
+      const accept = panelRequests.request('glide');
       if (!live.glide) {
         const session = point.openSession(), shown = point.shownAs(), route = live.route?.encoded();
         const module = await import('./glide-wiring').catch(() => null);
-        if (signal.aborted || id !== glideRequest || session !== point.openSession() || shown !== point.shownAs()
+        if (!accept() || session !== point.openSession() || shown !== point.shownAs()
           || route !== live.route?.encoded() || packsOpen.peek()) return;
         if (!module) { commands.hint('Glide unavailable'); return; }
         const glide = live.glide = module.createGlideWiring(ctx, root, map, at, () => { ops.syncChannels(); ops.updatePreparation(); }, mode => ops.writeUrl(mode), () => ops.shareView?.());
@@ -640,7 +642,7 @@ export function createPreviewApp(options: {
           glideLaunch = glide.active.value ? glide.launch.value : null;
           untracked(clockStars.settled);
         }), { once: true });
-      }
+      } else if (!accept()) return;
       // An opened glide takes the place of a pending glide and of what a model switch set aside.
       if (!state.pending?.site) state.pending = null;
       commands.setPeeking(false);
@@ -662,6 +664,7 @@ export function createPreviewApp(options: {
     installMapWiring(ctx, ops, map, point, page.showMapFailure, snap, at => reticle?.pick(at) ?? null, held);
     if (options.routePlanner) {
       const route = live.route = createRouteWiring(ctx, ops, {
+        requestPanel: () => panelRequests.request('route'),
         root, hint: commands.hint, snap, launch: (at, radiusM) => sites?.launch(at, radiusM) ?? null, load: options.routePlanner,
         selectFrame: selectFrameById, openGlide, openPoint: at => {
           ctx.history.cancelRestore();
@@ -681,6 +684,7 @@ export function createPreviewApp(options: {
     const activeModel = computed(() => store.view.forecast.value.build?.manifest.model ?? null);
     // Imported here so the page does not preload the chunk: Vite preloads what the entry imports.
     if (packsSupported()) live.packs = createPackWiring({ root, map,
+      requestPanel: () => panelRequests.request('packs'),
       pin: () => live.point?.at() ?? null,
       instant: () => ctx.build()?.manifest.frames.find(frame => frame.id === ctx.selectedFrame())?.validTime ?? null,
       zone: at => live.camera?.zoneAt(at.lat, at.lon)?.timeZone,

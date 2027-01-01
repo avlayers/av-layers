@@ -526,6 +526,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       const downloading = packsOpen.peek(), openCard = !site.place && !downloading;
       if (!downloading) pinShownHour(ctx);
       if (openCard) {
+        live.cancelPanel?.();
         const keepWind = Boolean(ctx.store.view.point.value.windOpen);
         live.point.close();
         state.pending = { site: at, view: keepWind ? { mode: 'card', windOpen: true } : null, arriving: true };
@@ -540,6 +541,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     },
     pickPoint(at, siteName) {
       if (!live.map || ctx.mapFailed() || !live.point) return;
+      live.cancelPanel?.();
       history.cancelRestore();
       const keepWind = Boolean(ctx.store.view.point.value.windOpen);
       state.pending = null;

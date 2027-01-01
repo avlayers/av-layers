@@ -133,6 +133,7 @@ export interface PackWiring extends Pick<PackSession, 'escape' | 'retitle'> {
  */
 export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progress'> & {
   readonly load: () => Promise<PackPanelModule>;
+  readonly requestPanel?: () => () => boolean;
   readonly signal: AbortSignal;
   /** Resolves once the first forecast is visible, or after the startup fallback timeout. */
   readonly whenReady?: (signal: AbortSignal) => Promise<void>;
@@ -225,7 +226,11 @@ export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progres
   deps.signal.addEventListener('abort', onNetworkChange(reconnect), { once: true });
   deps.signal.addEventListener('abort', () => { clearTimeout(timer); packStates.value = new Map(); heldModels.value = new Set(); heldAreas.value = []; }, { once: true });
   return {
-    toggle: () => { armKeep(); return ready().then(packs => { if (!deps.signal.aborted) packs.toggle(); }, () => { if (!deps.signal.aborted) deps.hint('Couldn\'t load downloads'); }); },
+    toggle() {
+      const accept = deps.requestPanel?.() ?? (() => !deps.signal.aborted);
+      armKeep();
+      return ready().then(packs => { if (accept()) packs.toggle(); }, () => { if (accept()) deps.hint("Couldn't load downloads"); });
+    },
     escape: () => session?.escape() ?? false,
     // On a metered link or offline, a star only lists its pack and an unstar drops and sweeps it locally without starting a download.
     saved: () => {

@@ -30,8 +30,9 @@ export function clearStoredRoutes(keep: boolean): boolean {
 export function createRouteWiring(ctx: PreviewContext, ops: Pick<PreviewOps, 'writeUrl'>, deps: Omit<RouteSessionDeps, 'opened'> & {
   /** Loads the planner chunk; the entry passes it, so the startup graph never reaches the planner's TSX. */
   readonly load: () => Promise<RoutePlannerModule>;
+  readonly requestPanel?: () => () => boolean;
 }): RouteWiring {
-  let session: RouteWiring | null = null, loading: Promise<RouteWiring> | null = null, reserved = false;
+  let session: RouteWiring | null = null, loading: Promise<RoutePlannerModule> | null = null, reserved = false;
   // A link's route while the planner chunk loads: the URL keeps it, so a reload before the route draws still has it.
   let pending: { readonly encoded: string; readonly fit: boolean; readonly briefing?: RouteBriefing; readonly handoff: boolean } | null = null;
   // Glide's hand-off enters the URL only once the planner takes it.
@@ -55,28 +56,42 @@ export function createRouteWiring(ctx: PreviewContext, ops: Pick<PreviewOps, 'wr
       style.removeProperty('--route-strip-foot');
     }
   };
-  const ready = (): Promise<RouteWiring> => loading ??= deps.load().then(module => {
-    deps.root.style?.removeProperty('--route-strip-foot');
-    session = module.createRouteSession(ctx, ops, { ...deps, opened: open => { reserved = false; routeOpen.value = open; deps.root.toggleAttribute('data-route', open); } });
-    return session;
-  }).catch((error: unknown) => { loading = pending = null; reserve(false); throw error; }); // Offline: the next press tries again.
-  // A newer history entry or panel supersedes all actions queued for the previous route, including Add and Toggle.
+  // A link may be suspended and resumed before the module arrives. Keep its revision
+  // separate from the shell request so a queued Add can follow that same restore.
   let revision = 0;
-  const later = (run: (route: RouteWiring) => void): Promise<void> => {
+  const later = async (run: (route: RouteWiring) => void, accept?: () => boolean): Promise<void> => {
     const mine = revision;
-    const current = () => mine === revision && !ctx.aborted();
-    return ready().then(route => { if (current()) run(route); }, () => { if (current()) deps.hint("Couldn't load the route planner"); });
+    const current = () => (!accept || accept()) && mine === revision && !ctx.aborted();
+    let module: RoutePlannerModule;
+    try { module = await (loading ??= deps.load().catch((error: unknown) => { loading = null; throw error; })); }
+    catch {
+      if (current()) { pending = null; reserve(false); deps.hint("Couldn't load the route planner"); }
+      return;
+    }
+    if (!current()) return;
+    if (!session) {
+      deps.root.style?.removeProperty('--route-strip-foot');
+      try {
+        session = module.createRouteSession(ctx, ops, { ...deps, opened: open => { reserved = false; routeOpen.value = open; deps.root.toggleAttribute('data-route', open); } });
+      } catch {
+        pending = null;
+        reserve(false);
+        deps.hint("Couldn't load the route planner");
+        return;
+      }
+    }
+    run(session);
   };
   const wiring: RouteWiring = {
     toggle() {
       if (routeAside.peek() && resumeLink) resumeLink();
-      else void later(route => route.toggle());
+      else void later(route => route.toggle(), deps.requestPanel?.());
     },
     fromPoint(at) {
       // Queue a still-loading link before Add. Closing the card will otherwise restore it after the edit.
       const adds = routeAside.peek();
       if (adds) resumeLink?.();
-      void later(route => route.fromPoint(at, adds));
+      void later(route => route.fromPoint(at, adds), deps.requestPanel?.());
     },
     forget: () => session ? session.forget() : clearStoredRoutes(routeOpen.peek() || routeAside.peek()),
     escape: () => session?.escape() ?? false,

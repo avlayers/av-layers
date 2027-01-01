@@ -226,6 +226,7 @@ export function createUrlWiring(
       const avView = history.readView();
       const urlState = history.read(window.location.search), change = history.beginRestore();
       try {
+        live.cancelPanel?.();
         // Back ends a GFS outlook view the in-app way, with no load of its own; the entry's model (the one the view
         // kept in the URL) then loads as on any Back.
         const outlook = state.outlook;
