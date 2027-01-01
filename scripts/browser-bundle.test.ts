@@ -117,10 +117,11 @@ it('keeps structural checks as hard errors even when AV_BUNDLE_WARN is set', () 
 
   // MapLibre chunk that an app change would rename
   const library = '/node_modules/.pnpm/maplibre-gl@6/node_modules/maplibre-gl/dist/maplibre-gl.mjs';
-  const map = (imports: string[], moduleIds: string[]) => ({ app: chunk('app', [], ['map']), map: chunk('map', imports, [], library, moduleIds), shared: chunk('shared') });
+  const map = (imports: string[], moduleIds: string[], dynamicImports: string[] = []) => ({ app: chunk('app', [], ['map']), map: chunk('map', imports, dynamicImports, library, moduleIds), shared: chunk('shared') });
   const limits = { entry: 1000, firstForecast: 1000, lazy: 1000 };
   expect(() => run(map([], [library]), limits)).not.toThrow();
   expect(() => run(map(['shared'], [library]), limits)).toThrow('MapLibre chunk map must hold only MapLibre');
+  expect(() => run(map([], [library], ['shared']), limits)).toThrow('MapLibre chunk map must hold only MapLibre');
   expect(() => run(map([], [library, '/src/map/land.ts']), limits)).toThrow('MapLibre chunk map must hold only MapLibre');
 
   // Server module in browser

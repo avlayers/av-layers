@@ -110,7 +110,6 @@ export default defineConfig(({ command, mode }) => ({
         experimentalMinChunkSize: 700,
         hoistTransitiveImports: false,
         onlyExplicitManualChunks: true,
-        // Alone, MapLibre keeps its file name across deploys (browser-bundle.ts checks it).
         manualChunks: id => (MAPLIBRE.test(id.replaceAll('\\', '/')) ? 'maplibre' : undefined)
       }
     }

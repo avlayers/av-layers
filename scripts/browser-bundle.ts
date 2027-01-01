@@ -11,7 +11,7 @@ const serverModules = [
   /\/packages\/forecast\/src\/(?:frame|refinement|terrain-column|science)\.ts/
 ];
 
-/** MapLibre GL's modules. Each app's `manualChunks` gives them a chunk of their own, which the budget keeps free of imports. @public (Vite config) */
+/** MapLibre GL's modules, which each app's `manualChunks` puts in a chunk of their own. @public (Vite config) */
 export const MAPLIBRE = /\/node_modules\/maplibre-gl\//;
 /** The 3D view's chunk prefix. It loads on first open, so the precache leaves it out. */
 export const ON_OPEN = '3d-';
@@ -89,7 +89,7 @@ export function bundleOverrun(context: { error(message: string): never; warn?(me
   appendFileSync(summary, `\n> [!WARNING]\n> ${message}\n\n`);
 }
 
-/** gzip budgets for a browser bundle's JS and CSS; the entry may not reach MapLibre GL. Vite configs use {@link bundleBudget}. */
+/** gzip budgets for a browser bundle's JS and CSS; the entry may not reach MapLibre GL, and MapLibre's chunk imports nothing. Vite configs use {@link bundleBudget}. */
 export function browserBundleBudget(limits: BundleLimits): Plugin {
   let measureBytes = true;
   return {
