@@ -41,7 +41,8 @@ import type { AltitudeReference } from '../../layers/registry';
 import type { MapTheme } from '../../themes/registry';
 import { Glyph } from '../../ui/glyphs';
 import { TermTip } from '../../ui/term-tip';
-import { expiryMs, modelDisplayName, type ForecastBuildCandidate } from '../forecast/forecast-controller';
+import { stageLaunchSeries } from './launch-series';
+import { expiryMs, modelDisplayName, type ForecastBuildCandidate, type PreparedBuild } from '../forecast/forecast-controller';
 import { useForecastController } from '../forecast/use-forecast-controller';
 import { ParentCheck } from '../point/parent-check';
 import { airspaceAt, UNKNOWN_AIRSPACE } from '../airspace/airspace-query';
@@ -154,15 +155,6 @@ async function resolvePointHorizonBuild(
 
 function hasMapFrame(build: PinnedBuild | null, frameId: string | null) {
   return !!build && !!frameId && renderedFrames(build.manifest).some(frame => frame.id === frameId);
-}
-
-/** Both surfaces can return data at the other's mask edge. */
-function outsideDomain(series: PointSeries) {
-  return series.frames.length > 0 && series.frames.every(frame => {
-    const layers = Object.values(frame.layers);
-    return (layers.length > 0 || !!frame.profile) && (!frame.profile || frame.profile.status === 'outside-domain')
-      && layers.every(layer => layer.status === 'outside-domain');
-  });
 }
 
 function shouldHandleNav(event: MouseEvent): boolean {
@@ -408,46 +400,33 @@ export function LaunchPage({
     if (clear) { setSeriesState(null); setSeriesError(null); }
   }, []);
 
-  const prepareBuild = (candidate: ForecastBuildCandidate, signal: AbortSignal): Promise<'ok' | 'outside' | { readonly error: string | null }> => {
+  const prepareBuild = (candidate: ForecastBuildCandidate, signal: AbortSignal): Promise<PreparedBuild> => {
     const pt = live.current.point, buildId = candidate.build.manifest.buildId;
     if (!pt || !candidate.frameId) return Promise.resolve({ error: null });
     const horizon = hasMapFrame(candidate.build, candidate.frameId) ? 'day' : 'forecast';
     const ctrl = new PointSeriesController(seriesApi);
     ctrl.open(candidate.build, pt);
-    return new Promise(resolve => {
-      let settled = false, gen = -1, uncovered = false;
-      const done = (res: 'ok' | 'outside' | { readonly error: string | null }) => { if (!settled) { settled = true; resolve(res); } };
-      const ok = () => (gen < 0 ? !signal.aborted : loadGenRef.current === gen && seriesCtrlRef.current === ctrl);
-      const onAbort = () => { if (gen < 0) ctrl.dispose(); done({ error: null }); };
-      if (signal.aborted) { onAbort(); return; }
-      signal.addEventListener('abort', onAbort, { once: true });
-      void ctrl.load(horizon, candidate.frameId, {
-        onLoading: () => { if (ok() && gen >= 0) setSeriesBusy(buildId, true); },
-        onProgress: (next, total, loading) => {
-          if (!ok()) return;
-          if (gen < 0 && outsideDomain(next)) { uncovered = !loading; return; }
-          const first = gen < 0;
-          if (first) {
-            gen = ++loadGenRef.current;
-            seriesCtrlRef.current?.dispose();
-            seriesCtrlRef.current = ctrl;
-            fullHorizonLoaded.current = horizon === 'forecast';
-            setSeriesError(null);
-            Object.assign(live.current, { build: candidate.build, frameId: candidate.frameId, expired: false });
-          }
+    return stageLaunchSeries(ctrl, horizon, candidate.frameId, signal, () => {
+      const gen = ++loadGenRef.current;
+      seriesCtrlRef.current?.dispose();
+      seriesCtrlRef.current = ctrl;
+      fullHorizonLoaded.current = horizon === 'forecast';
+      setSeriesError(null);
+      Object.assign(live.current, { build: candidate.build, frameId: candidate.frameId, expired: false });
+      const current = () => loadGenRef.current === gen && seriesCtrlRef.current === ctrl;
+      return {
+        onProgress(next, total, loading) {
+          if (!current()) return;
           setSeriesSnap(buildId, next, total, loading);
-          if (first) done('ok');
           if (!loading && live.current.span === '3d') loadFullHorizon(gen);
         },
-        onError: msg => {
-          if (!ok()) return;
-          if (gen < 0) { ctrl.dispose(); done({ error: msg }); }
-          else { if (horizon === 'forecast') fullHorizonLoaded.current = false; setSeriesError(msg); setSeriesBusy(buildId, false); }
+        onError(msg) {
+          if (!current()) return;
+          if (horizon === 'forecast') fullHorizonLoaded.current = false;
+          setSeriesError(msg);
+          setSeriesBusy(buildId, false);
         }
-      }).then(() => {
-        signal.removeEventListener('abort', onAbort);
-        if (!settled) { if (!signal.aborted && gen < 0) ctrl.dispose(); done(!signal.aborted && gen < 0 && uncovered ? 'outside' : { error: null }); }
-      });
+      };
     });
   };
 
