@@ -7,13 +7,12 @@ import {
   isShort,
   isStill,
   isWide,
-  lazyUntilLoaded,
   listWidth,
-  loaded,
   paneWidth,
   S,
   type Message
 } from '@av/state/view';
+import { part, usePart } from '../parts/lazy.ts';
 import { land } from '@av/tokens';
 import { Icon, Loading } from '@av/ui';
 import { MapView } from '../map/MapView.tsx';
@@ -23,9 +22,9 @@ import { Phone } from './Phone.tsx';
 import { isDarkPage } from '../paint/look.ts';
 
 /** The wide layout is loaded only on wide screens. */
-const wide = lazyUntilLoaded(async () => (await import('./wide/Wide.tsx')).Wide);
+const wide = part(async () => (await import('./wide/Wide.tsx')).Wide);
 function WideLayout() {
-  const Wide = loaded(wide);
+  const Wide = usePart(wide);
   return Wide && <Wide />;
 }
 function Toast({ of: { icon, words, undo } }: { readonly of: Message }) {

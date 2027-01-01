@@ -22,11 +22,6 @@ export function defineLazy(names: readonly CommandName[], load: Load): void {
 }
 /** @internal */
 export const lazyCommands = (): ReadonlyMap<string, Load> => parts;
-let loadAll: Load | null = null;
-/** Loads every part, for commands without an entry of their own. */
-export function defineRest(load: Load): void {
-  loadAll = load;
-}
 /** Splits `name:argument`. */
 export function splitCommand(text: string): readonly [name: string, arg: string] {
   const at = text.indexOf(':');
@@ -85,7 +80,7 @@ export function act(text: Command): void {
 }
 /** Runs a command once its part has loaded, unless what it was meant for is not open any more. */
 function loadThenAct(name: string, text: Command): void {
-  const load = parts.get(name) ?? loadAll;
+  const load = parts.get(name);
   if (!load) throw new Error(`Unknown command ${name}`);
   const request = { text, current: stillHere() };
   pending = request;
@@ -123,4 +118,6 @@ export function toast(icon: SignName, words: string, undo?: Command): void {
   );
 }
 /** A part of the app could not be loaded. */
-export const toastNotLoaded = (): void => toast('off', 'Not loaded');
+export const toastNotLoaded = (): void => {
+  if (!S.message?.undo) toast('off', 'Not loaded');
+};

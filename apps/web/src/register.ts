@@ -1,54 +1,112 @@
-/** The parts that load on first use, each from its own bundle. */
-import { defineLazy, defineRest } from '@av/state';
+/** Commands reachable before a feature opens load only their owner. */
+import { defineLazy } from '@av/state';
+import type { ComponentType } from 'preact';
 import type { MorePage } from './pages/more/index.ts';
-import { fillAll, registerPages, registerPanes, registerRelief } from './parts/panes.ts';
+import { registerViews, type Views } from './parts/panes.ts';
+import { part } from './parts/lazy.ts';
+import { xcFinder } from './route/finder.ts';
 
-const launch = () => import('./launch/Launch.tsx').then(({ launchPane }) => launchPane);
-const board = () => import('./board/Board.tsx').then(({ boardPane }) => boardPane);
-const layers = () => import('./layers/Layers.tsx').then(({ layersPane }) => layersPane);
-const glide = () => import('./glide/Glide.tsx').then(({ glidePane }) => glidePane);
-const route = () => import('./route/Route.tsx').then(({ routePane }) => routePane);
-const zone = () => import('./zone/Zone.tsx').then(({ zonePane }) => zonePane);
-const frame = () => import('./offline/Frame.tsx').then(({ framePane }) => framePane);
-const relief = () => import('./relief/Relief.tsx').then(({ reliefParts }) => reliefParts);
-const onDemand = () => import('./map/ondemand.ts');
-const settings = () => import('./pages/settings/Settings.tsx').then(({ Settings }) => Settings);
-const guide = () => import('./guide/Guide.tsx').then(({ Guide }) => Guide);
-/** Rarely used pages, in one bundle. */
-const more = (page: MorePage) => () => import('./pages/more/index.ts').then(({ PAGES }) => PAGES[page]);
+export const panes: Views['panes'] = {
+  launch: part(() => import('./launch/Launch.tsx').then(({ launchPane }) => launchPane)),
+  board: part(() => import('./board/Board.tsx').then(({ boardPane }) => boardPane)),
+  layers: part(() => import('./layers/Layers.tsx').then(({ layersPane }) => layersPane)),
+  glide: part(() => import('./glide/Glide.tsx').then(({ glidePane }) => glidePane)),
+  route: part(() => import('./route/Route.tsx').then(({ routePane }) => routePane)),
+  zone: part(() => import('./zone/Zone.tsx').then(({ zonePane }) => zonePane)),
+  frame: part(() => import('./offline/Frame.tsx').then(({ framePane }) => framePane))
+};
+export const relief: Views['relief'] = part(() => import('./relief/Relief.tsx').then(({ reliefParts }) => reliefParts));
+const more = (id: MorePage) => () => import('./pages/more/index.ts').then(({ PAGES }) => PAGES[id]);
+function page(name: string, load: () => Promise<ComponentType>) {
+  return { name, view: part(load) };
+}
+export const pages: Views['pages'] = {
+  search: page('Search', () => import('./pages/search/Search.tsx').then(({ Search }) => Search)),
+  offline: page('Offline areas', () => import('./offline/Offline.tsx').then(({ Offline }) => Offline)),
+  share: page('Share', () => import('./share/Share.tsx').then(({ Share }) => Share)),
+  pickup: page('Pickup', () => import('./share/Pickup.tsx').then(({ Pickup }) => Pickup)),
+  shared: page('Shared forecast', () => import('./share/Shared.tsx').then(({ Shared }) => Shared)),
+  guide: page('Guide', () => import('./guide/Guide.tsx').then(({ Guide }) => Guide)),
+  settings: page('Settings', () => import('./pages/settings/Settings.tsx').then(({ Settings }) => Settings)),
+  keys: page('Keyboard shortcuts', more('keys')),
+  sources: page('Data sources', more('sources')),
+  privacy: page('Privacy', more('privacy')),
+  install: page('Install app', more('install'))
+};
+registerViews({ panes, pages, relief });
 
-registerPanes({ launch, board, layers, glide, route, zone, frame });
-registerPages({
-  search: { name: 'Search', load: () => import('./pages/search/Search.tsx').then(({ Search }) => Search) },
-  offline: { name: 'Offline areas', load: () => import('./offline/Offline.tsx').then(({ Offline }) => Offline) },
-  share: { name: 'Share', load: () => import('./share/Share.tsx').then(({ Share }) => Share) },
-  pickup: { name: 'Pickup', load: () => import('./share/Pickup.tsx').then(({ Pickup }) => Pickup) },
-  shared: { name: 'Shared forecast', load: () => import('./share/Shared.tsx').then(({ Shared }) => Shared) },
-  guide: { name: 'Guide', load: guide },
-  settings: { name: 'Settings', load: settings },
-  keys: { name: 'Keyboard shortcuts', load: more('keys') },
-  sources: { name: 'Data sources', load: more('sources') },
-  privacy: { name: 'Privacy', load: more('privacy') },
-  install: { name: 'Install app', load: more('install') }
-});
-registerRelief(relief);
-
-/* commands that may run before their part is loaded. Without an entry a command loads every part. */
-defineLazy(['page', 'span'], launch);
-defineLazy(['board', 'list', 'list-week', 'cell'], board);
-defineLazy(['glide-from'], glide);
-defineLazy(['route', 'route-set', 'route-load', 'route-from'], route);
-defineLazy(['route-xc'], () => Promise.all([route(), import('./route/XcFinder.tsx')]));
-defineLazy(['zone'], zone);
-defineLazy(['frame'], frame);
-defineLazy(['relief', 'stand', 'north', 'relief-aim', 'relief-zoom', 'relief-step', 'relief-tap'], relief);
-defineLazy(['units', 'words'], settings);
-defineLazy(['guide'], guide);
+defineLazy(['page', 'span', 'section-read'], panes.launch.load);
+defineLazy(['board', 'list', 'list-week', 'cell'], panes.board.load);
+defineLazy(
+  ['glide-from', 'glide-goal', 'glide-tune', 'glide-wind', 'glide-at', 'glide-rest', 'glide-route', 'dial'],
+  panes.glide.load
+);
+defineLazy(
+  [
+    'route',
+    'route-set',
+    'route-load',
+    'route-from',
+    'route-page',
+    'route-keep',
+    'route-forget',
+    'route-draw',
+    'route-undo',
+    'route-loop',
+    'route-turn',
+    'route-clear',
+    'route-ground',
+    'route-speed',
+    'route-pick',
+    'route-bend',
+    'route-drop',
+    'route-glide',
+    'route-at',
+    'route-here',
+    'route-file',
+    'route-copy'
+  ],
+  panes.route.load
+);
+defineLazy(['route-xc', 'xc-controlled'], () => Promise.all([panes.route.load(), xcFinder.load()]));
+defineLazy(['zone', 'zone-pick', 'zone-next'], panes.zone.load);
+defineLazy(['frame', 'area-size', 'area-keep'], panes.frame.load);
+defineLazy(
+  [
+    'relief',
+    'stand',
+    'north',
+    'relief-aim',
+    'relief-zoom',
+    'relief-step',
+    'relief-tap',
+    'relief-play',
+    'relief-speed',
+    'relief-mode',
+    'relief-anchor',
+    'relief-menu',
+    'relief-lift',
+    'relief-basemap',
+    'relief-quality'
+  ],
+  relief.load
+);
+defineLazy(
+  ['units', 'words', 'unit', 'heights', 'shade', 'version', 'send-view', 'default-limits'],
+  pages.settings.view.load
+);
+defineLazy(['guide', 'guide-topic'], pages.guide.view.load);
+defineLazy(['install', 'single-keys'], pages.keys.view.load);
+defineLazy(['area-refresh', 'area-stop', 'area-retry', 'area-drop', 'area-policy'], pages.offline.view.load);
+defineLazy(['search', 'go-first', 'go-spot', 'go-town', 'go-launch', 'go-summit', 'find-near'], pages.search.view.load);
+defineLazy(['shared-open'], pages.shared.view.load);
+defineLazy(['choose-landing', 'send-driver'], pages.pickup.view.load);
+defineLazy(['copy-link', 'copy-gps'], () => import('./dom/clipboard.ts'));
 defineLazy(['wipe'], () => import('./shell/wipe.ts'));
-defineRest(() => Promise.all([fillAll(), relief()]));
 
 /** Loads one after the other while the app is idle, so they open at once and work offline. */
 export async function warmUp(): Promise<void> {
-  await fillAll();
-  for (const load of [relief, onDemand]) await load().catch(() => {});
+  for (const view of [...Object.values(panes), ...Object.values(pages).map(entry => entry.view), relief])
+    await view.load().catch(() => {});
+  await import('./map/ondemand.ts').catch(() => {});
 }

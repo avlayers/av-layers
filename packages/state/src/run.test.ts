@@ -19,12 +19,11 @@ it('runs a command after its part has loaded', async () => {
     vi.fn(() => Promise.resolve(run.define({ [name]: (arg: string) => done.push(name + arg) })));
   const [near, all] = [part('zoom'), part('fade')];
   run.defineLazy(['zoom'], near);
-  run.defineRest(all);
+  run.defineLazy(['fade'], all);
   run.act('zoom:1');
   expect([done, run.isLoadingCommand()]).toEqual([[], true]);
   await settled();
   expect([done, all.mock.calls.length, run.isLoadingCommand()]).toEqual([['zoom1'], 0, false]);
-  /* without an entry of its own */
   run.act('fade:2');
   run.act('zoom:3');
   await settled();
@@ -37,7 +36,7 @@ it.each([
 ] as const)('drops a command for a %s that is not open any more', async (_, change) => {
   const done: string[] = [];
   state.S.site = launch('own');
-  run.defineRest(async () => run.define({ play: () => void done.push('play') }));
+  run.defineLazy(['play'], async () => run.define({ play: () => void done.push('play') }));
   run.act('play');
   state.assign(state.S, change);
   await settled();
@@ -47,7 +46,7 @@ it.each([
 });
 it('says that a part has not loaded, and tries again', async () => {
   const load = vi.fn(() => Promise.reject(new Error('offline')));
-  run.defineRest(load);
+  run.defineLazy(['play'], load);
   for (const calls of [1, 2]) {
     run.act('play');
     await settled();

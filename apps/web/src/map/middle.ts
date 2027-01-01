@@ -1,9 +1,10 @@
 /** The values at the centre of a phone's map (`Centre.tsx`), loaded once the map has drawn what they read. */
-import { isWindShown, lazyUntilLoaded, loaded, shownLayer } from '@av/state/view';
+import { isWindShown, shownLayer } from '@av/state/view';
+import { part, usePart } from '../parts/lazy.ts';
 import { valueReader, windNow } from './fields.ts';
 
-const centre = lazyUntilLoaded(async () => (await import('./Centre.tsx')).Centre);
-export function centreView(): typeof centre.value {
+const centre = part(async () => (await import('./Centre.tsx')).Centre);
+export function useCentre(): typeof centre.value {
   const id = shownLayer();
-  return centre.value ?? ((id && valueReader(id)) || (isWindShown() && windNow()) ? loaded(centre) : null);
+  return usePart(centre, !!centre.value || !!(id && valueReader(id)) || !!(isWindShown() && windNow()));
 }

@@ -30,7 +30,6 @@ export { canSaveAreas, chosen, dataVersion, isInvented, isOnline, runsAtMiddle }
 export { runAt, runText, stableOrigin } from './forecast.ts';
 export { format, heightText, isAbove } from './format.ts';
 export { whyMissing, type Lack } from './lack.ts';
-export { lazyUntilLoaded, loaded } from './lazy.ts';
 export { limitsNow, limitsOf, verdictAtLaunch } from './limits.ts';
 export { isStill } from './motion.ts';
 export { hasRouteBelow, isReliefLast } from './navigation.ts';

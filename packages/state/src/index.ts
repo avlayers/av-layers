@@ -39,7 +39,6 @@ export { detailVersion, extentAt, hourAt, loadedHourAt, routeRun, weekOf } from 
 export { beat, drawNow, nextFrame, onBeat, render, setDraw } from './frames.ts';
 export { callWithout, isOffline, NOTHING_THERE } from './lack.ts';
 export { inSteps, launchHour, launchHoursIn, launchHoursReading } from './launchhours.ts';
-export { lazy, type Lazy } from './lazy.ts';
 export { limitsKey, strainNow, verdictAloft } from './limits.ts';
 export { animate, isAnimating, stopAnimation } from './motion.ts';
 export {
@@ -80,7 +79,6 @@ export {
   beforeDraw,
   define,
   defineLazy,
-  defineRest,
   isCommand,
   lazyCommands,
   named,
@@ -88,6 +86,7 @@ export {
   runBeforeDraw,
   splitCommand,
   toast,
+  toastNotLoaded,
   watch
 } from './run.ts';
 export { frame, isPaneBeside, setKeyboard } from './size.ts';

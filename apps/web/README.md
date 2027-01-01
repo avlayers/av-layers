@@ -103,8 +103,10 @@ and their sliders live together in `settings.ts`.
 2. A pane exports a `PaneView`, a page a component. Register it in
    [register.ts](src/register.ts), or add a tab to `PAGES` of its pane. The compiler reports a name without one.
 3. Add its commands to [commands.ts](../../packages/state/src/commands.ts) and `define`
-   them. Put those that may run before the pane has loaded into `defineLazy`, at least
-   the one that opens it. Any other command loads every part first.
+   them. For commands reachable before opening the feature, register its shared loader
+   in [register.ts](src/register.ts). The shell prepares the active views before render.
+   Descriptor reads must be passive. Mount optional code with `usePart` so retries stop
+   on unmount. Exercise a cold start as well as the preloaded fixture.
 4. Optional for a pane: `provideBars` for its hours on the time bar, and `tool` for
    its drawings and gestures on the map.
    A new icon that only it draws goes in `paneIcons` ([`@av/tokens`](../../packages/tokens/README.md)).

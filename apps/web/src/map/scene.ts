@@ -14,19 +14,7 @@ import {
   type Stage
 } from '@av/map';
 import { xNear, type Pos } from '@av/pilot';
-import {
-  format,
-  isSavingData,
-  isWide,
-  lazy,
-  lazyUntilLoaded,
-  loaded,
-  paceHours,
-  render,
-  S,
-  setView,
-  shownLayer
-} from '@av/state';
+import { format, isSavingData, isWide, paceHours, render, S, setView, shownLayer } from '@av/state';
 import { mapStyle, markFonts, type MapStyle } from '@av/tokens';
 import { keepFocus } from '../parts/keepFocus.ts';
 import { barHeight } from '../parts/pane/index.ts';
@@ -38,7 +26,7 @@ import { drawSmallLaunches, placeLaunches } from './launchmarks.ts';
 import { updateLaunches, type Shown } from './launches.ts';
 import { drawAirspace, drawConvergence } from './lines.ts';
 import { Marks, type PlacedExtra } from './Marks.tsx';
-import { isFlatMapVisible, isScreenLoading, playWind, weatherOverlay } from './loading.ts';
+import { isFlatMapVisible, isScreenLoading, overlay, playWind, weatherOverlay } from './loading.ts';
 import { drawNoData } from './nodata.ts';
 import { isDarkMap, landNow } from '../paint/look.ts';
 import { drawShade } from './shade.ts';
@@ -53,26 +41,27 @@ const RIM = 10;
 
 const square = (x: number, y: number, half: number): Rect => [x - half, y - half, x + half, y + half];
 
-const onDemand = lazyUntilLoaded(() => import('./ondemand.ts').then(({ ON_DEMAND }) => ON_DEMAND));
-const xcOverlays = lazyUntilLoaded(() => import('./xc.ts').then(({ XC_OVERLAYS }) => XC_OVERLAYS));
+const onDemand = overlay(() => import('./ondemand.ts').then(({ ON_DEMAND }) => ON_DEMAND));
+const xcOverlays = overlay(() => import('./xc.ts').then(({ XC_OVERLAYS }) => XC_OVERLAYS));
 /* nothing loads ahead before the screen has, so the start does not wait for it; a failure is tried again a minute later */
-const ahead = lazy(() => import('./ahead.ts').then(part => part.lookAhead));
+let ahead: (() => void) | undefined;
+let loadingAhead = false;
 function lookAhead(): void {
-  if (ahead.value) return ahead.value();
-  if (ahead.isLoading || isSavingData() || isScreenLoading()) return;
-  ahead.isLoading = true;
-  ahead.load().then(
-    look => {
-      ahead.value = look;
+  if (ahead) return ahead();
+  if (loadingAhead || isSavingData() || isScreenLoading()) return;
+  loadingAhead = true;
+  import('./ahead.ts').then(
+    ({ lookAhead: look }) => {
+      ahead = look;
       render();
     },
     () =>
       setTimeout(() => {
-        ahead.isLoading = false;
+        loadingAhead = false;
       }, 60_000)
   );
 }
-const drawingsIf = (isWanted: boolean) => (isWanted ? loaded(onDemand) : null);
+const drawingsIf = (isWanted: boolean) => (isWanted ? onDemand.value : null);
 
 /** Styles for what is on the land, and for what is on the coloured layer. */
 function stylesNow(): { readonly onLand: MapStyle; readonly onColours: MapStyle } {
@@ -89,12 +78,13 @@ function paintSheets(stage: Stage): void {
   stage.clear('lines');
   drawNoData(stage);
   const xcField = layer === 'xc' ? valueOf(layerAt('xc', xcHour())) : null;
-  if (xcField) loaded(xcOverlays)?.drawXcHazard(stage, xcField, onLand);
+  const xc = xcOverlays.prepare(!!xcField);
+  if (xcField) xc?.drawXcHazard(stage, xcField, onLand);
   drawAirspace(stage);
   for (const tool of [...toolsBelow(), openTool()]) tool?.under?.(stage);
   drawConvergence(stage);
-  weatherOverlay()?.(stage, onColours);
-  if (xcField) loaded(xcOverlays)?.drawXcArrows(stage, xcField);
+  weatherOverlay(true)?.(stage, onColours);
+  if (xcField) xc?.drawXcArrows(stage, xcField);
   drawingsIf(hasBarbs() && !barbsOnTop())?.drawBarbs(stage, 'lines', onColours);
   drawShade(stage, onLand);
 }
@@ -196,13 +186,19 @@ export function onDrawn(follow: () => void): () => void {
   return () => drawn.delete(follow);
 }
 export function paint(stage: Stage, parts: Parts): void {
-  if (isFlatMapVisible()) {
+  const visible = isFlatMapVisible();
+  onDemand.prepare(visible && (hasBarbs() || S.map.pressure || S.map.airspace || S.map.peaks || S.map.numbers));
+  if (visible) {
     drawAll(
       stage,
       parts,
       updateLaunches(at => isOn(stage, at))
     );
     if (!paceHours(playWind)) lookAhead();
+  }
+  if (!visible) {
+    xcOverlays.prepare(false);
+    weatherOverlay(false);
   }
   for (const follow of drawn) follow();
 }
