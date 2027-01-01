@@ -22,7 +22,7 @@ function target(key: string, ctx?: WaitContext): { cache: Cache; request: Reques
 }
 
 /** Why a lookup found nothing it could use; temporary (#2529). */
-export type StorageMiss = 'none' | 'timeout' | 'headers' | 'expired' | 'digest' | 'error';
+type StorageMiss = 'none' | 'timeout' | 'headers' | 'expired' | 'digest' | 'error';
 /** Read bounded internal cache bytes, preserving the originating absolute deadline. */
 export async function matchStorageBytes(key: string, limit: number, ctx: WaitContext | undefined, signal: AbortSignal, options?: { reserved?: boolean; missed?: (why: StorageMiss) => void }): Promise<StoredBytes | undefined> {
   const store = target(key, ctx);
