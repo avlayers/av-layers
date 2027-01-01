@@ -295,19 +295,20 @@ function createPointWindgram(
     const targetDayKey = selectedDay && data.days.has(selectedDay) ? selectedDay : data.days.keys().next().value;
     const dayHours = targetDayKey === undefined ? undefined : data.days.get(targetDayKey);
     const showChart = dayHours !== undefined && (data.hasSounding || (!loading && data.hasValues));
+    const alternate = showChart && panelView !== 'windgram';
     const showCompare = showChart && panelView === 'models';
     const showSounding = showChart && panelView === 'sounding';
     const showMeteogram = showChart && panelView === 'meteogram';
     // A fitted chart stays under the Models view (windgram-panel.css), so its shape still sizes the card.
     const wasFit = activeFit, fit = activeFit = chartHost.closest('[data-wg-fit]') !== null;
     // Keep the card chart's height so the card does not jump between views; a fitted or just-unfitted chart is another size.
-    if ((showCompare || showSounding || showMeteogram) && !chartHost.hidden && !fit && !wasFit) {
+    if (alternate && !chartHost.hidden && !fit && !wasFit) {
       const h = chartHost.offsetHeight;
       if (h > 0) chartHeightPx = h;
     }
     bar.hidden = !showChart;
-    chartHost.hidden = !showChart || ((showCompare || showSounding || showMeteogram) && !fit);
-    chartHost.inert = showCompare || showSounding || showMeteogram;
+    chartHost.hidden = !showChart || (alternate && !fit);
+    chartHost.inert = alternate;
     compareHost.hidden = !showCompare;
     keyPop.hidden = showCompare;
     if (showCompare) keyPop.open = false;
@@ -323,7 +324,7 @@ function createPointWindgram(
 
     const southernHemisphere = options.point.lat < 0;
     const nextKeySig = `${unitsKey(units)}|${theme}|${southernHemisphere ? 'S' : 'N'}|${showSounding ? 'sounding' : showMeteogram ? 'meteogram' : 'windgram'}`;
-    windgramBtn.ariaPressed = String(!showSounding && !showMeteogram && !showCompare);
+    windgramBtn.ariaPressed = String(!alternate);
     soundingDom.button.ariaPressed = String(showSounding);
     meteogramDom.button.ariaPressed = String(showMeteogram);
     canSound = showSounding || hasLevels(dayHours);
@@ -335,14 +336,6 @@ function createPointWindgram(
       lastPanelView = panelView;
       options.onPanelViewChange?.(panelView);
     }
-    const showComparison = (days: readonly string[]) => {
-      profileStatus.hidden = true;
-      // A panel that opened on Models has no drawn height yet: the cap stands in.
-      const keptPx = fit ? 0 : chartHeightPx || chartHeight() || 0;
-      if (compareHost.style) compareHost.style.minHeight = keptPx > 0 ? `${keptPx}px` : '';
-      compare!.show(compareHost, days, timeZone);
-    };
-
     let days: readonly string[] = [targetDayKey];
     if (effectiveMode === '3d') {
       // The window spans forecast days (daylightDayKeys): a run's night or early-morning tail adds no near-empty panel.
@@ -361,16 +354,15 @@ function createPointWindgram(
 
     const room = chartHeight(), width = chartWidth(fit);
     const height = fit && room !== undefined ? room : windgramHeight(width, room);
-    if (showCompare) showComparison(days);
-    else if (showMeteogram) {
-      profileStatus.hidden = true;
+    if (alternate) {
+      // A panel that opened directly has no drawn height yet. The cap stands in.
       const keptPx = fit ? 0 : chartHeightPx || room || 0;
-      meteogramDom.host.style.minHeight = keptPx > 0 ? `${keptPx}px` : '';
-      drawMeteogram(days, selectedValidAt, fit ? undefined : keptPx, southernHemisphere, nextKeySig);
-    } else if (showSounding) {
-      const keptPx = fit ? 0 : chartHeightPx || room || 0;
-      soundingDom.host.style.minHeight = keptPx > 0 ? `${keptPx}px` : '';
-      drawSounding(selectedValidAt, keptPx);
+      const host = showCompare ? compareHost : showMeteogram ? meteogramDom.host : soundingDom.host;
+      if (host.style) host.style.minHeight = keptPx > 0 ? `${keptPx}px` : '';
+      if (!showSounding) profileStatus.hidden = true;
+      if (showCompare) compare!.show(compareHost, days, timeZone);
+      else if (showMeteogram) drawMeteogram(days, selectedValidAt, fit ? undefined : keptPx, southernHemisphere, nextKeySig);
+      else drawSounding(selectedValidAt, keptPx);
     } else time.hidden = !pointFrame || (pointFrame.id === mapFrameId && charts.isSelectedDrawn());
     // Under another view a fitted chart only has to keep sizing the card.
     const isKept = chartHost.inert && (!fit || (wasFit && isChartDrawn && width === activeWidth && height === activeHeight));
