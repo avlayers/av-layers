@@ -33,6 +33,9 @@ it.each([
   // Check every scale in the actual legend without repainting the map underneath.
   const legend = document.createElement('div');
   /* the colours of the classic style load with it */
+  onTestFinished(() => {
+    S.theme = 'stone';
+  });
   S.theme = 'classic';
   await vi.waitFor(() => expect(LAYERS.top.scale(1).numbered).toEqual([1500, 3050, 4550, 6100]));
   const cases = [
@@ -60,7 +63,6 @@ it.each([
         widthOf(steps[i]!, 'xs') + 2 > (((numbered[n + 1] ?? Infinity) - i) * room) / steps.length;
       expect(numbered.filter(isTouching), `${theme} ${id}, ${units.wind}`).toEqual([]);
     }
-  S.theme = 'stone';
   render(null, legend);
 });
 

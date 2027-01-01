@@ -2,7 +2,7 @@
 import { XC_MAX_KM } from '@av/feed';
 import { MILE, aloftBounds, launchBounds, signed, strainIn, type Spot, type Verdict } from '@av/pilot';
 import { UNKNOWN, rises, RULES, verdictOf } from '@av/air';
-import { format, heightText, lazyUntilLoaded, limitsNow, loaded, S, type Assessment, type LayerId } from '@av/state';
+import { format, heightText, limitsNow, render, S, type Assessment, type LayerId } from '@av/state';
 import { overLimit, scales, type Scale } from '@av/tokens';
 import { isSurfaceDark } from '../paint/look.ts';
 
@@ -63,9 +63,31 @@ const textOrNull = <T>(v: T | null | undefined, textOf: (v: T) => string): strin
 
 const top = byHeight(scales.topMetres, scales.topFeet);
 const rise = byHeight(scales.riseMetres, scales.riseFeet);
-const classicTop = lazyUntilLoaded(() => import('@av/tokens/classic').then(({ classicTop }) => classicTop));
-/** The classic style has the published colours above the sea and above the ground, in either unit; the usual ones until they load. */
-const topOf = (): Scale => (S.theme === 'classic' && loaded(classicTop)) || (S.above ? rise : top)();
+let classicTop: Scale | null = null;
+let isLoadingClassic = false;
+/** After a failed load of the classic colours, ms. */
+const CLASSIC_RETRY_MS = 30_000;
+/**
+ * The published colours of the classic style, above the sea and above the ground, in either unit. The usual ones stand in while they
+ * load. A failed load is not shown and is tried again later: they are a look, not a part the app needs.
+ */
+function classicOrNull(): Scale | null {
+  if (!classicTop && !isLoadingClassic) {
+    isLoadingClassic = true;
+    import('@av/tokens/classic').then(
+      module => {
+        classicTop = module.classicTop;
+        render();
+      },
+      () =>
+        setTimeout(() => {
+          isLoadingClassic = false;
+        }, CLASSIC_RETRY_MS)
+    );
+  }
+  return classicTop;
+}
+const topOf = (): Scale => (S.theme === 'classic' && classicOrNull()) || (S.above ? rise : top)();
 export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
   climb: {
     name: 'Thermals',
