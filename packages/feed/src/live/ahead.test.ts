@@ -165,6 +165,35 @@ it('cancels what still loads for an earlier pass, and trims complete answers onl
   expect(requests.held('field')).toHaveLength(1);
   expect(requests.aheadLost.any).toBe(1);
 });
+it.each([false, true])('keeps a promoted hour for the rest of its original grace (pressure: %s)', async pressure => {
+  const load = vi.fn(async () => 1);
+  const release = vi.fn();
+  const first = () => requests.read('wind', 'first', load, { max: 1, release });
+  requests.ahead(first, 1);
+  await settle();
+  now = 500;
+  expect(draw(first)).toEqual(ready(1));
+  now = 1000;
+  draw(() => requests.ahead(() => requests.read('wind', 'next', async () => 2, { release }), 2));
+  await settle();
+  expect(release).not.toHaveBeenCalled();
+  now = 3000;
+  expect(draw(first)).toEqual(ready(1));
+  expect(load).toHaveBeenCalledOnce();
+  now = 4000;
+  draw(() => null);
+  if (pressure) {
+    requests.clearHidden(['wind']);
+    expect(requests.held('wind')).toHaveLength(0);
+    expect(requests.aheadLost).toEqual({ any: 1, room: 1 });
+  } else {
+    now = 30_000;
+    draw(() => null);
+    expect(requests.held('wind')).toEqual([['next', 2]]);
+    expect(requests.aheadLost).toEqual({ any: 0, room: 0 });
+  }
+  expect(release).toHaveBeenCalledWith(1);
+});
 it('is not repeated for a newer run, and counts what the screen takes for its room', async () => {
   const { calls, load } = byHand();
   requests.ahead(() => requests.read('field', 'h1', load, { repeat: () => requests.read('field', 'h1+', load) }), 1);
