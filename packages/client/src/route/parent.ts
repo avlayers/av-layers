@@ -33,10 +33,8 @@ const pinned = new WeakMap<PinnedBuild, PinnedBuild[]>();
 const held = new WeakMap<PinnedBuild, Map<string, ParentReading>>();
 const option = (model: unknown) => MODEL_OPTIONS.find(o => o.modelId === model);
 
-async function parents(api: ParentReader | undefined, child: PinnedBuild, model: ModelId, forcing: string | null, signal: AbortSignal, withdrawn: (id: string) => boolean, priority: RequestPriority, now: () => number) {
-  const cached = pinned.get(child);
-  if (cached?.every(b => b.expiresAtMs > now() && !withdrawn(b.manifest.buildId))) return cached;
-  if (!api?.latest) return [];
+async function parents(api: ParentReader, child: PinnedBuild, model: ModelId, forcing: string | null, signal: AbortSignal, withdrawn: (id: string) => boolean, priority: RequestPriority, now: () => number) {
+  if (!api.latest) return [];
   const request = { signal, priority };
   const current = await api.latest(model, request);
   signal.throwIfAborted();
@@ -68,9 +66,13 @@ export async function parentLookup(api: ParentReader, child: PinnedBuild, signal
   const withdrawn = (id: string) => !!(blocked?.has(id) || api.isWithdrawn?.(parent.modelId, id));
   const io = route?.io ?? signal, priority: RequestPriority = route ? 'foreground' : 'background';
   const wait = route?.wait ?? (<T>(request: Promise<T>) => request.catch(() => null));
-  const builds = offline ? pinned.get(child) ?? [] : await wait(parents(mode === 'held' ? undefined : api, child, parent.modelId, forcing, io, withdrawn, priority, now)) ?? [];
-  signal.throwIfAborted();
-  if (mode === 'held' && !offline && !builds.length) return null;
+  let builds = pinned.get(child);
+  if (offline) builds ??= [];
+  else if (!builds?.every(b => b.expiresAtMs > now() && !withdrawn(b.manifest.buildId))) {
+    if (mode === 'held') return null;
+    builds = await wait(parents(api, child, parent.modelId, forcing, io, withdrawn, priority, now)) ?? [];
+    signal.throwIfAborted();
+  }
   const runs = builds.map(build => ({
     build, wanted: parentLayers.filter(layer => build.manifest.layers.includes(layer)),
     frames: new Map(build.manifest.frames.map(frame => [Date.parse(frame.validTime), frame.id])),
