@@ -36,7 +36,7 @@ function byHand() {
   }[] = [];
   const load: Load<number> = (signal, publish, _before, isVisible) =>
     new Promise((done, fail) => {
-      calls.push({ done, fail: () => fail(new Error('500')), publish, signal, isVisible });
+      calls.push({ done, fail: () => fail(new Error('500')), publish, signal, isVisible: isVisible() });
     });
   return { calls, load };
 }
@@ -57,6 +57,75 @@ it('loads behind the screen, without its pause, draws only whole answers, and ke
   expect(told).toHaveBeenCalledTimes(1);
   expect(requests.ahead(() => requests.read('field', 'h1', load), 1)).toEqual(ready(5));
 });
+it('keeps the next hour loading when Play stops and only look-ahead reads it', async () => {
+  const { calls, load } = byHand();
+  const read = () => requests.read('wind', 'next', load);
+  draw(read);
+  await settle();
+  now = 16;
+  draw(() => requests.ahead(read, 1));
+  expect(calls[0]!.signal.aborted).toBe(false);
+
+  now = 320;
+  draw(() => requests.ahead(read, 1));
+  await settle();
+  expect(calls).toHaveLength(1);
+  calls[0]!.done(7);
+  await settle();
+  expect(draw(read)).toEqual(ready(7));
+});
+
+it('drops work handed to look-ahead on the next pass and keeps the visible answer out of its losses', async () => {
+  const { calls, load } = byHand();
+  const next = () => requests.read('wind', 'next', load);
+  const shown = () => requests.read('wind', 'shown', async () => 1);
+  draw(next);
+  await settle();
+  now = 16;
+  draw(() => {
+    shown();
+    requests.ahead(() => [next(), shown()], 1);
+  });
+  await settle();
+  expect(calls[0]!.signal.aborted).toBe(false);
+  now = 32;
+  draw(() => requests.ahead(() => null, 2));
+  expect(calls[0]!.signal.aborted).toBe(true);
+  requests.clearHidden(['wind']);
+  expect(requests.aheadLost).toEqual({ any: 0, room: 0 });
+});
+
+it('retries a failed handoff only when the screen asks for it or a new pass begins', async () => {
+  const { calls, load } = byHand();
+  const next = () => requests.read('wind', 'next', load);
+  draw(next);
+  await settle();
+  now = 16;
+  draw(() => requests.ahead(next, 1));
+  calls[0]!.fail();
+  await settle();
+  now = 32;
+  expect(draw(() => requests.ahead(next, 1)).state).toBe('blank');
+  await settle();
+  expect(calls).toHaveLength(1);
+  expect(draw(next)).toEqual(LOADING);
+  await settle();
+  expect(calls.map(call => call.isVisible)).toEqual([true, true]);
+});
+
+it('starts a delayed request in the background if only look-ahead still wants it', async () => {
+  const { calls, load } = byHand();
+  const next = () => requests.read('wind', 'next', load, { wait: 90 });
+  draw(() => requests.read('wind', 'shown', async () => 1, { wait: 90 }));
+  await settle();
+  now = 16;
+  draw(next);
+  now = 32;
+  draw(() => requests.ahead(next, 1));
+  await vi.advanceTimersByTimeAsync(100);
+  expect(calls.map(call => call.isVisible)).toEqual([false]);
+});
+
 it('cancels what still loads for an earlier pass, and trims complete answers only 30 s after their last pass', async () => {
   const { calls, load } = byHand();
   requests.ahead(() => requests.read('field', 'h1', load, { max: 1 }), 1);

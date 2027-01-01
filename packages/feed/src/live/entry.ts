@@ -10,8 +10,8 @@ export type Load<T> = (
   signal: AbortSignal,
   publish: (value: T) => void,
   before: T | null,
-  /** False for a load started by `ahead`: it waits behind what is on the screen, and makes no room for itself. */
-  isVisible: boolean
+  /** Check again before making room. A request started on screen can now belong only to look-ahead. */
+  isVisible: () => boolean
 ) => Promise<T | Blank>;
 export interface ReadOptions<T> {
   /** Greatest number of cached answers of this kind. Visible ones are always kept. */

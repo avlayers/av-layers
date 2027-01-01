@@ -42,11 +42,11 @@ export interface MapSourceOptions {
 const isFull = (error: unknown): boolean =>
   error instanceof WindCapacityError || (error instanceof ForecastCapacityError && error.code === 'capacity');
 /** When the memory is full, answers that are not visible are removed for a visible one. Another load can have removed them already. */
-async function withRoom<T>(requests: RequestCache, isVisible: boolean, load: () => Promise<T>): Promise<T> {
+async function withRoom<T>(requests: RequestCache, isVisible: () => boolean, load: () => Promise<T>): Promise<T> {
   try {
     return await load();
   } catch (error) {
-    if (!isFull(error) || !isVisible) throw error;
+    if (!isFull(error) || !isVisible()) throw error;
     requests.clearHidden(EVICTABLE_KINDS);
     return load();
   }
@@ -72,7 +72,7 @@ async function loadAnswer<T>(
   };
   const answer = await withRoom(requests, isVisible, () => {
     failure = null;
-    return loadRetained(hold => load(signal, hold, optional), isVisible);
+    return loadRetained(hold => load(signal, hold, optional), isVisible());
   });
   if (missedTiles() !== missed) failure ??= new NoResponse('Tiles are missing on the phone');
   if (!isBlank(answer)) before?.release();
