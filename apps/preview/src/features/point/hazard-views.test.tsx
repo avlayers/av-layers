@@ -62,7 +62,7 @@ function routedSample(c: HazardCase) {
 
 /** The launch mark from a `/samples` answer holding only the layers the launch asks for. */
 async function launched(frame: FrameSample, from: PinnedBuild = build): Promise<{ mark: string; caution: boolean }> {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ now: Date.parse(validTime) });
   const samples = vi.fn(async (_build: unknown, { layers }: { layers: readonly string[] }) => ({ points: [{ index: 0, sample: { frames: [
     { ...frame, layers: Object.fromEntries(layers.flatMap(layer => frame.layers[layer] ? [[layer, frame.layers[layer]]] : [])) }
   ] } }] }));
