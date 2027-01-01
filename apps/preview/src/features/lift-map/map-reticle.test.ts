@@ -80,7 +80,7 @@ it('skips redundant innerHTML and textContent writes when repeated paints produc
     getBearing: () => 0,
     getZoom: () => 10,
     project: () => ({ x: 100, y: 100 }),
-    unproject: () => ({ lat: 46, lng: 7 }),
+    unproject: () => ({ lat: 46.000003, lng: 7.000006 }),
     on: (ev: string, fn: (event?: { originalEvent?: unknown }) => void) => { (handlers.get(ev) ?? handlers.set(ev, new Set()).get(ev)!).add(fn); },
     off: (ev: string, fn: (event?: { originalEvent?: unknown }) => void) => { handlers.get(ev)?.delete(fn); }
   };
@@ -88,7 +88,7 @@ it('skips redundant innerHTML and textContent writes when repeated paints produc
   let currentReadout: NumericReadout = reading('usable-lift-agl', 2150);
   let currentWind = southWest;
   const reticle = installMapReticle(map as never, {
-    read: () => currentReadout,
+    read: (lat, lon) => { expect([lat, lon]).toEqual([46, 7.00001]); return currentReadout; },
     wind: () => currentWind,
     height: () => 'lift',
     units: () => 'metric',

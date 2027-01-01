@@ -1007,7 +1007,7 @@ it('moves the card on a map tap, takes an expanded Windgram back to the card, re
   expect(mocks.point?.current).toEqual({ build: test.build, point: { lat: 42.5, lon: -98.25 } });
 
   // A tap on the touch reticle's chip opens the point the chip reads, not the spot under the finger.
-  mocks.reticleAim = { lat: 41.5, lon: -97 };
+  mocks.reticleAim = { lat: 41.500003, lon: -97.000004 };
   map.fire('click', { lngLat: { lat: 41.2, lng: -97 } });
   await until(() => expect(mocks.point?.current).toEqual({ build: test.build, point: { lat: 41.5, lon: -97 } }));
   mocks.pointOptions!.publish.open({ lat: 41.5, lon: -97 });
@@ -1037,10 +1037,11 @@ it('opens a click near a launch at the launch and names it, and keeps the clicke
   expect(await reopen({ lngLat: { lat: 42.5, lng: -98.25 } })).toEqual({ lat: 42.5001, lon: -98.2502 });
   expect(test.app.store.view.point.value.location).toBe('Test launch');
   await until(() => expect(test.app.store.view.point.value.detailLocation).toBe('Test launch · 42.500°, -98.250° · 1,950 m MSL'));
-  expect(await reopen({ lngLat: { lat: 42.5, lng: -98.25 }, originalEvent: { altKey: true } })).toEqual({ lat: 42.5, lon: -98.25 });
+  expect(await reopen({ lngLat: { lat: 42.500003, lng: -98.249997 }, originalEvent: { altKey: true } })).toEqual({ lat: 42.5, lon: -98.25 });
   expect(test.app.store.view.point.value.location).toBe('42.500°, -98.250°');
   map.zoom = 7;
-  expect(await reopen({ lngLat: { lat: 42.5, lng: -98.25 } })).toEqual({ lat: 42.5, lon: -98.25 });
+  expect(await reopen({ lngLat: { lat: 42.500016, lng: -98.249994 } })).toEqual({ lat: 42.50002, lon: -98.24999 });
+  expect(test.location.search).toContain('site=42.50002,-98.24999');
 });
 
 it('reads a launch\'s altitude from its tile, never the search index, and redraws the Windgram when the tile lands late', async () => {

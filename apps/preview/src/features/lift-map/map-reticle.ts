@@ -2,6 +2,7 @@ import { windFromComponents, type DisplayUnits } from '@av/client';
 import { classifyParagliderWind, compassPoint, displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import type { Map } from 'maplibre-gl';
 import { metresPerPixel, METRES_PER_DEGREE } from '../map/mercator';
+import { freePin } from '../navigation/url-state';
 import type { VisibleBounds } from '../map/visible-bounds';
 import { compactWindHeight, type WindHeight } from '../wind/wind-model';
 import { swatchHtml, windSwatch } from '../point/tier-colours';
@@ -123,7 +124,7 @@ export function installMapReticle(map: Map, options: ReticleOptions): MapReticle
     if (!options.enabled()) { hide(); return; }
     const anchor = options.anchor();
     const { x, y } = anchor ? map.project([anchor.lon, anchor.lat]) : ringAt(options.bounds());
-    at = anchor ?? visibleCentre(map, options.bounds());
+    at = freePin(anchor ?? visibleCentre(map, options.bounds()));
     root.style.transform = `translate(${Math.round(x)}px, ${y}px)`;
     const units = options.units(), readout = options.read(at.lat, at.lon);
     const parts = reticleParts(readout, options.wind(at.lat, at.lon), options.height(), units, options.hazards, options.reference?.() ?? 'agl');
