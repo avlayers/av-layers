@@ -18,8 +18,9 @@ export const isExcluded = (frames: readonly Pick<FrameSample, 'layers'>[]): bool
 const PROBE_LAYER: LayerId = 'sfc-temp-c';
 const MAX = 400;
 /**
- * A probe waits for this long after the map has stopped, ms: longer than the map's rest before it settles (90 ms), so that the draw after
- * it has cancelled the probes of the cells that a pan or fling passed. Only the cell where the map stops is asked.
+ * A probe waits this long after the map is still, ms: time for the draw after a stop to cancel the probes of the cells that a pan or fling
+ * passed, so only the cell where the map stops is asked. A still map waits too: dragging a route point or a cut end moves the asked place
+ * without moving the map, and the wait lets the next draw cancel the places it passed.
  */
 export const SETTLE_MS = 150;
 
@@ -46,10 +47,11 @@ export function createReach(api: Pick<ApiClient, 'sample'>, requests: RequestCac
     const { build } = run;
     const [first] = renderedFrames(build.manifest);
     if (!first) return false;
-    for (let moved = true; moved;) {
-      moved = isMoving();
+    do {
+      while (isMoving()) await pause(SETTLE_MS, signal);
+      /* after the check, so that the draw after a stop comes first */
       await pause(SETTLE_MS, signal);
-    }
+    } while (isMoving());
     const { frames } = await api.sample(build, { lat, lon, layers: [PROBE_LAYER], frames: [first.id], signal });
     return !isExcluded(frames);
   };

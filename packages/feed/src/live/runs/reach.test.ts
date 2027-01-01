@@ -69,6 +69,26 @@ it('asks for the cell where a fling stops, once for each run, and for none that 
 it('waits for the map to stop, however slow its frames', async () => {
   await fling(45, 48, 12, 400);
   expect(sample).toHaveBeenCalledTimes(runs.length);
+  for (const [, { lat }] of sample.mock.calls) expect(lat).toBeGreaterThan(47.9);
+});
+
+it('asks for none of the cells that a place dragged over a still map passed', async () => {
+  for (let i = 0; i <= 20; i++) {
+    render(45 + (3 * i) / 20);
+    await vi.advanceTimersByTimeAsync(FRAME_MS);
+  }
+  await vi.advanceTimersByTimeAsync(SETTLE_MS * 2);
+  expect(sample).toHaveBeenCalledTimes(runs.length);
+});
+
+it('waits again if the map moves during the wait after a stop', async () => {
+  render(PLACE.lat);
+  await vi.advanceTimersByTimeAsync(SETTLE_MS / 2);
+  moving = true;
+  await vi.advanceTimersByTimeAsync(SETTLE_MS);
+  expect(sample).not.toHaveBeenCalled();
+  await fling(PLACE.lat, PLACE.lat + 3, 20);
+  expect(sample).toHaveBeenCalledTimes(runs.length);
 });
 
 it('still leaves out a run where the map stops over a place without its data', async () => {
