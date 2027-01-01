@@ -37,8 +37,15 @@ interface WindHeights extends WindUse {
   /** Also the height of the ground, for `groundAt`. */
   readonly withGround?: boolean;
 }
-export function createLoaders({ baseUrl, cache, budget, fetchImpl, request }: TileServer) {
-  const server = { cache, ...(budget && { budget }), ...(fetchImpl && { fetchImpl }), ...(request && { request }) };
+export function createLoaders({ baseUrl, cache, budget, fetchImpl, request, coalesceSpans }: TileServer) {
+  const server = {
+    cache,
+    ...(budget && { budget }),
+    ...(fetchImpl && { fetchImpl }),
+    ...(request && { request }),
+    /* neighbouring tiles of a field come in one request */
+    ...(coalesceSpans !== undefined && { coalesceSpans })
+  };
   const fields = new FieldMapSource({ baseUrl, ...server });
   const lifts = new LiftMapSource({ baseUrl, ...server });
   /** Winds at one height. Others can be loaded from the result. */
