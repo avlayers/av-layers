@@ -27,6 +27,8 @@ export interface ReadOptions<T> {
    * needs it any more, so scrubbing loads only the first and the last hour.
    */
   readonly wait?: number;
+  /** Reads one side of the map's hourly blend. A rapid scrub can pass it before the blend ends. */
+  readonly blend?: boolean;
   /** Reads the same data from a newer run, which has another key. */
   readonly repeat?: () => unknown;
 }
@@ -88,6 +90,44 @@ export const kindOf = ({ max = MAX, atOnce }: ReadOptions<unknown>): Kind => ({
   limiter: atOnce ? new Limiter(atOnce) : null,
   lastAsked: { at: -Infinity, isSoon: false }
 });
+
+/** A blend can keep reading an hour after selection moves on. During rapid crossings wait on the selection instead. */
+export function mapScrub(wait: number, notify: () => void) {
+  let hour: number | undefined;
+  let changedAt = -Infinity;
+  let readyAt = -Infinity;
+  let wake: ReturnType<typeof setTimeout> | undefined;
+  const cancel = () => {
+    clearTimeout(wake);
+    wake = undefined;
+  };
+  return {
+    released: false,
+    get waiting() {
+      return wake !== undefined;
+    },
+    begin(next: number | undefined, now: number) {
+      this.released = next === undefined && this.waiting;
+      if (next === hour) return;
+      cancel();
+      readyAt = next !== undefined && hour !== undefined && now - changedAt < wait ? now + wait : -Infinity;
+      changedAt = now;
+      hour = next;
+    },
+    /** Only a cold visible map read needs a redraw on a stationary hold. */
+    admit<T>(found: Entry | undefined, visible: boolean, now: number, options: ReadOptions<T>) {
+      if (found || !visible || !options.blend) return options;
+      if (this.released) return { ...options, wait: 0 };
+      if (now >= readyAt) return options;
+      wake ??= setTimeout(() => {
+        wake = undefined;
+        notify();
+      }, readyAt - now);
+      return null;
+    },
+    cancel
+  };
+}
 
 /** An answer loaded ahead is kept this long after its last pass, ms. */
 const KEEP_MS = 30_000;

@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { waitingFeed } from '@av/feed';
+import { S } from './state.ts';
 import { connect, drawScreen } from './feed.ts';
 
 vi.mock('./frames.ts', () => ({ render: () => {} }));
@@ -34,4 +35,14 @@ it('finishes on page failure and can draw again', () => {
   drawScreen(finish => finish());
   expect(feed.beginDraw).toHaveBeenCalledTimes(2);
   expect(feed.endDraw).toHaveBeenCalledTimes(2);
+});
+
+it('passes the scrub hour only for active map scrubs', () => {
+  const feed = source();
+  connect(feed);
+  S.scrub = true;
+  drawScreen(finish => finish());
+  S.scrub = false;
+  drawScreen(finish => finish());
+  expect(feed.beginDraw.mock.calls).toEqual([[S.t], [undefined]]);
 });

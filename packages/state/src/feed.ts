@@ -53,7 +53,7 @@ let finishDraw: (() => void) | undefined;
 export function drawScreen(draw: (finish: () => void) => void): void {
   if (!finishDraw) {
     const source = feed();
-    source.beginDraw();
+    source.beginDraw(S.scrub ? S.t : undefined);
     const finish = () => {
       if (finish !== finishDraw) return;
       finishDraw = undefined;

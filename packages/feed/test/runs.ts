@@ -1,5 +1,5 @@
 /** A forecast API whose list of runs changes, for the tests of the runs in use. */
-import { expect, vi } from 'vitest';
+import { expect, onTestFinished, vi } from 'vitest';
 import type { ApiClient, PinnedBuild } from '@av/client';
 import type { CatalogModelEntry } from '@av/contracts/publication';
 import type { LatLon } from '@av/pilot';
@@ -49,6 +49,7 @@ export function server(...builds: PinnedBuild[]) {
     })
   };
   const requests = new RequestCache();
+  onTestFinished(() => requests.dispose());
   const storage = { setStored: vi.fn(), isListStored: () => state.isListStored };
   const runs = createRuns(api as unknown as ApiClient, requests, () => state.now, storage);
   const best = (place = PLACE, choice: Choice = { model: null }, isSure = false) =>

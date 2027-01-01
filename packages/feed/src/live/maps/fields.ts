@@ -113,6 +113,7 @@ export function fieldAt(maps: MapSource, id: MapField, ms: number, places: Place
   const mapView: MapView = { frame, view: leveled(view, places.step, recipe.isWhole ?? false) };
   return maps.read<Field>({
     kind: 'field',
+    blend: true,
     ...mapView,
     what: id,
     load: async (signal, hold) => {

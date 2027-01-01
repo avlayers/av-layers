@@ -11,6 +11,7 @@ import {
   isDropped,
   isDue,
   kindOf,
+  mapScrub,
   refreshAt,
   unread,
   wasAhead,
@@ -61,6 +62,7 @@ export class RequestCache {
   /** Start of the last draw, and of the last one that has ended, ms. */
   #drawnAt = 0;
   #completeAt = 0;
+  readonly #scrub = mapScrub(DELAY_MS, () => this.notify());
   #after: (() => void)[] | undefined;
   #retryTimer: ReturnType<typeof setTimeout> | undefined;
   /** The requests of a running `prefetch`, and all answers that must stay until it ends. */
@@ -136,10 +138,11 @@ export class RequestCache {
   }
 
   /** Starts a draw of the whole screen. Reads of single parts, timers and calculations between two draws do not count as one. */
-  beginDraw(): void {
+  beginDraw(scrubHour?: number): void {
     this.#after = [];
     this.#seriesStart = null;
     this.#drawnAt = this.#readTime();
+    this.#scrub.begin(scrubHour !== undefined && this.#isOnline() ? scrubHour : undefined, this.#drawnAt);
   }
   /** Peeks, prefetches and reads ahead do not mark answers visible. */
   get isVisible(): boolean {
@@ -147,7 +150,10 @@ export class RequestCache {
   }
   /** Whether an answer that the screen read in its last draw still loads. Offline areas download after it. */
   isLoadingVisible(): boolean {
-    return this.#allEntries().some(entry => entry.running !== null && entry.lastRead >= this.#completeAt);
+    return (
+      this.#scrub.waiting ||
+      this.#allEntries().some(entry => entry.running !== null && entry.lastRead >= this.#completeAt)
+    );
   }
   /** A visible read needs space. Wait for all other parts of this draw before evicting hidden answers. */
   afterDraw(check: () => void): void {
@@ -155,6 +161,7 @@ export class RequestCache {
   }
   /** Ends it, once everything on the screen has been read. What it has not read is no longer needed. */
   endDraw(): void {
+    this.#scrub.released = false;
     this.#completeAt = this.#drawnAt;
     const now = this.#clock();
     for (const { entries, max } of this.#kinds.values())
@@ -174,17 +181,20 @@ export class RequestCache {
     const pass = this.#aheadPass;
     const isAhead = pass !== null;
     const found = entries.get(key);
+    const visible = this.isVisible;
+    const admitted = this.#scrub.admit(found, visible, now, options);
+    if (!admitted) return LOADING;
     /* all launches of a wide view read the same runs in one draw */
-    if (found?.lastRead === now && !found.failures && !this.#prefetched && !isAhead) return found.reading as Reading<T>;
-    const held = found && !isAhead && !this.#prefetched ? inFront(found) : found;
+    if (found?.lastRead === now && !found.failures && visible) return found.reading as Reading<T>;
+    const held = found && visible ? inFront(found) : found;
     /* the reads of `prefetch` and `ahead` do not count, because their answers are not visible */
     const entry: Entry = Object.assign(held ?? unread(), {
       load: load as Load<unknown>,
-      options: options as ReadOptions<unknown>
+      options: admitted as ReadOptions<unknown>
     });
     /* Play may have read this hour on the previous draw. Only this draw can still need it on screen. */
     if (isAhead && !this.#isNeeded(entry, this.#drawnAt)) [entry.keptAt, entry.keptPass] = [this.#clock(), pass];
-    else if (!isAhead && !this.#prefetched) [entry.lastRead, entry.keptPass] = [now, -1];
+    else if (visible) [entry.lastRead, entry.keptPass] = [now, -1];
     entries.delete(key);
     entries.set(key, entry);
     this.#prefetched?.add(entry);
@@ -328,6 +338,7 @@ export class RequestCache {
   dispose(): void {
     if (this.#disposed) return;
     this.#disposed = true;
+    this.#scrub.cancel();
     clearTimeout(this.#notifyTimer);
     this.#notifyTimer = undefined;
     clearTimeout(this.#retryTimer);
