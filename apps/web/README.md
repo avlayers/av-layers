@@ -17,8 +17,9 @@ server. `?full` fills in the data that no server supplies yet. `?net=off`,
 
 ## How it works
 
-The state is one plain object, `S` of [`@av/state`](../../packages/state/README.md).
-Commands, written `name:argument`, change it, and every frame draws the page from it.
+Views read one shared object, `S` from `@av/state/view`. The
+[command handlers](../../packages/state/README.md) change it and request a draw.
+A shared command is written `name:argument`.
 [commands.ts](../../packages/state/src/commands.ts) lists them, and the compiler rejects
 any other.
 Markup, keyboard shortcuts, links and tests use the same commands.
@@ -71,8 +72,14 @@ value that looks fine, a lost place, a link that opens something else.
 Follow the [frontend conventions](../../AGENTS.md#frontend-conventions).
 Keep local interactions in the component. For example,
 [Privacy](src/pages/more/Privacy.tsx) owns its confirmation step.
-Use a normal JSX handler for it. [ESLint](../../eslint.config.mjs) checks imports and
-browser globals. The [view rule](../../scripts/lint-views.ts) checks shared writes.
+Use a normal JSX handler for it.
+
+Read shared values through [`@av/state/view`](../../packages/state/src/read.ts).
+A pane reads the model and passes values down to the controls it owns.
+A control sends an event back through a callback or a shared command.
+Keep map input and the canvas lifetime in [stage.ts](src/map/stage.ts).
+TypeScript checks nested writes even through aliases. Standard
+[ESLint rules](../../eslint.config.mjs) keep writer imports out of JSX.
 
 For shared behavior, [Glide](src/glide/Glide.tsx) gets its values from
 `glideNow()` in `model.ts`. Its commands own shared transitions. Its dials

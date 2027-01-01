@@ -2,7 +2,7 @@
 import type { ComponentChildren } from 'preact';
 import type { Topic } from '@av/sky';
 import { asSlider, circle, drawing } from '@av/sky/svg';
-import { S } from '@av/state';
+import { S } from '@av/state/view';
 import { Icon, Svg } from '@av/ui';
 import { AirValues, timeLine } from '@av/charts';
 import { readerOf } from '../paint/view.ts';

@@ -1,6 +1,6 @@
 /** The first problem sets the chip's icon. All problems are available in words. */
 import { useState } from 'preact/hooks';
-import { S } from '@av/state';
+import { S } from '@av/state/view';
 import { Icon, Loading } from '@av/ui';
 import { statusNow, type Lost, type Status } from './status.ts';
 import { Details } from './Details.tsx';

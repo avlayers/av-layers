@@ -3,7 +3,7 @@ import { path, rect } from '@av/sky/svg';
 import { drawn } from '@av/tokens';
 import { hatch, Svg } from '@av/ui';
 import { zoneWords } from '@av/charts';
-import { format } from '@av/state';
+import { format } from '@av/state/view';
 import { here } from '../../layers/here.ts';
 import { layerThumb } from '../../layers/thumbs/layers.ts';
 import { COLOURS, LAYERS } from '../../map/layers.ts';

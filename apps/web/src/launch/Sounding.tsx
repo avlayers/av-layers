@@ -2,7 +2,7 @@
 import { useRef } from 'preact/hooks';
 import type { Spot } from '@av/pilot';
 import { asSlider } from '@av/sky/svg';
-import { cursorOver, heightText, isAbove, S } from '@av/state';
+import { cursorOver, heightText, isAbove, S } from '@av/state/view';
 import { sounding } from '@av/charts';
 import { IconButton, Svg } from '@av/ui';
 import { viewOf } from '../paint/view.ts';

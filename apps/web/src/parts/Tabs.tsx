@@ -1,6 +1,6 @@
 /** The names of the pages of a pane or a full page. */
 import { useLayoutEffect, useRef } from 'preact/hooks';
-import type { Command } from '@av/state';
+import type { Command } from '@av/state/view';
 import { spoken } from '@av/ui';
 
 interface Tab<T extends string> {

@@ -1,6 +1,6 @@
 /** The page of a shared link: the picture, the limits it was checked against, and the way into the app. */
 import type { Spot } from '@av/pilot';
-import { dayOf, dayText, missedMoment, missedText, momentText, nowT, S, siteNow, stillLoading } from '@av/state';
+import { dayOf, dayText, missedMoment, missedText, momentText, nowT, S, siteNow, stillLoading } from '@av/state/view';
 import { Button, Icon, Svg } from '@av/ui';
 import { PageHead } from '../parts/Head.tsx';
 import { Nothing } from '../parts/Nothing.tsx';

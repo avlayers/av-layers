@@ -13,7 +13,7 @@ import {
   S,
   zonesOver,
   type Command
-} from '@av/state';
+} from '@av/state/view';
 import { Fab, Icon, IconButton } from '@av/ui';
 import { Tools } from '../map/starts.tsx';
 import { offerBelow } from '../map/tools.ts';

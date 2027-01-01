@@ -1,7 +1,7 @@
 /** The line of values above a chart of a launch. */
 import type { ComponentChildren, RefObject } from 'preact';
 import type { Spot } from '@av/pilot';
-import { assess, cursorOver, dayOf, format, hourOf, isWide, S, wholeHour } from '@av/state';
+import { assess, cursorOver, dayOf, format, hourOf, isWide, S, wholeHour } from '@av/state/view';
 import { AirValues } from '@av/charts';
 import { airOfDay } from '../paint/place.ts';
 import { readerOf } from '../paint/view.ts';

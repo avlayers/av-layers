@@ -2,7 +2,7 @@
 import { valueOf } from '@av/feed';
 import { isRoughAt, isWarning, nameOf, passingAt, REASONS, wayReason, type Flight } from '@av/pilot';
 import { climbAt } from '@av/air';
-import { format, S } from '@av/state';
+import { format, S } from '@av/state/view';
 import { Icon, Sign, Word } from '@av/ui';
 import { WindValue } from '@av/charts';
 import { RoughTime } from '../parts/Head.tsx';

@@ -1,5 +1,5 @@
 /** Plays the forecast from the current hour to the end of the last day. */
-import { S } from '@av/state';
+import { S } from '@av/state/view';
 import type { IconSize } from '@av/tokens';
 import { Icon } from '@av/ui';
 

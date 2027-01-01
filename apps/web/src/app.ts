@@ -20,7 +20,7 @@ import { watchSize } from './dom/measure.ts';
 import './layers/commands.ts';
 import { measureCovers } from './map/covers.ts';
 import { keepInSight } from './map/camera.ts';
-import { mapStage, setGround, syncMap } from './map/MapView.tsx';
+import { mapStage, setGround, syncMap } from './map/stage.ts';
 import { settle } from './parts/pane/index.ts';
 import './places/commands.ts';
 import { completeSaved, updatePlace } from './places/open.ts';

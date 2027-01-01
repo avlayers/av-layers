@@ -12,6 +12,7 @@
   ],
   "exports": {
     ".": "./src/index.ts",
+    "./view": "./src/read.ts",
     "./link": "./src/link/index.ts",
     "./link/write": "./src/link/write.ts",
     "./store": "./src/store/index.ts"

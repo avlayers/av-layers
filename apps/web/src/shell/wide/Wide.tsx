@@ -3,7 +3,7 @@
  * are closed at first.
  */
 import { useLayoutEffect, useRef } from 'preact/hooks';
-import { BIG, isIn3d, isPaneFull, S } from '@av/state';
+import { BIG, isIn3d, isPaneFull, S } from '@av/state/view';
 import { Fab } from '@av/ui';
 import { Key } from '../../layers/Key.tsx';
 import { layersPane } from '../../layers/Layers.tsx';

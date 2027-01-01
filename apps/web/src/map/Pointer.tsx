@@ -3,13 +3,13 @@ import type { ComponentChildren } from 'preact';
 import { valueOf } from '@av/feed';
 import type { Pos } from '@av/pilot';
 import { polar } from '@av/air/math';
-import { clockNow, format, isWindShown, S, shownLayer } from '@av/state';
+import { clockNow, format, isWindShown, S, shownLayer } from '@av/state/view';
 import { Mark } from '@av/ui';
 import { WindValue } from '@av/charts';
 import { useBeat, useMouse } from '../parts/hooks.ts';
 import { layerAt, valueReader, windNow, xcHour } from './fields.ts';
 import { LAYERS, withUnit, xcHazardText } from './layers.ts';
-import { mapStage } from './MapView.tsx';
+import { mapStage } from './stage.ts';
 
 const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
 

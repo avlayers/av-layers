@@ -1,5 +1,5 @@
 /** The settings: limits, units and appearance, links to the other pages, and the version of the app. */
-import { canSaveAreas, isInvented, isWide, S, type FullPage } from '@av/state';
+import { canSaveAreas, isInvented, isWide, S, type FullPage } from '@av/state/view';
 import type { IconRef } from '@av/tokens/icons';
 import { Switch } from '@av/ui';
 import { PageHead } from '../../parts/Head.tsx';

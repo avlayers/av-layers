@@ -4,7 +4,7 @@ import { NO_DATA } from '@av/air';
 import { rose } from '@av/sky';
 import { drawing, words } from '@av/sky/svg';
 import { sunriseSunsetOfDay } from '@av/solar';
-import { assess, clockNow, dayOf, format, momentText, runAt, S } from '@av/state';
+import { assess, clockNow, dayOf, format, momentText, runAt, S } from '@av/state/view';
 import type { IconRef } from '@av/tokens/icons';
 import { Icon, Svg } from '@av/ui';
 import '../dom/clipboard.ts';

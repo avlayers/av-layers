@@ -1,4 +1,4 @@
-import type { Command } from '@av/state';
+import type { Command } from '@av/state/view';
 import type { IconRef } from '@av/tokens/icons';
 import { Icon, spoken, Word } from '@av/ui';
 

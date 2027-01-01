@@ -36,7 +36,7 @@ import { feed, format, msOf, S, TURNPOINT_M } from '@av/state';
 import { LAYERS } from '../map/layers.ts';
 import { launchesInView } from '../map/launches.ts';
 import { airspaceInks } from '../map/lines.ts';
-import { mapStage } from '../map/MapView.tsx';
+import { mapStage } from '../map/stage.ts';
 import { nameOfTurn } from '../map/near.ts';
 import { photoTiles } from '../map/photo.ts';
 import { airspaceOf, reasonAt, reliefOf, routeNow, timeAt, turnTime, warningsOn } from '../route/flight.ts';

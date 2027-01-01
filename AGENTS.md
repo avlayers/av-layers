@@ -43,9 +43,15 @@ tests, commands, comments, config, and UI.
 Use ordinary TypeScript and Preact patterns in both clients. Follow
 [the web examples](apps/web/README.md#write-a-view) for v2.
 
+- Keep control top down. The app wires services and lifetimes. A feature
+  owns its transitions. A parent passes values and named callbacks down.
+  A child reports what happened. It never finds another view in the DOM,
+  clicks a sibling, or drives a parent through a shared flag.
 - Give each fact one owner. Keep a widget's state and handlers together.
   Lift shared state to the nearest common owner. Derive display values
   during render. Avoid copying state between files or syncing it with effects.
+  A connector may read the shared model. Give leaves the smallest read-only
+  props they need. Keep writers out of view props and public read APIs.
 - Put a shared transition in one typed domain action. Have each input call
   it. Keep validation and related writes together. Cancel or undo only the
   edit that input owns.
@@ -59,6 +65,9 @@ Use ordinary TypeScript and Preact patterns in both clients. Follow
   needs a recurring project-specific failure, examples of valid and invalid
   code, and a reason existing checks cannot catch it. Test the behavior
   directly when possible. Keep style preferences in the formatter.
+- During review trace one action from input to the owner and back to the
+  rendered result. Verify the keyboard, pointer and link agree. Exercise
+  a stale completion after the user switched or closed the view.
 
 ## Parallel work and merging
 

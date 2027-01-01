@@ -15,7 +15,7 @@ import {
   S,
   stableOrigin,
   type RoutePage
-} from '@av/state';
+} from '@av/state/view';
 import { Fab, IconButton, Sign, Svg } from '@av/ui';
 import { nameAround, nameOfTurn } from '../map/near.ts';
 import { Head, judged, RoughTime } from '../parts/Head.tsx';

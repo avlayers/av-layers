@@ -1,6 +1,6 @@
 /** The share page: a picture, a link, and a page for the driver. */
 import { useEffect, useState } from 'preact/hooks';
-import { dataVersion, S, type Command } from '@av/state';
+import { dataVersion, S, type Command } from '@av/state/view';
 import type { IconRef } from '@av/tokens/icons';
 import { paneIcons } from '@av/tokens/pane-icons';
 import { Icon, Loading, spoken, Svg, Word } from '@av/ui';

@@ -1,7 +1,7 @@
 /** The pages of a launch. */
 import type { ComponentType } from 'preact';
 import type { Spot } from '@av/pilot';
-import { isLandscape, LAUNCH_PAGES, type LaunchPage } from '@av/state';
+import { isLandscape, LAUNCH_PAGES, type LaunchPage } from '@av/state/view';
 import { Svg } from '@av/ui';
 import { meteogram } from './meteogram/index.ts';
 import { ModelsPage } from './models.tsx';

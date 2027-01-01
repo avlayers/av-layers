@@ -1,6 +1,6 @@
 /** The page for the driver: where and when to pick up the pilot. */
 import { drawing } from '@av/sky/svg';
-import { format, S, timeText } from '@av/state';
+import { format, S, timeText } from '@av/state/view';
 import { Button, Icon, Sign, Svg } from '@av/ui';
 import { glideNow } from '../glide/model.ts';
 import { glideGround } from '../glide/start.ts';

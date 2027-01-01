@@ -17,7 +17,7 @@ import {
   type Command
 } from '@av/state';
 import { sliderOf } from '../dom/touch.ts';
-import { mapStage } from '../map/MapView.tsx';
+import { mapStage } from '../map/stage.ts';
 import { paneView } from '../parts/panes.ts';
 
 /** Zoom and movement of the map with one key, the movement in px. */

@@ -1,5 +1,5 @@
 /** Tools for the route, or for the selected place on it. */
-import { format, isIn3d, isWide, S, type Command } from '@av/state';
+import { format, isIn3d, isWide, S, type Command } from '@av/state/view';
 import type { IconRef } from '@av/tokens/icons';
 import { Icon, spoken, Word } from '@av/ui';
 import { useBeat } from '../parts/hooks.ts';

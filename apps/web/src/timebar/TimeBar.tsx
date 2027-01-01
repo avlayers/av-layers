@@ -16,7 +16,7 @@ import {
   passingT,
   S,
   trendOf
-} from '@av/state';
+} from '@av/state/view';
 import { Svg } from '@av/ui';
 import { useBeat, useWidth } from '../parts/hooks.ts';
 import { passingArt } from './art.ts';

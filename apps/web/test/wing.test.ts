@@ -7,7 +7,7 @@ import { assessNow, clockNow, format, hourOf, S } from '@av/state';
 import { readLink, writeLink } from '@av/state/link';
 import { rows, type Row } from '../src/board/rows.ts';
 import { drawnColours } from '../src/map/colours.ts';
-import { mapStage } from '../src/map/MapView.tsx';
+import { mapStage } from '../src/map/stage.ts';
 import { mapHour } from '../src/map/tools.ts';
 import { landsAt, routeNow, wingNow } from '../src/route/flight.ts';
 import { metresUnder } from '../src/route/profile.ts';

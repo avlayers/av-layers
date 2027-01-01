@@ -21,7 +21,7 @@ import {
   S,
   XC_WING_OPTIONS,
   type Command
-} from '@av/state';
+} from '@av/state/view';
 import type { IconRef } from '@av/tokens/icons';
 import { Blank, Icon, Mark, Segments, Svg, Toggle } from '@av/ui';
 import { useEffect, useRef } from 'preact/hooks';

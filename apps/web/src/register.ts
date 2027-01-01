@@ -1,8 +1,7 @@
 /** The parts that load on first use, each from its own bundle. */
 import { defineLazy, defineRest } from '@av/state';
 import type { MorePage } from './pages/more/index.ts';
-import { registerRelief } from './parts/doors.tsx';
-import { fillAll, registerPages, registerPanes } from './parts/panes.ts';
+import { fillAll, registerPages, registerPanes, registerRelief } from './parts/panes.ts';
 
 const launch = () => import('./launch/Launch.tsx').then(({ launchPane }) => launchPane);
 const board = () => import('./board/Board.tsx').then(({ boardPane }) => boardPane);

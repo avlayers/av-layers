@@ -1,6 +1,6 @@
 /** The layout on a phone: the map with its buttons, one pane, and the time bar. */
 import { useLayoutEffect, useRef } from 'preact/hooks';
-import { inPane, isIn3d, paneWidth, S } from '@av/state';
+import { inPane, isIn3d, paneWidth, S } from '@av/state/view';
 import { Fab } from '@av/ui';
 import { Key } from '../layers/Key.tsx';
 import { WindHeight } from '../layers/WindHeight.tsx';

@@ -1,6 +1,6 @@
 /** Rows of the lists on full pages, and settings with their name in front of them. */
 import type { ComponentChildren } from 'preact';
-import type { Command } from '@av/state';
+import type { Command } from '@av/state/view';
 import type { IconRef } from '@av/tokens/icons';
 import { Icon } from '@av/ui';
 import { paneIcons } from '@av/tokens/pane-icons';

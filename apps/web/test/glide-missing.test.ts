@@ -8,7 +8,7 @@ import { glideGround } from '../src/glide/start.ts';
 import { glideNow } from '../src/glide/model.ts';
 import { reachPaint } from '../src/glide/reach/index.ts';
 import { moveWing, ride } from '../src/glide/wing.ts';
-import { mapStage } from '../src/map/MapView.tsx';
+import { mapStage } from '../src/map/stage.ts';
 import { glideShot } from '../src/share/shot/glide.ts';
 import { changed, find, go, has, open, settle, textOf, use } from './app.ts';
 import { inkOn } from './pens.ts';

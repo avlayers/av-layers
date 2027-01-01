@@ -1,7 +1,7 @@
 /** All charts of the open launch in two or three columns, in place of the map. */
 import type { ComponentChildren } from 'preact';
 import type { Spot } from '@av/pilot';
-import { assess, frame, isPaneFull, listWidth, S, type LaunchPage } from '@av/state';
+import { assess, frame, isPaneFull, listWidth, S, type LaunchPage } from '@av/state/view';
 import { IconButton, Svg } from '@av/ui';
 import { LaunchHead, RouteButton, SaveButton, ShareButton } from '../../launch/LaunchHead.tsx';
 import { Page } from '../../launch/pages.tsx';

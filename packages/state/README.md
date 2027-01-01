@@ -19,7 +19,11 @@ define({ words: () => void (S.words = !S.words) });
 act('words'); // the command of data-act="words"; draws in the next frame
 ```
 
-- `S` is one plain object. Change it in a command, or call `render()` afterwards.
+- [`@av/state/view`](src/read.ts) exposes read-only `S`, `frame` and selectors
+  to JSX. Export a new view selector there. The main entry re-exports it.
+  Both see the same live state. No copy or synchronization is needed.
+- Write shared state in a command or controller through `@av/state`.
+  A command requests a draw. Other writers call `render()` afterwards.
 - [commands.ts](src/commands.ts) lists every command with its argument. Add a new one there,
   then `define` it.
 - Read forecasts between `beginDraw()` and `endDraw()`: the feed drops what a draw did

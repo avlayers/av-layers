@@ -65,7 +65,7 @@
     color: var(--wm-outline);
     box-shadow: var(--wm-shadow-mark);
   }
-  /* in px, like the names of the land around them: scene.tsx measures both with the fonts of @av/tokens */
+  /* in px, like the names of the land around them: scene.ts measures both with the fonts of @av/tokens */
   .mark-pin > span {
     position: absolute;
     top: 50%;

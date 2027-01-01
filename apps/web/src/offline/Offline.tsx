@@ -3,7 +3,7 @@ import { useRef, useState } from 'preact/hooks';
 import type { Areas, SavedArea, SyncPolicy } from '@av/feed';
 import { iosBrowserTab } from '@av/packs/keep';
 import { circle, drawing, placed } from '@av/sky/svg';
-import { clockNow, dayLabel, dayOf, format } from '@av/state';
+import { clockNow, dayLabel, dayOf, format } from '@av/state/view';
 import { Blank, Button, Icon, IconButton, Loading, Segments, Sign, Svg, Word } from '@av/ui';
 import { PageHead } from '../parts/Head.tsx';
 import { GoLine, Row } from '../parts/Line.tsx';

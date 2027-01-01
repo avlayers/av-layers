@@ -5,7 +5,7 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { Spot } from '@av/pilot';
-import { isLandscape, LAUNCH_PAGES, launchPage, paneWidth, S, stillLoading, type LaunchPage } from '@av/state';
+import { isLandscape, LAUNCH_PAGES, launchPage, paneWidth, S, stillLoading, type LaunchPage } from '@av/state/view';
 import { IconButton } from '@av/ui';
 import { Nothing } from '../parts/Nothing.tsx';
 import { isDeep, showPage } from '../parts/pane/index.ts';

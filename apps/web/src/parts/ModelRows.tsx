@@ -1,6 +1,6 @@
 /** The forecast models of a place with their hours. A tap selects one of them for the whole app, or the best one for every hour. */
 import { blank, type Choice, type Reading, type Run } from '@av/feed';
-import { firstHour, lastHour, msOf, S, type Bars } from '@av/state';
+import { firstHour, lastHour, msOf, S, type Bars } from '@av/state/view';
 import { HourRow, HourRows } from './HourRow.tsx';
 import { ModelName } from './ModelName.tsx';
 

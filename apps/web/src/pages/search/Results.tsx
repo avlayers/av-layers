@@ -1,7 +1,7 @@
 /** Search results. Nearby launches show their verdict for the hour of the map, at which they open. */
 import { valueOf, type Found } from '@av/feed';
 import { callText, WAITING, xy, type Spot } from '@av/pilot';
-import { assessAll, format, launchAt, markOf, positionNow, timeText, type Assessment } from '@av/state';
+import { assessAll, format, launchAt, markOf, positionNow, timeText, type Assessment } from '@av/state/view';
 import type { IconRef } from '@av/tokens/icons';
 import { Icon, Mark } from '@av/ui';
 import { mapHour } from '../../map/tools.ts';

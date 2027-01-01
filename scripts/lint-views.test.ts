@@ -10,6 +10,8 @@ async function problems(code: string, filePath = VIEW) {
 }
 
 it.each([
+  "import { S } from '@av/state';",
+  "import { closeRelief } from '@av/state';",
   "import { feed } from '@av/state';",
   "import { define as add } from '@av/state';",
   "import * as state from '@av/state';",
@@ -24,20 +26,14 @@ it.each([
   expect(await problems(code, 'apps/web/src/launch/commands.ts')).not.toContain('no-restricted-imports');
 });
 
-it.each([
-  'S.t = 1;',
-  "S.map.layer = 'top';",
-  "const { map } = S; map.layer = 'top';",
-  "const map = S.map; map.layer = 'top';",
-  "S.map['layer'] = 'top';",
-  'S.t++;',
-  '[S.t] = [3];',
-  '({ t: S.t } = { t: 3 });',
-  'delete S.site;',
-  'Object.assign(map, { layer: null });'
-])('keeps shared mutations out of a view: %s', async code => {
-  expect(await problems(code)).toEqual(['av/views']);
+it.each(['Object.assign(map, { layer: null });', "Reflect.set(map, 'layer', null);"])('keeps %s out of views', async code => {
+  expect(await problems(code)).toEqual(['no-restricted-properties']);
   expect(await problems(code, 'apps/web/src/launch/commands.ts')).toEqual([]);
+});
+
+it('also prevents a view from importing the writer on demand', async () => {
+  expect(await problems("void import('@av/state');")).toContain('no-restricted-syntax');
+  expect(await problems("void import('@av/state/view');")).toEqual([]);
 });
 
 it.each(["void fetch('/v1/catalog');", "localStorage.setItem('a', 'b');", "sessionStorage.getItem('a');"])('keeps %s out of views', async code => {
@@ -46,7 +42,7 @@ it.each(["void fetch('/v1/catalog');", "localStorage.setItem('a', 'b');", "sessi
 });
 
 it.each([
-  "import { isOnline, S } from '@av/state'; export const t = isOnline() ? S.t : 0;",
+  "import { isOnline, S } from '@av/state/view'; export const t = isOnline() ? S.t : 0;",
   'export const B = () => <button onClick={() => undefined} />;',
   'let n = 0; n++; n = 2; export { n };',
   'const next = [0, 1]; next[0] = 2;',
@@ -57,8 +53,10 @@ it.each([
   expect(await problems(code)).toEqual([]);
 });
 
-it.each(['map/scene', 'map/MapView'])('%s holds a canvas, and can change the state', async file => {
-  expect(await problems('S.t = 1;', `apps/web/src/${file}.tsx`)).toEqual([]);
+it('gives the map view the same read boundary as the other views', async () => {
+  const write = "import { setView } from '@av/state'; void setView;";
+  expect(await problems(write, 'apps/web/src/map/MapView.tsx')).toContain('no-restricted-imports');
+  expect(await problems(write, 'apps/web/src/map/stage.ts')).toEqual([]);
 });
 
 it.each([VIEW, 'apps/web/src/map/MapView.tsx', 'apps/web/src/launch/commands.ts'])('preserves web restrictions in %s', async file => {

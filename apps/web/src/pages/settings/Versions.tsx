@@ -1,6 +1,6 @@
 /** The switch between the versions of the app. It opens the same view in the other one (docs/swap.md). */
 import { useEffect, useState } from 'preact/hooks';
-import { canSaveAreas } from '@av/state';
+import { canSaveAreas } from '@av/state/view';
 import { loadVersions, type AppVersion } from '@av/versions';
 import './commands.ts';
 import { Row } from '../../parts/Line.tsx';

@@ -4,7 +4,7 @@ import { isSummit, isTown, type Name } from '@av/map';
 import { distance, latLon, xNear, type Pos } from '@av/pilot';
 import { minBy } from '@av/air/math';
 import { launchOfTurnpoint } from '@av/state';
-import { mapStage } from './MapView.tsx';
+import { mapStage } from './stage.ts';
 
 const SUMMIT_M = 600;
 const VILLAGE_M = 3000;

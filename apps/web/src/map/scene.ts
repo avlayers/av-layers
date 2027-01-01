@@ -1,5 +1,5 @@
 /** One frame of the map, from the bottom up. The open pane adds to it with its tool (tools.ts). */
-import { render as renderInto } from 'preact';
+import { createElement, render as renderInto } from 'preact';
 import { valueOf } from '@av/feed';
 import {
   edges,
@@ -143,7 +143,7 @@ function drawAll(stage: Stage, parts: Parts, inView: readonly Shown[]): void {
   const buttons = launches.filter(({ placed }) => placed.form !== 'small');
   const small = launches.filter(({ placed }) => placed.form === 'small');
   const others = placeExtras(stage, room, standingMarks());
-  const marks = <Marks launches={buttons} extras={[...others, ...added]} />;
+  const marks = createElement(Marks, { launches: buttons, extras: [...others, ...added] });
   keepFocus(() => renderInto(marks, stage.marks));
 
   stage.clear('top');

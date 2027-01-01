@@ -1,7 +1,7 @@
 /** The air on the way: the wind along the route, and the climb rate. */
 import { isHeadwind, signed } from '@av/pilot';
 import { UNKNOWN } from '@av/air';
-import { format } from '@av/state';
+import { format } from '@av/state/view';
 import { liftStep } from '@av/tokens';
 import { Icon } from '@av/ui';
 
