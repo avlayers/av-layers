@@ -15,6 +15,7 @@ import { FIXTURE_BUILD_ARGS, startFixtureStack } from './fixture-stack.js';
 import { AIRSPACE_RELEASE, routeAlpsLand } from './fixtures/alps-land.js';
 import { prepareAlpsData } from './fixtures/alps.js';
 import { build, joinFronts, viteBuild } from './fronts.js';
+import { checkAreas } from './web-areas-smoke.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 /** Elements that each app has once it runs. */
@@ -38,26 +39,28 @@ function check(isOk: unknown, what: string): void {
 /* ---- the site ---- */
 /* Build with analytics enabled so the smoke check verifies page-load-only counting without contacting Cloudflare. */
 process.env[ANALYTICS_ENV] = '1';
+/* Both fronts, v1's too, build with one airspace release, as a deploy does, so each sees the other's saved areas whole. */
+process.env['VITE_AIRSPACE'] = AIRSPACE_RELEASE;
 /* The run is nine hours old. Opening the link shows this hour in daylight or the next local noon in the dark. */
 const data = await prepareAlpsData({ frameHours: Array.from({ length: 26 }, (_, i) => i + 8) });
 const web = join(data.root, 'web-dist');
 const stack = await startFixtureStack(data, undefined, true, true, buildWeb);
 const { apiUrl, baseUrl } = stack;
 const site = stack.outDir!;
-const trees = { v1: join(data.root, 'v1-front'), v2: join(data.root, 'v2-front') };
+const trees = { v1: join(data.root, 'v1-front'), v2: join(data.root, 'v2-front'), v1b: join(data.root, 'v1b-front') };
 type Front = keyof typeof trees;
 function buildWeb(apiUrl: string): Promise<void> {
   const args = ['--outDir', web, '--emptyOutDir', ...FIXTURE_BUILD_ARGS, '--logLevel', 'warn'];
   const env = { ...process.env, AV_API_BASE: apiUrl, VITE_BUILD_REVISION: 'smoke', VITE_AIRSPACE: AIRSPACE_RELEASE };
   return build(() => viteBuild(args, env));
 }
-/** Build each deployment's own manifest, assets and worker once, against the same local API. */
-async function prepare(front: Front): Promise<void> {
-  const site = trees[front];
+/** Build each deployment's own manifest, assets and worker once, against the same local API. `v1b` has v1 in front of another v2 build. */
+async function prepare(tree: Front, build = web): Promise<void> {
+  const site = trees[tree];
   const isJoined = await joinFronts({
-    front,
+    front: tree === 'v2' ? 'v2' : 'v1',
     site,
-    web,
+    web: build,
     buildWeb: async () => {},
     buildWorker(files, options) {
       process.env['AV_API_BASE'] = apiUrl;
@@ -86,7 +89,7 @@ function isExpected(message: ConsoleMessage): boolean {
   const isTile = !url.startsWith(baseUrl) || url.startsWith(AIRSPACE);
   return /ERR_INTERNET_DISCONNECTED|ERR_FAILED/.test(message.text()) || (isTile && /404/.test(message.text()));
 }
-interface Tab {
+export interface Tab {
   readonly page: Page;
   readonly errors: readonly string[];
 }
@@ -424,6 +427,7 @@ async function checkAnalytics(): Promise<void> {
 const browser = await openBrowser();
 try {
   await cp(site, trees.v2, { recursive: true });
+  await cp(site, trees.v1b, { recursive: true });
   await rename(site, trees.v1);
   await Promise.all([prepare('v1'), prepare('v2')]);
   await deploy('v1');
@@ -433,6 +437,24 @@ try {
   await context.close();
   await checkWayBack('a pause', leaveAndReturn);
   await checkWayBack('a reload', page => reloadUntil(page, V1));
+  await checkAreas({
+    baseUrl,
+    place: PLACE,
+    v1: V1,
+    v2: V2,
+    v1Tree: trees.v1,
+    site,
+    web,
+    newDevice,
+    openTab,
+    onWifi,
+    installed,
+    deploy,
+    prepareOther: other => prepare('v1b', other),
+    until,
+    reloadUntil,
+    check
+  });
   const { context: bootContext } = await newDevice({ ...PHONE, serviceWorkers: 'block' });
   try {
     await checkEntryLoadFailure(() => bootContext.newPage(), baseUrl, [
