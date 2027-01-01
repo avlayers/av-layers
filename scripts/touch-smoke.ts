@@ -30,6 +30,28 @@ async function tap(page: Page, selector: string, dx = 0, dy = 0) {
   await page.touchscreen.tap(box.x + box.width / 2 + dx, box.y + box.height / 2 + dy);
 }
 
+/** Exercise the short, still-selectable AGL reading before the point forecast arrives. */
+async function pendingPoint(page: Page, api: string, x: number, y: number) {
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  const forecast = `${api}/**`;
+  await page.route(forecast, async route => { await pending; await route.continue(); });
+  try {
+    await page.touchscreen.tap(x, y);
+    const button = '#point-summary .ceiling-button';
+    await page.locator(button).waitFor();
+    await targets(page, 'pending summary');
+    for (const [dx, dy] of [[0, 20], [-20, 0]]) {
+      const next = await page.locator(button).getAttribute('title');
+      await tap(page, button, dx, dy);
+      assert.equal(await page.locator(`${button} .point-ref`).innerText(), next);
+    }
+  } finally {
+    release();
+    await page.unroute(forecast);
+  }
+}
+
 async function phone(page: Page, closeEdge: number) {
   const grip = '.sh-place > .sh-grip';
   const site = () => new URL(page.url()).searchParams.get('site');
@@ -130,7 +152,8 @@ export async function runTouchSmoke(browser: Browser, base: string, api: string)
         await page.locator('#key-sheet').waitFor({ state: 'detached' });
       }
       // Select open map above the dock on short screens.
-      if (touch) await page.touchscreen.tap(width / 2, height === 320 ? 125 : height / 2);
+      if (width === 375) await pendingPoint(page, api, width / 2, height / 2);
+      else if (touch) await page.touchscreen.tap(width / 2, height === 320 ? 125 : height / 2);
       else await page.mouse.click(width / 2, height / 2);
       await page.locator('#point-card[aria-busy="false"] .av-point-series').first().waitFor({ state: 'attached' });
       await targets(page, 'summary');
