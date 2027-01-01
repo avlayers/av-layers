@@ -101,6 +101,20 @@ async function openTab(context: BrowserContext, path: string, ready: string): Pr
   await page.locator(ready).first().waitFor();
   return { page, errors };
 }
+/**
+ * A phone on Wi-Fi, where the worker registers in a browser tab too. `av.packs` alone would not do: on a device with no saved area
+ * the offline engine clears it, as v1 does.
+ */
+const onWifi = (context: BrowserContext): Promise<void> =>
+  context.addInitScript(() =>
+    Object.defineProperty(navigator, 'connection', { value: Object.assign(new EventTarget(), { type: 'wifi' }) })
+  );
+/** An installed app, which replaces its worker while hidden because nobody reloads it. */
+const installed = (context: BrowserContext): Promise<void> =>
+  context.addInitScript(() => {
+    const media = matchMedia.bind(window);
+    window.matchMedia = query => media(query === '(display-mode: browser)' ? 'not all' : query);
+  });
 async function newDevice(options: BrowserContextOptions = PHONE) {
   const context = await browser.newContext(options);
   const received = new Set<string>();
@@ -239,8 +253,7 @@ async function reloadUntil(page: Page, ready: string, max = 4): Promise<number> 
 /** With v1 in front, opening `/v2/` registers `/sw.js`, caches `/v2/precache.json`, and reloads `/v2/` offline. */
 async function checkV2Offline(): Promise<void> {
   const { context } = await newDevice();
-  /* v1 sets this on phones that store forecasts, so the worker registers in a browser tab too */
-  await context.addInitScript(() => localStorage.setItem('av.packs', '1'));
+  await onWifi(context);
   const { page, errors } = await openTab(context, `/v2/?${PLACE}`, V2);
   await until(() =>
     page.evaluate(async () => {
@@ -278,8 +291,7 @@ async function checkSwap(context: BrowserContext, page: Page): Promise<void> {
 /** v2 installs its own worker, and an open v2 becomes v1 again if the swap is undone. */
 async function checkWayBack(name: string, renew: (page: Page) => Promise<unknown>): Promise<void> {
   const { context } = await newDevice();
-  /* v1 sets this on phones that store forecasts */
-  await context.addInitScript(() => localStorage.setItem('av.packs', '1'));
+  await installed(context);
   await deploy('v2');
   const { page } = await openTab(context, `/?${PLACE}`, V2);
   await until(() => page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration())?.active));
