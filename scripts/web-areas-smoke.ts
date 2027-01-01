@@ -367,7 +367,7 @@ async function checkDeploys(site: AreasSite, engine: string): Promise<void> {
   await until(async () => (await page.locator('.packs-count').textContent()) === '1');
   check(true, 'an area saved in v2 stays through the swap, offline too, and through the way back');
 
-  await page.goto(`${site.baseUrl}/v2/?${site.place}`);
+  await page.goto(`${site.baseUrl}/v2/?${site.place}`, { waitUntil: 'commit' });
   await page.locator(site.v2).waitFor();
   /* the same v2 with its engine under another name, as a rebuild makes it */
   const other = `${site.web}-b`;
