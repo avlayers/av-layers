@@ -98,15 +98,13 @@ const reachesEdge = ({ height, ground: { n } }: Reach): boolean =>
  * ground can be known there, because tiles reach past the box. A goal in the outer half of the edge cell counts if its ground is unknown,
  * because its path ends in that cell. Unknown ground inside the grid stays a wall.
  */
-export function isPastGround(map: GlideMap, [gx, gy]: Pos): boolean {
-  const {
-    at: [x, y],
-    cell,
-    side
-  } = map;
+export const isPastGround = (map: GlideMap, goal: Pos): boolean => isPastGrid(map, goal) && reachesEdge(map.reach);
+function isPastGrid(
+  { at: [x, y], cell, side, relief }: Pick<GlideMap, 'at' | 'cell' | 'side' | 'relief'>,
+  [gx, gy]: Pos
+): boolean {
   const out = Math.max(Math.abs(gx - x), Math.abs(gy - y)) / cell - side;
-  const isPast = out >= 0.5 || (out > 0 && map.relief.at(gx, gy) === null);
-  return isPast && reachesEdge(map.reach);
+  return out >= 0.5 || (out > 0 && relief.at(gx, gy) === null);
 }
 
 /** The position of a place, m east and north of a start. */
@@ -238,6 +236,22 @@ export function bestGlide(
   if (arrivalVerdict(own, calm.goalHeight) === 'ok') return own;
   const map = inWind();
   return better(own, map && glideTo(map, goal), calm.goalHeight);
+}
+/**
+ * Whether the straight line to a goal past the ground of the largest search leaves that ground high enough, in the wind of the start: then,
+ * as for a range that reaches its edge, nothing tells if the goal is in reach. One line, so that every hour can ask; a way around that the
+ * line cannot fly is not looked for. The grid is that of a fine search: a rough one has the same edge, in cells twice as large.
+ */
+export function leavesGround(start: GlideStart, goal: Pos): boolean {
+  const cell = CELL * MAX_SCALE;
+  if (!isPastGrid({ ...start, cell, side: SIDE }, goal)) return false;
+  const [[x, y], [gx, gy]] = [start.at, goal];
+  /* to the middle of the last cell, whose ground is read */
+  const share = ((SIDE - 0.5) * cell) / Math.max(Math.abs(gx - x), Math.abs(gy - y));
+  const edge: Pos = [x + (gx - x) * share, y + (gy - y) * share];
+  /* the flight goes on through ground it touches */
+  const flown = flyAlong(start, [start.at, edge], false);
+  return !flown.contact && flown.arrivalHeight >= start.goalHeight;
 }
 /** Whether the straight line to a goal ends high enough in a wind, over any ground. If not, a way around is worth a search only in another wind. */
 export const isInRange = (calm: GlideMap, goal: Pos, wind: AreaWind): boolean =>

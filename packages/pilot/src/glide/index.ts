@@ -6,6 +6,7 @@ export {
   glideMap,
   isInRange,
   isPastGround,
+  leavesGround,
   reachesPast,
   searchRadius,
   type GlideMap,
