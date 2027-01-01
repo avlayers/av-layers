@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { blank, type Reading } from '@av/feed';
 import { HOLD_MS } from '@av/map';
-import { S } from '@av/state';
+import { S } from '@av/state/testing';
 import { changed, DESKTOP, find, go, NOON, open, pass, PHONE, resize, settle, textOf, use } from './app.ts';
 import { fillScreen, finger, pointer } from './hand.ts';
 
@@ -67,7 +67,10 @@ describe('a name', () => {
     tapOn(find('.sky [data-part=wind]'));
     expect([isTipShown(), S.page]).toEqual([true, null]);
     await pass(5000);
+    // A click retargeted to the common ancestor of a chip and the paint has no command.
     tapOn(find('.sky svg'));
+    expect(S.page).toBeNull();
+    tapOn(find('.sky g[role=button]'));
     expect([isTipShown(), S.page]).toEqual([false, 'windgram']);
     await pass(1000);
   });

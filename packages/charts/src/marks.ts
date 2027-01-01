@@ -24,7 +24,7 @@ export function lineAt({ h }: Paper, x: number, texts: readonly Area[]): string 
   return starts.map((from, i) => timeLine(x, crossed[i]?.[1] ?? h - GROUND_ROW, from)).join('');
 }
 /** The place of the values above the chart: the current time, and their height. */
-export const cursor = ({ y }: Paper, x: number, z: number): string => ring(x, y(z));
+export const cursor = ({ y, hits }: Paper, x: number, z: number): string => ring(x, y(z), hits);
 
 /** Up to this hour the wind is on the right of the time line, later on the left. */
 const TURNS_AT = 13.2;

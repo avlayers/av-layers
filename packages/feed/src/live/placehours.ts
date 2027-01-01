@@ -109,9 +109,14 @@ export function createPlaceHours({ api, requests, runs, weeks, clockOf, few = FE
       `${nameOf({ run, moment })}|${cell}`,
       async signal => {
         const grid = nativeGrid(build)!;
-        const { lat, lon } = centreOf(grid, cellAt(grid, place)!);
-        const [now, next] = [moment.now.id, moment.next.id];
-        const frames = await loadCell(api, build, { lat, lon, frames: [...new Set([now, next])], signal });
+        const now = moment.now.id;
+        const next = moment.next.id;
+        const frames = await loadCell(api, build, {
+          ...centreOf(grid, cellAt(grid, place)!),
+          frames: now === next ? [now] : [now, next],
+          signal,
+          terrain: 'model'
+        });
         if (isExcluded(frames)) runs.leaveOut(run, place);
         const [a, b] = [now, next].map(id => frames.find(frame => frame.id === id));
         return a && b ? { now: a, next: b } : blank('failed');

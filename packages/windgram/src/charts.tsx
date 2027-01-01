@@ -1,10 +1,11 @@
 // Mounts the Windgram or the Sounding of @av/charts in an element of the page: the values line above it, and pointer, touch and keyboard.
 
 import { render } from 'preact';
-import { useMemo } from 'preact/hooks';
+import { perObject } from '@av/air/cache';
 import { clamp } from '@av/air/math';
 import { AirValues, cameraAt, climbText, EDGE, GUTTER, heightText, hourRow, scaleOf, SCALE_H, sky, sounding, touchedAt, type Shown } from '@av/charts';
 import { dayOf, heldTo, hourOf, isInDay, nearestHour, noonOf } from '@av/feed';
+import type { Hits } from '@av/sky/svg';
 import { heights } from '@av/tokens';
 import { Svg } from '@av/ui';
 import type { ChartView } from './view.ts';
@@ -68,7 +69,7 @@ interface Position { readonly t: number; readonly z: number | null }
 const drawnHeight = (kind: Kind, { h, shown }: ChartFrame) => h - heights.values - (kind === 'windgram' && shown.span === 1 ? SCALE_H : 0);
 const isDrawn = ({ view, shown }: ChartFrame, t: number) =>
   dayOf(t) >= shown.from && dayOf(t) < shown.from + shown.span && isInDay(view.hours, hourOf(t));
-const cameraOf = ({ view, shown, w }: { readonly view: Pick<ChartView, 'hours' | 'days'> } & Pick<ChartFrame, 'shown' | 'w'>) => cameraAt(view, { open: 1, shown, w, day: shown.from, hour: 0 });
+const cameraOf = perObject(({ view, shown, w }: ChartFrame) => cameraAt(view, { open: 1, shown, w, day: shown.from, hour: 0 }));
 
 function Chart({ kind, frame, t, z, pointed, note, openDay }: {
   readonly kind: Kind; readonly frame: ChartFrame; readonly t: number; readonly z: number;
@@ -77,9 +78,10 @@ function Chart({ kind, frame, t, z, pointed, note, openDay }: {
   const { view, shown, w, dayLabel } = frame, h = drawnHeight(kind, frame);
   const at = { t: pointed?.t ?? t, z: pointed?.z ?? z };
   const isWindgram = kind === 'windgram', isOneDay = shown.span === 1;
-  const art = isWindgram ? sky(view, { t, z, w, h, open: 1, shown, change: null }) : { still: sounding(view, { t, z, w, h }), now: '' };
-  const { hours, days } = view;
-  const camera = useMemo(() => cameraOf({ view: { hours, days }, shown, w }), [hours, days, shown, w]);
+  const hits: Hits = [];
+  const size = { t, z, w, h, hits };
+  const art = isWindgram ? sky(view, { ...size, open: 1, shown, change: null }) : { still: sounding(view, size), now: '' };
+  const camera = isWindgram && !isOneDay && cameraOf(frame);
   return <>
     <div class="values">
       <div>
@@ -91,10 +93,10 @@ function Chart({ kind, frame, t, z, pointed, note, openDay }: {
       {view.isAirspaceUnknown && <em>Airspace ?</em>}
     </div>
     <div class="wg-drawing">
-      <Svg of={art.still} />
+      <Svg of={art.still} hits={hits} />
       {art.now && <Svg of={art.now} />}
       {isWindgram && isOneDay && <Svg of={hourRow(view.hours, isDrawn(frame, t) ? hourOf(t) : null, w)} />}
-      {isWindgram && !isOneDay && Array.from({ length: shown.span }, (_, i) => shown.from + i).filter(day => view.days.includes(day)).map(day =>
+      {camera && view.days.filter(day => day >= shown.from && day < shown.from + shown.span).map(day =>
         <button key={day} type="button" class="wg-day" aria-label={dayLabel?.(day) ?? view.dayText(day)} style={{ left: `${camera.leftOf(day)}px`, width: `${camera.wide}px` }}
           onClick={event => {
             // The button goes with its day.
@@ -105,15 +107,13 @@ function Chart({ kind, frame, t, z, pointed, note, openDay }: {
   </>;
 }
 
-const LABELS: Readonly<Record<Kind, string>> = { windgram: 'Windgram', sounding: 'Sounding' };
-
 /** `statusNow` is the live region that reads the values line out, while this chart is the one that does. */
 export function mountChart(kind: Kind, host: HTMLElement, statusNow: () => HTMLElement | null, cursor: Cursor, actions: ChartActions): MountedChart {
   let frame: ChartFrame | null = null;
   /** What arrived during a drag. The scale of heights must not move under a finger. */
   let waiting: ChartFrame | null = null;
   let pointed: Position | null = null, note: string | null = null;
-  let drag: { readonly id: number; readonly x: number; readonly y: number; readonly pans: boolean; moved: boolean } | null = null;
+  let drag: { readonly id: number; readonly x: number; readonly y: number; readonly pans: boolean; readonly hit: SVGElement | null; readonly taps: number; moved: boolean } | null = null;
   /** The position of each finger across, px. */
   const touches = new Map<number, number>();
   const edges = (): readonly [left: number, right: number] => [Math.min(...touches.values()), Math.max(...touches.values())];
@@ -122,22 +122,27 @@ export function mountChart(kind: Kind, host: HTMLElement, statusNow: () => HTMLE
   const isWindgram = kind === 'windgram';
 
   host.tabIndex = 0;
-  host.setAttribute('role', 'group');
-  host.setAttribute('aria-label', LABELS[kind]);
+  host.role = 'group';
+  host.ariaLabel = isWindgram ? 'Windgram' : 'Sounding';
   host.setAttribute('aria-keyshortcuts', 'ArrowLeft ArrowRight ArrowUp ArrowDown Home End Escape');
 
   const timeIn = ({ t, shown, view }: ChartFrame) => t ?? view.snap(noonOf(shown.from));
   const paint = () => {
     if (!frame) return;
     host.dataset.look = frame.dark ? 'dark' : 'light';
+    const focused = host.ownerDocument.activeElement as SVGElement | null;
+    const keepFocus = focused?.hasAttribute('data-act') && host.contains(focused);
     render(<Chart kind={kind} frame={frame} t={timeIn(frame)} z={cursor.z ?? frame.view.spot.alt} pointed={pointed} note={note} openDay={actions.openDay} />, host);
-    if (pointed || drag?.moved) return;
+    if (focused && keepFocus && focused !== host.ownerDocument.activeElement) {
+      (focused.isConnected ? focused : host).focus({ preventScroll: true });
+    }
+    const status = statusNow();
+    if (!status || pointed || drag?.moved) return;
     const t = timeIn(frame), values = [...host.querySelectorAll('.values > div > *, .values > em')].map(part => part.textContent!.replace(/\s+/g, ' ').trim());
     const { view } = frame, facts = view.factsAt(t), { climb: unit, height } = view.format.units;
     const lift = facts?.top == null || !facts.climb ? [] : [`Top of lift ${heightText(view, facts.top, facts.hour)} ${height}, climb ${climbText(view.format, facts.climb, facts.hour)} ${unit}`];
     const said = [`${view.dayText(dayOf(t)).replace('★ ', '')} ${view.clockText(t)}`, ...lift, ...values].join(', ');
-    const status = statusNow();
-    if (status && status.textContent !== said) status.textContent = said;
+    if (status.textContent !== said) status.textContent = said;
   };
 
   const positionOf = (event: MouseEvent): Position | null => {
@@ -160,18 +165,24 @@ export function mountChart(kind: Kind, host: HTMLElement, statusNow: () => HTMLE
     paint();
   };
   const capture = (id: number) => { try { host.setPointerCapture(id); } catch { /* the pointer has gone */ } };
-  const press = (target: Element) => {
-    const act = target.closest('[data-act]')?.getAttribute('data-act');
-    if (act === 'above') { cursor.above = !cursor.above; actions.above?.(cursor.above); actions.moved(); return true; }
-    if (!act?.startsWith('zone:')) return false;
-    note = target.closest('[data-hold]')?.getAttribute('data-hold') ?? null;
-    paint();
-    return true;
+  const press = (hit: SVGElement) => {
+    const { act, hold } = hit.dataset;
+    if (act === 'above') {
+      cursor.above = !cursor.above;
+      actions.above?.(cursor.above);
+      actions.moved();
+    } else if (act?.startsWith('zone:')) {
+      note = hold ?? null;
+      paint();
+    }
   };
+  // A captured pointer sends its trailing click and dblclick to the host. Only two chart taps can open a day.
+  let chartTaps = 0;
   const release = () => {
+    const moved = drag?.moved;
     drag = null;
     if (waiting) { frame = waiting; waiting = null; }
-    paint();
+    if (moved) paint();
   };
   const dayAt = (event: MouseEvent) => dayOf(positionOf(event)?.t ?? noonOf(frame!.shown.from));
   /** Whether the event has become a change of the days. */
@@ -186,6 +197,8 @@ export function mountChart(kind: Kind, host: HTMLElement, statusNow: () => HTMLE
   };
 
   host.addEventListener('pointerdown', event => {
+    const taps = chartTaps;
+    chartTaps = 0;
     if (event.pointerType === 'touch') {
       // The first finger of a touch: one that lifted elsewhere is gone.
       if (event.isPrimary) touches.clear();
@@ -202,7 +215,7 @@ export function mountChart(kind: Kind, host: HTMLElement, statusNow: () => HTMLE
     const target = event.target as Element, drawing = target.closest('.wg-drawing');
     if (event.isPrimary === false || event.button !== 0 || !drawing || target.closest('.wg-day')) return;
     const pans = event.pointerType === 'touch' && !target.closest('[data-grip]') && getComputedStyle(drawing).touchAction.includes('pan-y');
-    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, pans, moved: false };
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, pans, taps, hit: target.closest<SVGElement>('[data-act]'), moved: false };
     capture(event.pointerId);
   }, { signal });
   host.addEventListener('pointermove', event => {
@@ -236,15 +249,24 @@ export function mountChart(kind: Kind, host: HTMLElement, statusNow: () => HTMLE
   host.addEventListener('pointerup', event => {
     lift(event);
     if (drag?.id !== event.pointerId) return;
-    const isTap = !drag.moved;
+    const { moved, hit, taps } = drag;
     release();
+    if (moved) return;
     const pressed = document.elementFromPoint?.(event.clientX, event.clientY) ?? event.target as Element;
-    if (isTap && !press(host.contains(pressed) ? pressed : event.target as Element)) pick(event);
+    // Do not open a chip that moved under the finger during a redraw.
+    if (!host.contains(pressed) || pressed.closest<SVGElement>('[data-act]') !== hit) return;
+    if (hit) press(hit);
+    else { chartTaps = taps + 1; pick(event); }
   }, { signal });
   host.addEventListener('pointercancel', event => { lift(event); if (drag?.id === event.pointerId) release(); }, { signal });
   host.addEventListener('pointerleave', () => { if (pointed) { pointed = null; paint(); } }, { signal });
+  host.addEventListener('click', event => {
+    // Assistive activation. The pointer already acted on release.
+    const hit = (event.target as Element).closest<SVGElement>('[data-act]');
+    if (!event.detail && hit) press(hit);
+  }, { signal });
   host.addEventListener('dblclick', event => {
-    if (isWindgram && frame && frame.shown.span > 1 && !(event.target as Element).closest('.wg-day')) actions.openDay?.(dayAt(event));
+    if (isWindgram && frame && frame.shown.span > 1 && chartTaps >= 2) actions.openDay?.(dayAt(event));
   }, { signal });
   host.addEventListener('wheel', event => {
     if (!isWindgram || !frame || (!event.altKey && !event.ctrlKey) || Math.abs(event.deltaY) < 4) return;
@@ -255,6 +277,12 @@ export function mountChart(kind: Kind, host: HTMLElement, statusNow: () => HTMLE
   host.addEventListener('keydown', event => {
     if (!frame || event.altKey || event.ctrlKey || event.metaKey || (event.target as Element).closest('.wg-day')) return;
     const { view, shown } = frame;
+    const hit = (event.target as Element).closest<SVGElement>('[data-act]');
+    if (hit && (event.key === 'Enter' || event.key === ' ')) {
+      event.preventDefault();
+      if (!event.repeat) press(hit);
+      return;
+    }
     if (event.key === 'Escape') {
       if (cursor.z === null && !note) return;
       cursor.z = note = null;

@@ -1,5 +1,5 @@
 /** Winds over a view: at one height for the map, and at several heights over a place. */
-import type { WindDataSource } from '@av/client/wind';
+import type { WindSampler } from '@av/client/wind';
 import { STATUS_NO_LIFT } from '@av/contracts/layers';
 import { WIND_HEIGHTS, WIND_MSL_HEIGHTS } from '@av/contracts/wind-data';
 import { latLon, windFromColumns, type AreaWind, type Box, type LatLon } from '@av/pilot';
@@ -24,7 +24,7 @@ type Datum = 'agl' | 'msl';
 
 /** The wind at a height, for drawing: places within about 200 m have the same one. */
 export function windReader(
-  source: WindDataSource,
+  source: WindSampler,
   height: Height,
   datum: Datum = 'agl'
 ): (lat: number, lon: number) => MaybeWind {
@@ -36,7 +36,7 @@ export function windReader(
   };
 }
 /** The wind exactly at a place. */
-function windOver(source: WindDataSource, lat: number, lon: number, height: Height | 'lift'): Wind | null {
+function windOver(source: WindSampler, lat: number, lon: number, height: Height | 'lift'): Wind | null {
   const { u, v } = source.sample(lat, lon, height);
   return u === null || v === null ? null : [u, v];
 }
@@ -58,7 +58,7 @@ export interface Winds {
 export type WindsAt = (lat: number, lon: number) => Winds | null;
 /** The winds at `heights` above the ground of the tiles, m. */
 export const windsFrom =
-  (source: WindDataSource, heights: readonly number[]): WindsAt =>
+  (source: WindSampler, heights: readonly number[]): WindsAt =>
   (lat, lon) => {
     const ground = source.groundAt(lat, lon);
     const low = windOver(source, lat, lon, 'surface');
@@ -116,15 +116,17 @@ function mixed(below: MaybeWind, above: MaybeWind, share: number): MaybeWind {
   return share > 0.5 ? above : below;
 }
 type Loaded = Omit<WindField, 'from'>;
+type Screen = Parameters<WindSampler['load']>[0]['screen'];
 type Load = (
   maps: MapSource,
   mapView: MapView,
   isAveraged: boolean,
-  how: readonly [AbortSignal, Hold]
+  how: readonly [AbortSignal, Hold],
+  screen?: Screen
 ) => Promise<Loaded | Blank>;
 /** Above the sea: the wind has a value above this height. Between served heights it is that of the closer one, which must be above the ground. */
 const floorOver =
-  (source: WindDataSource) =>
+  (source: WindSampler) =>
   (x: number, y: number): number | null => {
     const { lat, lon } = latLon([x, y]);
     const ground = source.groundAt(lat, lon);
@@ -134,8 +136,13 @@ const floorOver =
   };
 const loadAt =
   ({ low, high, share }: Heights, datum: Datum): Load =>
-  async (maps, mapView, isAveraged, [signal, hold]) => {
-    const source = await maps.winds(mapView, { height: low, reference: datum, isAveraged }, signal, hold);
+  async (maps, mapView, isAveraged, [signal, hold], screen) => {
+    const source = await maps.winds(
+      mapView,
+      { height: low, reference: datum, isAveraged, ...(screen && { screen }) },
+      signal,
+      hold
+    );
     if (!source) return blank('failed');
     /* averaged sources know their ground only with the terrain; the wind is drawn without it */
     await Promise.all([
@@ -205,6 +212,10 @@ export function windAtHeight(
   const { frame, view } = seen.value;
   const grid = nativeGrid(frame.run.build);
   const isAveraged = grid !== undefined && mayAverage(grid, view, step);
+  const read = async (signal: AbortSignal, hold: Hold, screen?: Screen) => {
+    const loaded = await load(maps, seen.value, isAveraged, [signal, hold], screen);
+    return isBlank(loaded) ? loaded : { ...loaded, from: frame.run };
+  };
   return maps.read<WindField>({
     kind: 'wind',
     blend: true,
@@ -212,10 +223,12 @@ export function windAtHeight(
     view,
     keepNeighbour: true,
     what: isAveraged ? `${what}/mean` : what,
-    load: async (signal, hold) => {
-      const loaded = await load(maps, seen.value, isAveraged, [signal, hold]);
-      return isBlank(loaded) ? loaded : { ...loaded, from: frame.run };
-    },
+    load: (signal, hold) => read(signal, hold),
+    first:
+      !isAveraged && !frame.run.isStored && height.kind === 'surface'
+        ? (signal, hold, fill) =>
+            read(signal, hold, { south: latLon([0, box[3]]).lat, north: latLon([0, box[1]]).lat, fill })
+        : undefined,
     max: MAX_CACHED,
     repeat: () => windAtHeight(maps, height, ms, box, choice, step)
   });

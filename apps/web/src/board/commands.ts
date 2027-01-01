@@ -1,5 +1,5 @@
 /** Commands of the list of launches. */
-import { act, beforeDraw, define, hourOf, isWide, moveList, openPane, S } from '@av/state';
+import { update, act, beforeDraw, define, hourOf, isWide, moveList, openPane, S } from '@av/state';
 import { spotById } from '../places/known.ts';
 import { openSpot } from '../places/open.ts';
 import { keepOrder, startList } from './rows.ts';
@@ -17,16 +17,16 @@ define({
     }
     startList();
     kept.top = 0;
-    if (isWide()) S.hasList = !S.hasList;
+    if (isWide()) update(S, { hasList: !S.hasList });
     else openPane('board');
   },
   list(which) {
-    S.board = which === 'view' ? 'view' : 'saved';
+    update(S, { board: which === 'view' ? 'view' : 'saved' });
     startList();
   },
   /** Seven days or the hours of one day in each row. */
   'list-week'() {
-    S.week = !S.week;
+    update(S, { week: !S.week });
   },
   /** Opens a launch on a day of the week: `id,day`. */
   cell(text) {

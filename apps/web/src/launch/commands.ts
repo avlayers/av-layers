@@ -1,5 +1,6 @@
 /** Commands for the pages of a launch. */
 import {
+  update,
   act,
   define,
   showSection,
@@ -31,12 +32,12 @@ define({
       return;
     }
     const page = named(LAUNCH_PAGES, name);
-    if (S.pane === 'launch' && S.page === page && !isPaneBeside()) S.tall = true;
+    if (S.pane === 'launch' && S.page === page && !isPaneBeside()) update(S, { tall: true });
     showSection(page);
   },
   /** The number of days in the windgram. */
   span(days) {
-    S.span = SPANS.find(count => count === Number(days)) ?? 1;
+    update(S, { span: SPANS.find(count => count === Number(days)) ?? 1 });
     if (!isWide()) showSection('windgram');
   }
 });

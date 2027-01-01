@@ -1,5 +1,6 @@
 /** All charts of the open launch in two or three columns, in place of the map. */
 import type { ComponentChildren } from 'preact';
+import type { Hits } from '@av/sky/svg';
 import type { Spot } from '@av/pilot';
 import { assess, frame, listWidth, S, type LaunchPage } from '@av/state/view';
 import { IconButton, Svg } from '@av/ui';
@@ -33,9 +34,10 @@ export const WideHead = ({ spot, full }: { readonly spot: Spot; readonly full: b
     )}
   </LaunchHead>
 );
-export const Picture = ({ spot, w, h }: { readonly spot: Spot; readonly w: number; readonly h: number }) => (
-  <Svg of={picture(spot, S.t, assess(spot, S.t), { w, h, id: 'wide' })} />
-);
+export function Picture({ spot, w, h }: { readonly spot: Spot; readonly w: number; readonly h: number }) {
+  const hits: Hits = [];
+  return <Svg of={picture(spot, S.t, assess(spot, S.t), { w, h, id: 'wide', hits })} hits={hits} />;
+}
 interface ColumnProps {
   readonly spot: Spot;
   readonly w: number;

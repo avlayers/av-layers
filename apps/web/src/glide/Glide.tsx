@@ -13,7 +13,7 @@ import './days.ts';
 import { Dials, Face } from './dials.tsx';
 import { glideNow, type GlideNow } from './model.ts';
 import './onmap.ts';
-import { glideProfile, glideWingArt } from './profile.ts';
+import { glideProfile } from './profile.ts';
 import { glideGround } from './start.ts';
 import { glideReason, lengthText } from './texts.ts';
 import { GlideValues } from './Values.tsx';
@@ -58,13 +58,14 @@ function Pictures({ line, now, w }: { readonly line: Line; readonly now: GlideNo
   const { start, map, zones } = now;
   const land = { start, relief: map.relief, zones };
   const h = pictureHeight();
+  const { svg, hits, wing } = glideProfile(line, land, w, h);
   useBeat();
   return (
     <>
       <GlideValues now={now} line={line} />
-      <div class="glide-picture" data-slide={`glide:${w}`} {...asWing(line)}>
-        <Svg of={glideProfile(line, land, w, h)} />
-        <Svg of={glideWingArt(line, land, S.glide.along ?? 0, w, h)} />
+      <div class="glide-picture" data-slide={`glide:${w}`}>
+        <Svg of={svg} hits={hits} surface={asWing(line)} />
+        <Svg of={wing(S.glide.along ?? 0)} />
       </div>
     </>
   );

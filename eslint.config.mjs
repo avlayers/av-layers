@@ -77,7 +77,7 @@ const NOT_FROM_PACKAGES = ['**/apps/**', '**/scripts/**'];
 const STATE_WRITES = {
   selector:
     'CallExpression[callee.object.name="Object"][callee.property.name="assign"]:matches([arguments.0.name="S"], [arguments.0.object.name="S"])',
-  message: 'Use assign() of @av/state, which checks the types.'
+  message: 'Use update() of @av/state so the patch is checked and published.'
 };
 
 export default tseslint.config(
@@ -151,6 +151,13 @@ export default tseslint.config(
     files: ['apps/web/**/*.{ts,tsx}'],
     ignores: ['apps/web/test/parity/**'],
     rules: { 'no-restricted-imports': ['error', { patterns: NO_V1 }] }
+  },
+  {
+    files: ['apps/web/src/**/*.ts'],
+    ignores: ['**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: [...NO_V1, '@av/state/testing'] }]
+    }
   },
   {
     files: ['apps/preview/**/*.{ts,tsx}'],

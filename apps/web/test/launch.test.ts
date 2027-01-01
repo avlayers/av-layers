@@ -16,7 +16,7 @@ import {
   limitsNow,
   S,
   viewBars
-} from '@av/state';
+} from '@av/state/testing';
 import { momentOf } from '@av/charts';
 import { blow, QUIET } from '../../../packages/pilot/test/noon.ts';
 import { partText } from '../src/launch/parts.ts';

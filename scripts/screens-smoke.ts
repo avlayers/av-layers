@@ -212,7 +212,7 @@ async function checkOn(size: (typeof SIZES)[number], browser: Browser, url: stri
       const warning = page.locator('.values [data-act^="route-at:"]').first();
       const metres = (await warning.getAttribute('data-act'))!.split(':')[1];
       await warning.locator('.sign').tap();
-      await page.locator(`.route-side[aria-valuenow="${metres}"]`).waitFor();
+      await page.locator(`.route-side [role=slider][aria-valuenow="${metres}"]`).waitFor();
     }
   }
   await page.close();

@@ -17,7 +17,7 @@ import {
   type Settled,
   type Spot
 } from '@av/pilot';
-import { beat, clockNow, drawNow, lastHour, msOf, render, S, timeText } from '@av/state';
+import { beat, clockNow, drawNow, lastHour, msOf, render, S, timeText } from '@av/state/testing';
 import { blow, noon } from '../../../packages/pilot/test/noon.ts';
 import * as files from '../src/dom/files.ts';
 import { mapStage } from '../src/map/stage.ts';
@@ -361,7 +361,7 @@ it('withholds landing and post-stall times when headwind stops the wing', async 
     const [head, legs, goal] = [textOf('.head small')!, textsOf('.leg time'), textOf('[data-id="turn-3"] span')];
     const [warns, shot] = [textsOf('.values button span'), routeText()!];
     await go(`route-at:${Math.round(routeNow()!.metres * 0.6)}`);
-    const slider = find('.route-side[role=slider]').getAttribute('aria-valuetext');
+    const slider = find('.route-side [role=slider]').getAttribute('aria-valuetext');
     const wing = [textOf('.values b'), slider, nameOf('[data-id=wing]'), selectedPlace()?.t];
     S.route.along = null;
     await go('show:pickup');

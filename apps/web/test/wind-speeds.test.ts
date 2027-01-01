@@ -1,7 +1,7 @@
 /** Wind speeds on the barbs of the map, alone or with values of a coloured layer. */
 import { expect, it } from 'vitest';
 import { LOADING, ready, type Feed } from '@av/feed';
-import { clockNow, S } from '@av/state';
+import { clockNow, S } from '@av/state/testing';
 import { mapStyle } from '@av/tokens';
 import { mapStage } from '../src/map/stage.ts';
 import { changed, FROM, go, NOON, open, settle, use } from './app.ts';

@@ -64,11 +64,11 @@ describe('a tap', () => {
     const acts: string[] = [];
     const off = watch(name => acts.push(name));
     /* a drag on the picture changes the hour, a tap opens the day */
-    finger(find('[data-slide=turn]')).down(200, 700).to(230, 700).to(260, 700).up();
+    finger(find('[data-slide=turn] g[role=button]')).down(200, 700).to(230, 700).to(260, 700).up();
     await pass(120);
-    find('[data-slide=turn]').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    find('[data-slide=turn] g[role=button]').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
     expect([hourOf(S.t), acts]).toEqual([NOON + 2, []]);
-    finger(find('[data-slide=turn]')).down(200, 700).up();
+    finger(find('[data-slide=turn] g[role=button]')).down(200, 700).up();
     off();
     expect(acts).toEqual(['page']);
   });
@@ -146,12 +146,14 @@ describe('a tap', () => {
     expect(S.pane).toBe('launch');
     map.up();
     const click = (): boolean =>
-      find('.sky').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+      find('.sky g[role=button]').dispatchEvent(
+        new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })
+      );
     click();
     expect(S.page).toBeNull();
     await pass(LATE_MS);
-    pointer(find('.sky'), 'pointerdown', 200, 600);
-    pointer(find('.sky'), 'pointerup', 200, 600);
+    pointer(find('.sky g[role=button]'), 'pointerdown', 200, 600);
+    pointer(find('.sky g[role=button]'), 'pointerup', 200, 600);
     click();
     expect(S.page).toBe('windgram');
   });

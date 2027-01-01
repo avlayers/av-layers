@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { valueOf } from '@av/feed';
 import { distance, kmh, passingAt, wayReason, xy, type Pos } from '@av/pilot';
 import { climbAt } from '@av/air';
-import { assessNow, clockNow, format, hourOf, S } from '@av/state';
+import { assessNow, clockNow, format, hourOf, S } from '@av/state/testing';
 import { readLink, writeLink } from '@av/state/link';
 import { rows, type Row } from '../src/board/rows.ts';
 import { drawnColours } from '../src/map/colours.ts';
@@ -123,13 +123,11 @@ describe('the wing', () => {
     const keep = (): number => Math.round((S.route.along! / metres) * 40) / 40;
     S.route.along = metres / 2;
     await settle();
-    profile().focus();
-    profile().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    const slider = find('.route-side [role=slider]');
+    slider.focus();
+    slider.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
     await settle();
-    expect([keep(), profile().getAttribute('aria-valuetext')]).toEqual([
-      0.525,
-      expect.stringMatching(/ km, \d\d:\d\d$/)
-    ]);
+    expect([keep(), slider.getAttribute('aria-valuetext')]).toEqual([0.525, expect.stringMatching(/ km, \d\d:\d\d$/)]);
     const stage = mapStage()!;
     const [x, y] = stage.at(...line()[1]!);
     finger(wingMark()).down(100, 100).to(120, 120).to(x, y).up();

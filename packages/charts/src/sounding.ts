@@ -2,7 +2,7 @@
 import { NAMES, paintColumn, shapes, type Column } from '@av/sky';
 import { RULES, type Air } from '@av/air';
 import { f } from '@av/air/math';
-import { drawing, group, path, placed, rect, words } from '@av/sky/svg';
+import { drawing, group, path, placed, rect, words, type Hits } from '@av/sky/svg';
 import { chartIcons } from '@av/tokens/icons';
 import { artAt } from '@av/ui';
 import { axisButton } from './axis.ts';
@@ -51,16 +51,17 @@ function triggerArt({ format }: View, { temp, at: [x, y] }: NonNullable<Column['
 }
 
 interface SoundingStyle {
+  readonly hits?: Hits;
   readonly t: number;
   /** Height of the values, m above the sea. */
   readonly z: number;
   readonly w: number;
   readonly h: number;
 }
-export function sounding(view: View, { t, z, w, h }: SoundingStyle): string {
+export function sounding(view: View, { t, z, w, h, hits }: SoundingStyle): string {
   const { spot, place, format } = view;
   const air = view.airAt(t);
-  const paper = paperOf(view, w, h);
+  const paper = paperOf(view, w, h, hits);
   const { y, scale } = paper;
   const right = w - WINDS;
   const { behind, before } = emptySky(paper, t, 'sounding', right);
@@ -96,6 +97,6 @@ export function sounding(view: View, { t, z, w, h }: SoundingStyle): string {
   return drawing(
     'sky-art',
     { width: w, height: h, label },
-    parts.join('') + axisButton(paper, GUTTER) + ring(GUTTER, +at)
+    parts.join('') + axisButton(paper) + ring(GUTTER, +at, hits)
   );
 }

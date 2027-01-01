@@ -3,7 +3,7 @@ import type { Airspace } from '@av/feed';
 import { isRestrictive, isUnder, limitsOver, type Pos } from '@av/pilot';
 import { zoneWords } from '@av/charts';
 import { clamp, f, minBy } from '@av/air/math';
-import { group, path, rect, widthOf, words } from '@av/sky/svg';
+import { path, widthOf, words, type Hit } from '@av/sky/svg';
 import { format, placeText, type Command } from '@av/state';
 
 /** A place on a line: metres from its start, and the ground there, m above the sea. */
@@ -92,6 +92,7 @@ function cutsOf(zone: Airspace, line: readonly Along[], paper: Paper): readonly 
 }
 /** The name of a zone in a picture, which opens it, and the space it takes, px. */
 export interface ZoneName {
+  readonly hit: Hit;
   readonly art: string;
   readonly left: number;
   readonly right: number;
@@ -105,14 +106,15 @@ function nameAt({ zone, piece, text, wide }: Cut, middle: number, bottom: number
   const base = bottom - TEXT.high + TEXT.base;
   const act: Command = `zone:${zone.id};${placeText(middleOf(piece).at)}`;
   return {
-    art: group('tap', rect('touch', box) + words('airspace-name', middle, base, text, look), { act, hold: zone.name }),
-    left: middle - wide / 2,
+    hit: { box, act, key: `${act}:${piece[0]!.metres}`, label: zone.name },
+    art: words('airspace-name', middle, base, text, look),
+    left: box.x,
     right: middle + wide / 2,
     top: bottom - TEXT.high,
     bottom
   };
 }
-const isInside = ({ band: { wide, top, low }, ...cut }: Cut): boolean => wide > cut.wide && low - top > TEXT.high;
+const isInside = ({ band, wide }: Cut): boolean => band.wide > wide && band.low - band.top > TEXT.high;
 const nameIn = (cut: Cut): ZoneName => nameAt(cut, cut.band.left + cut.band.wide / 2, cut.band.low);
 /** A name above a band that is too small for it, or below. */
 function namesBeside(cut: Cut, { w, h }: Paper): readonly ZoneName[] {

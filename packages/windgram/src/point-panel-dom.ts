@@ -1,7 +1,5 @@
 // Builds the point windgram panel: chart host, status lines, readout, and the bar (the view switch, Models, key).
 
-import { bindAccessibleHost } from './windgram-live-readout.ts';
-
 /** Creates an element with an optional class and text. */
 function elementFactory(owner: Document) {
   return <K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] => {
@@ -44,7 +42,13 @@ export function buildPointPanel(owner: Document, container: HTMLElement, idPrefi
 
   const srReadout = node('p', 'sr-only');
   srReadout.id = `${idPrefix}-readout`;
-  bindAccessibleHost(meteogramHost, srReadout, 'Meteogram. Use arrow keys to change hours.');
+  srReadout.role = 'status';
+  srReadout.ariaLive = 'polite';
+  srReadout.ariaAtomic = 'true';
+  meteogramHost.tabIndex = 0;
+  meteogramHost.role = 'group';
+  meteogramHost.ariaLabel = 'Meteogram. Use arrow keys to change hours.';
+  meteogramHost.setAttribute('aria-describedby', srReadout.id);
 
   // The bar: the view switch, Models and the key.
   const bar = node('div', 'av-windgram-bar');

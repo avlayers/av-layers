@@ -15,7 +15,7 @@ import { Stage } from '@av/map';
 import { kmh } from '@av/pilot';
 import { perObject } from '@av/air/cache';
 import { compass, polar } from '@av/air/math';
-import { clockNow, invalidate, S } from '@av/state';
+import { clockNow, invalidate, S } from '@av/state/testing';
 import { drawn, land, landNames, mapStyle } from '@av/tokens';
 import { drawnColours } from '../src/map/colours.ts';
 import { valueReader, windNow } from '../src/map/fields.ts';

@@ -8,7 +8,7 @@ import { OFFLINE_PRODUCT } from '@av/contracts/fixture-product';
 import { createApp } from '../src/index';
 import * as windData from '../src/wind-data';
 import { frameLayout, windChunk, windFrame } from '../src/wind-data';
-import { binaryRead } from '../src/resources';
+import { binaryRead, inFlightAllocationBytes, reserveAllocation, reserveOptionalAllocation } from '../src/resources';
 import { apiRequest, bodyOf, encodeJson, gate, limiter, r2Object, requestMetrics, waitContext, workerEnv } from './api-env';
 
 type Local = { root: string; manifest: ManifestV5; dispose(): Promise<void> };
@@ -547,4 +547,89 @@ it('serves bounded frame packs with exact range reads and handles checksum failu
   expect(fallbackRes.status).toBe(200);
   expect(new Uint8Array(await fallbackRes.arrayBuffer())).toEqual(parts[5]!);
   expect(missing.get.mock.calls.filter(([, options]) => Boolean(options?.range))).toHaveLength(1);
+});
+it('overlaps the native wind index with its range and waits for both before returning bytes', async () => {
+  const store = bucket(), held = gate(), canceled = new AbortController();
+  const shared = through(store, (object, key) => key.endsWith('wind-0.idx') ? heldBody(object, held.released) : object);
+  const waits: Promise<unknown>[] = [];
+  const track = { waitUntil(work: Promise<unknown>) { waits.push(work); } };
+  await frameOf(shared);
+  const firstWaiter = chunkOf(shared, 'wind', 0, entry(), track, canceled.signal);
+  let finished = false;
+  const pending = chunkOf(shared, 'wind', 0).then(chunk => { finished = true; return chunk; });
+  try {
+    await waitFor(() => expect(rangeReads(store)).toHaveLength(1));
+    // Let the range owner finish before the last reader joins. The index is still held.
+    await Promise.race(waits);
+    const metrics = requestMetrics();
+    const late = chunkOf(shared, 'wind', 0, entry(), { ...ctx, metrics });
+    await waitFor(() => expect(metrics.coalesced).toBe(1));
+    canceled.abort();
+    await expect(firstWaiter).rejects.toMatchObject({ name: 'AbortError' });
+    expect(finished).toBe(false);
+    held.release();
+    expect(await late).toEqual(await pending);
+  } finally { held.release(); }
+  const first = await pending;
+  expect(first).toEqual(await chunkOf(shared, 'wind', 0));
+  expect(store.reads).toHaveLength(5);
+});
+
+it('keeps an early wind range private when the index fails and lets another reader retry', async () => {
+  const store = bucket(), held = gate();
+  let broken = true;
+  const shared = through(store, async (object, key) => {
+    if (!broken || !key.endsWith('wind-0.idx')) return object;
+    await held.released;
+    return flipped(object);
+  });
+  const work: Promise<unknown>[] = [];
+  const read = expect(chunkOf(shared, 'wind', 0, entry(), { waitUntil(task) { work.push(task); } }))
+    .rejects.toMatchObject({ code: 'publication-invalid' });
+  try { await waitFor(() => expect(rangeReads(store)).toHaveLength(1)); } finally { held.release(); }
+  await read;
+  await Promise.all(work);
+  broken = false;
+  expect((await chunkOf(shared, 'wind', 0)).length).toBeGreaterThan(0);
+  expect(rangeReads(store)).toHaveLength(2);
+});
+
+it('skips the range on a missing index when the optional memory share is full', async () => {
+  const store = bucket();
+  const shared = through(store, (object, key) => key.endsWith('wind-0.idx') ? null : object);
+  const release = reserveOptionalAllocation(8 * 1024 * 1024)!;
+  try {
+    await expect(chunkOf(shared, 'wind', 0)).rejects.toMatchObject({ code: 'publication-incomplete' });
+    expect(rangeReads(store)).toHaveLength(0);
+  } finally { release(); }
+});
+
+it('keeps enough space for the wind body when only one range fits', async () => {
+  const store = bucket();
+  await frameOf(store.bucket);
+  const bytes = (await chunkOf(bucket().bucket, 'wind', 0)).length;
+  const before = inFlightAllocationBytes();
+  const release = reserveAllocation(32 * 1024 * 1024 - before - Math.ceil(bytes * 1.5));
+  try { expect(await chunkOf(store.bucket, 'wind', 0)).toHaveLength(bytes); }
+  finally { release(); }
+  expect(inFlightAllocationBytes()).toBe(before);
+});
+
+it('abandons both queued reads when the last cold wind caller leaves', async () => {
+  const store = bucket(), held = gate(), cancel = new AbortController();
+  await frameOf(store.bucket);
+  const occupied = Array.from({ length: 32 }, (_, i) => binaryRead(store.bucket, `held-${i}`, async () => {
+    await held.released;
+    return Uint8Array.of(1);
+  }, ctx));
+  const work: Promise<unknown>[] = [];
+  const pending = chunkOf(store.bucket, 'wind', 0, entry(), { waitUntil(task) { work.push(task); } }, cancel.signal);
+  try {
+    await waitFor(() => expect(work.length).toBeGreaterThan(0));
+    cancel.abort();
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+  } finally { held.release(); }
+  await Promise.all([...occupied, ...work]);
+  expect(store.reads).toHaveLength(2);
+  expect(await chunkOf(store.bucket, 'wind', 0)).toHaveLength(rangeReads(store)[0]!.length!);
 });

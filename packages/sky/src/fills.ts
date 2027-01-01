@@ -1,12 +1,6 @@
-/** Fills, clips and controls for the larger drawings, on their own so that an app starts without them. */
+/** Fills and clips for the larger drawings, on their own so that an app starts without them. */
 import { f } from '@av/air/math';
-import { asSlider, attributes, circle, escapeText, rounded, type Data, type SliderValue } from './elements.ts';
-
-/** A part that is dragged, or moved with the arrow keys. `slide` names its slider (apps/web/src/dom/touch.ts). */
-export function control(name: string, content: string, value: SliderValue, data: Data): string {
-  const slider = Object.entries(asSlider(value)).map(([key, is]) => ` ${key}="${escapeText(String(is))}"`);
-  return `<g${attributes(name, data)}${slider.join('')}>${content}</g>`;
-}
+import { attributes, circle, escapeText, rounded, type Data } from './elements.ts';
 
 /** A colour of a gradient: its class, its place from 0 to 1, and data. */
 export type Stop = readonly [name: string, share: number, data?: Data];
@@ -26,16 +20,17 @@ export function gradient(id: string, stops: readonly Stop[], line?: Line): strin
   const colours = stops.map(
     ([name, share, data = {}]) => `<stop${attributes(name, data)} offset="${rounded(share)}"/>`
   );
-  return `<defs><linearGradient id="${id}"${units} x1="${f(x1)}" x2="${f(x2)}" y1="${f(y1)}" y2="${f(y2)}">${colours.join('')}</linearGradient></defs>`;
+  return `<defs><linearGradient id="${escapeText(id)}"${units} x1="${f(x1)}" x2="${f(x2)}" y1="${f(y1)}" y2="${f(y2)}">${colours.join('')}</linearGradient></defs>`;
 }
 
 /** A pattern of dots in two offset rows. An element uses it with its id as `fill`. */
 export function dots(id: string, gap: number): string {
   const art = circle('dot', gap / 2, gap / 2, 0.9) + circle('dot', gap * 1.5, gap * 1.5, 0.9);
-  return `<defs><pattern id="${id}" width="${gap * 2}" height="${gap * 2}" patternUnits="userSpaceOnUse">${art}</pattern></defs>`;
+  return `<defs><pattern id="${escapeText(id)}" width="${gap * 2}" height="${gap * 2}" patternUnits="userSpaceOnUse">${art}</pattern></defs>`;
 }
 /** A blur by px across and down. An element uses it with its id as `filter`. */
 export const blur = (id: string, x: number, y: number): string =>
-  `<defs><filter id="${id}" x="0" y="0" width="1" height="1"><feGaussianBlur stdDeviation="${f(x)} ${f(y)}"/></filter></defs>`;
+  `<defs><filter id="${escapeText(id)}" x="0" y="0" width="1" height="1"><feGaussianBlur stdDeviation="${f(x)} ${f(y)}"/></filter></defs>`;
 /** A clip shape. An element uses it with its id as `clip`. */
-export const clipShape = (id: string, shape: string): string => `<defs><clipPath id="${id}">${shape}</clipPath></defs>`;
+export const clipShape = (id: string, shape: string): string =>
+  `<defs><clipPath id="${escapeText(id)}">${shape}</clipPath></defs>`;

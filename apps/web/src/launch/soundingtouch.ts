@@ -1,7 +1,7 @@
 /** A touch on the sounding: the height it picks for the values above it, and what is there. */
 import type { Spot } from '@av/pilot';
 import { clamp } from '@av/air/math';
-import { beat, cursorOver, dayOf, format, hourOf, S, splitCommand, wholeHour } from '@av/state';
+import { update, beat, cursorOver, dayOf, format, hourOf, S, splitCommand, wholeHour } from '@av/state';
 import { explainedAt, touchedAt, type View } from '@av/charts';
 import { explain, rollback, slider } from '../dom/touch.ts';
 import { viewOf } from '../paint/view.ts';
@@ -17,11 +17,12 @@ slider('column', {
   snapshot: () => rollback(S, 'probe'),
   step(by, arg) {
     if (S.site)
-      S.probe = clamp(cursorOver(S.site) + by * format().turns.height, ...heightRange(viewOf(S.site), Number(arg)));
+      update(S, {
+        probe: clamp(cursorOver(S.site) + by * format().turns.height, ...heightRange(viewOf(S.site), Number(arg)))
+      });
   },
   move({ y, arg }) {
-    if (S.site) S.probe = heightIn(S.site, y, Number(arg));
-    beat();
+    if (S.site) update(S, { probe: heightIn(S.site, y, Number(arg)) }, beat);
   }
 });
 /** What is at the height under a finger that is held, which moves nothing. */

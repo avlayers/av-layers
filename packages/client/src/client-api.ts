@@ -191,6 +191,10 @@ function pointPath(build: PinnedBuild, route: 'sample' | 'samples' | 'profile'):
   return `${runPath(build.manifest)}/${route}`;
 }
 
+function pointQuery({ lat, lon }: GeoPoint, frame: string, layers: readonly LayerId[]) {
+  return new URLSearchParams({ lat: String(lat), lon: String(lon), frame, layers: layers.join(',') });
+}
+
 export class ForecastClient {
   readonly baseUrl: string;
   private readonly fetchImpl: typeof fetch;
@@ -421,12 +425,7 @@ export class ForecastClient {
     if (build.expiresAtMs <= (request.now ?? this.now())) throw new ExpiredBuildError(build.manifest.expiresAt);
     validatePoint(request);
     const { expectedFrames, layers, frameQuery } = sampleSelection(build, request);
-    const params = new URLSearchParams({
-      lat: String(request.lat),
-      lon: String(request.lon),
-      frame: frameQuery,
-      layers: layers.join(',')
-    });
+    const params = pointQuery(request, frameQuery, layers);
     const path = `${pointPath(build, 'sample')}?${params}`;
     const parsed = await this.getJson('sample', path, request.signal, value => admit(() => sampleResponseV5Schema.safeParse(projectKnownResponse(value, build.publication)), 'sample response does not match contract schema'), request.priority);
     if (build.expiresAtMs <= this.now()) throw new ExpiredBuildError(build.manifest.expiresAt);
@@ -437,7 +436,7 @@ export class ForecastClient {
     return payload;
   }
 
-  async profile(build: PinnedBuild, request: SampleRequest): Promise<ProfileResponse> {
+  async profile(build: PinnedBuild, request: SampleRequest & { terrain?: 'model' }): Promise<ProfileResponse> {
     assertNotExpired(build.manifest.expiresAt, request.now ?? this.now());
     validatePoint(request);
     const native = build.manifest.surfaces.find(surface => surface.kind === 'native');
@@ -445,8 +444,15 @@ export class ForecastClient {
     const { expectedFrames, layers, frameQuery } = sampleSelection(build, request, native.layers, 1, false);
     if (layers.some(layer => !native.layers.includes(layer))) throw new RangeError('Profile layers must belong to the native surface');
     if (estimateProfileResponseBytes(expectedFrames.length, native.profiles.levelCount, layers.length) > MAX_POINT_RESPONSE_BYTES) throw new RangeError('Selected profile response exceeds byte budget');
-    const params = new URLSearchParams({ lat: String(request.lat), lon: String(request.lon), frame: frameQuery, layers: layers.join(',') });
-    const parsed = await this.getJson('profile', `${pointPath(build, 'profile')}?${params}`, request.signal, value => profileResponseSchema.safeParse(value), request.priority);
+    const params = pointQuery(request, frameQuery, layers);
+    if (request.terrain) params.set('terrain', request.terrain);
+    const read = () => this.getJson('profile', `${pointPath(build, 'profile')}?${params}`, request.signal, value => profileResponseSchema.safeParse(value), request.priority);
+    const parsed = await read().catch(error => {
+      // An older Worker rejects unknown query parameters.
+      if (!request.terrain || !(error instanceof ApiError && error.status === 400 && error.code === 'invalid-query')) throw error;
+      params.delete('terrain');
+      return read();
+    });
     assertNotExpired(build.manifest.expiresAt, this.now());
     if (!parsed.success) throw new InvalidApiResponseError('profile response does not match contract schema');
     const payload = parsed.data;

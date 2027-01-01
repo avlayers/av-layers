@@ -29,8 +29,8 @@ const zone = (from: number, to: number, low: number, high: number, id = 'one'): 
   hours: unserved('airspace-hours')
 });
 const namesOf = (...zones: readonly Airspace[]) =>
-  airspaceAlong(line, zones, paper).names.map(({ art, left, right, bottom }) => ({
-    id: /zone:(\w+)/.exec(art)![1],
+  airspaceAlong(line, zones, paper).names.map(({ hit, left, right, bottom }) => ({
+    id: /zone:(\w+)/.exec('act' in hit ? hit.act : '')![1],
     middle: Math.round((left + right) / 2),
     bottom
   }));

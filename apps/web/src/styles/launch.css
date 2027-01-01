@@ -79,11 +79,18 @@
     width: 100%;
     line-height: 0;
   }
-  .sky[data-act] {
+  .sky-days,
+  .sky-names {
+    transform: var(--days, none);
+  }
+  .sky-names {
+    opacity: var(--names, 1);
+  }
+  .sky[data-slide='turn'] {
     cursor: pointer;
   }
   .sky svg,
-  .story svg[role='img'] {
+  .story svg[role] {
     max-width: 100%;
   }
   .picture-wait {

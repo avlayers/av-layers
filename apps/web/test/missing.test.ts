@@ -15,7 +15,7 @@ import {
   launchBars,
   S,
   viewBars
-} from '@av/state';
+} from '@av/state/testing';
 import { momentOf, windBetween } from '@av/charts';
 import { fromRun } from '../../../packages/feed/src/standin.ts';
 import { noon, QUIET } from '../../../packages/pilot/test/noon.ts';

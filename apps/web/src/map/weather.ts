@@ -1,4 +1,5 @@
 /** The coloured layer and weather overlays share the first forecast download. */
+import { drawConvergence } from './convergence.ts';
 import { drawColours } from './colours.ts';
 import { valueOf, type Field, type Reading } from '@av/feed';
 import { gridStep, isCovering, placesOver, strokeOn, type Places, type Stage } from '@av/map';
@@ -15,6 +16,7 @@ import { mapHour } from './tools.ts';
 
 export const WEATHER = { drawWeather, drawColours };
 function drawWeather(stage: Stage, style: MapStyle): void {
+  drawConvergence(stage);
   const t = mapHour();
   if (S.map.cloud) drawClouds(stage, fieldAt('cover', t));
   if (S.map.rain) drawRain(stage, fieldAt('rain', t), fieldAt('storm', t));

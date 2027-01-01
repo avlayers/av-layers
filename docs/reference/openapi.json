@@ -4082,6 +4082,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "terrain",
+            "required": false,
+            "schema": {
+              "const": "model",
+              "type": "string"
+            }
           }
         ],
         "responses": {

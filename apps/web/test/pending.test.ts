@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { blank, LOADING, ready } from '@av/feed';
-import { assessHour, launchHour, S } from '@av/state';
+import { assessHour, launchHour, S } from '@av/state/testing';
 import { updateLaunches } from '../src/map/launches.ts';
 import { changed, open, use } from './app.ts';
 

@@ -2,8 +2,8 @@
 import { limitsOver, pointName } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { f, minBy, towards } from '@av/air/math';
-import { circle, control, drawing, path, placed, words } from '@av/sky/svg';
-import { format, S, type Command } from '@av/state';
+import { asSlider, circle, drawing, path, placed, words, type Hits } from '@av/sky/svg';
+import { format, S } from '@av/state';
 import { liftStep } from '@av/tokens';
 import { limitText, skySheet } from '@av/charts';
 import { bandOver, middleOf } from '../paint/zones.ts';
@@ -49,12 +49,13 @@ function skyArt({ lift: { top, climb }, w, h, y }: Paper): string {
   return skySheet('zone-sky', w, h) + lift;
 }
 /** Every zone. A tap selects it. */
-const zonesArt = (paper: Paper): string =>
+const zonesArt = (paper: Paper, hits: Hits): string =>
   paper.cut.zones
-    .flatMap(crossed => {
+    .map(crossed => {
       const { zone, pieces } = crossed;
-      const is = { zone: zone.kind, open: crossed === paper.open, act: `zone-pick:${zone.id}` satisfies Command };
-      return pieces.map(piece => path('zone-cut tap', bandOver(zone, piece, paper).d, is));
+      const d = pieces.map(piece => bandOver(zone, piece, paper).d).join('');
+      hits.push({ d, act: `zone-pick:${zone.id}`, label: zone.name });
+      return path('zone-cut', d, { zone: zone.kind, open: crossed === paper.open });
     })
     .join('');
 /** The ground, and the place in the middle of the cut. */
@@ -125,35 +126,40 @@ function topArt(paper: Paper, limits: readonly Written[]): string {
 /** Length of the needle, px. */
 const NEEDLE = 19;
 /** The directions of both ends, and a compass that turns the cut. */
-function compassArt({ w, h }: Paper): string {
+function compassArt({ w, h }: Paper, hits: Hits): string {
   const { azimuth } = S.zone!;
   const [there, back] = [pointName(azimuth), pointName(azimuth + 180)];
   const [east, north] = towards(azimuth, NEEDLE);
+  const x = 33;
+  const y = 34;
+  const r = 26;
   const art =
-    circle('compass', 0, 0, 26) +
+    circle('compass', 0, 0, r) +
     path('compass-north', 'M0 -25l4.5 7h-9z') +
     path('cut-needle', `M${f(-east)} ${f(north)}L${f(east)} ${f(-north)}`) +
     circle('cut-needle-tip', east, -north, 5.5) +
     circle('cut-needle-hub', 0, 0, 2.6);
-  const value = {
+  const value = asSlider({
     label: 'Direction of the section',
     now: azimuth,
     range: [0, 360],
     text: `${back} to ${there}`
-  } as const;
+  });
+  hits.push({ slide: 'azimuth', value, box: { x: x - r, y: y - r, width: 2 * r, height: 2 * r, round: r } });
   return (
     words('number', 8, h - 8, back, { size: 'sm', on: 'ground' }) +
     words('number', w - 8, h - 8, there, { size: 'sm', on: 'ground', anchor: 'end' }) +
-    placed({ x: 33, y: 34 }, control('grip', art, value, { slide: 'azimuth' }))
+    placed({ x, y }, art)
   );
 }
-export function cutPicture(cut: Cut, w: number, h: number): string {
+export function cutPicture(cut: Cut, w: number, h: number) {
+  const hits: Hits = [];
   const paper = paperOf(cut, w, h);
   const limits = limitsOf(paper);
   const parts = [
-    skyArt(paper) + zonesArt(paper) + groundArt(paper),
+    skyArt(paper) + zonesArt(paper, hits) + groundArt(paper),
     ...limits.map(written),
-    topArt(paper, limits) + compassArt(paper)
+    topArt(paper, limits) + compassArt(paper, hits)
   ];
-  return drawing('', { width: w, height: h, label: 'Airspace cross-section' }, parts.join(''));
+  return { of: drawing('', { width: w, height: h, label: 'Airspace cross-section' }, parts.join('')), hits };
 }

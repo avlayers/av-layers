@@ -7,7 +7,7 @@ import type { ChartAirspace } from './airspace-limit.ts';
 import { mountChart, type Cursor, type MountedChart } from './charts.tsx';
 import type { PointData } from './point-data.ts';
 import { launchRelief, type GroundAlong } from './launch-relief.ts';
-import { formatShortDayLabel } from './point-view-mode.ts';
+import { formatShortDayLabel } from './internal-meteo.ts';
 import { createPointView, type ChartLaunch, type PointView } from './view.ts';
 import type { WindgramTheme } from './windgram-theme.ts';
 

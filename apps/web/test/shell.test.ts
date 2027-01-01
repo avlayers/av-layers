@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { blank } from '@av/feed';
-import { isCommand, S, watch } from '@av/state';
+import { isCommand, S, watch } from '@av/state/testing';
 import { borrowSettings, ownValue } from '@av/state/store';
 import { KEYS } from '../src/pages/more/Keys.tsx';
 import { SCREENS } from './screens.ts';
@@ -93,8 +93,10 @@ describe('the focus', () => {
     for (const name of ['map', 'glide', 'layers', 'zone', 'guide topic']) {
       await open(...SCREENS[name]!, 'over:wind');
       const part = has('.page') ? '.page ' : '';
-      const slides = findAll(`${part}[role=slider][tabindex="0"]`).map(
-        ({ dataset }) => `[data-slide="${dataset['slide']}"]`
+      const slides = findAll(`${part}[role=slider][tabindex="0"]`).map(el =>
+        el.dataset['slide']
+          ? `[data-slide="${el.dataset['slide']}"]`
+          : `[data-slide="${el.closest<HTMLElement>('[data-slide]')!.dataset['slide']}"] [role=slider]`
       );
       expect(slides.length, name).toBeGreaterThan(0);
       for (const slide of slides) {
@@ -225,7 +227,8 @@ describe('a key', () => {
     await press('п', { code: 'KeyG' });
     expect(S.pane).toBe('glide');
     await open('open:elfer');
-    focus('.sky');
+    focus('.sky g[role=button][tabindex="0"]');
+    expect(focused()?.closest('.sky')).toBeTruthy();
     await press('Enter');
     expect(S.page).toBe('windgram');
   });

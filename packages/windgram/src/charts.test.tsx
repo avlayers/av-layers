@@ -4,7 +4,7 @@ import type { PointFrame } from '@av/client';
 import { fixture, forecastOf, merged, point } from '~tests/windgram-harness.ts';
 import { UNKNOWN_AIRSPACE, type ChartAirspace } from './airspace-limit.ts';
 import { mountChart, type Cursor, type MountedChart } from './charts.tsx';
-import { heightText, scaleOf } from '@av/charts';
+import { heightText, scaleOf, sky, sounding } from '@av/charts';
 import { launchRelief } from './launch-relief.ts';
 import { createPointView } from './view.ts';
 
@@ -31,12 +31,16 @@ beforeEach(() => {
   cursor = { z: null, above: false };
   chart = mountChart('windgram', host, () => status, cursor, actions);
 });
-afterEach(() => { chart.dispose(); document.body.replaceChildren(); vi.clearAllMocks(); });
+afterEach(() => { chart.dispose(); document.body.replaceChildren(); vi.resetAllMocks(); });
 
 const drawing = () => host.querySelector('.wg-drawing')!;
 const values = () => host.querySelector('.values')!.textContent;
 const pointer = (type: string, x: number, y: number, over: PointerEventInit = {}, target: Element = drawing()) =>
   target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, isPrimary: true, pointerType: 'mouse', clientX: x, clientY: y, ...over }));
+const zone = (name: string): ChartAirspace => ({ tag: 'CTA', name, kind: 'ctl', cls: 'D', floor: { m: 2400, text: '2,400 m' }, ceiling: null });
+const chips = () => [...drawing().querySelectorAll<SVGElement>('[data-act^="zone:"]')];
+const keyOn = (hit: Element, key: string, repeat = false) =>
+  hit.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key, repeat }));
 const tap = (target: Element, x = 200, y = 150) => { pointer('pointerdown', x, y, {}, target); pointer('pointerup', x, y, {}, target); };
 
 it('paints the days once while a finger scrubs, and picks each hour once', () => {
@@ -107,10 +111,8 @@ it('opens a day when two fingers spread, and goes back to the days when they pin
 });
 
 it('writes the name of an airspace that is tapped on the values line, until the next tap', () => {
-  const limit = (m: number, text: string) => ({ m, text });
-  const airspace: readonly ChartAirspace[] = [{ tag: 'CTA', name: 'Auckland CTA', kind: 'ctl', cls: 'D', floor: limit(2400, '2,400 m'), ceiling: null }];
-  draw({ view: seen({ airspace }) });
-  const plain = values(), chip = drawing().querySelector('.zone-chip')!;
+  draw({ view: seen({ airspace: [zone('Auckland CTA')] }) });
+  const plain = values(), chip = chips()[0]!;
   tap(chip);
   expect(values()).toBe('Auckland CTA, from 2400 m MSL');
   expect(status.textContent).toContain('Auckland CTA');
@@ -119,6 +121,139 @@ it('writes the name of an airspace that is tapped on the values line, until the 
   tap(chip);
   host.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   expect(values()).toBe(plain);
+});
+
+it.each(['windgram', 'sounding'] as const)('keeps the %s controls focused and named across time, height and size changes', kind => {
+  chart.dispose();
+  chart = mountChart(kind, host, () => status, cursor, actions);
+  const name = 'CTA <1> &amp; "north"', airspace = [zone(name)];
+  const redraw = (w: number) => draw({ view: seen({ airspace, above: cursor.above }), w, t: noon + 1 });
+  draw({ view: seen({ airspace }) });
+  const axis = () => drawing().querySelector<SVGElement>('[data-act=above]')!;
+  const scale = axis(), chip = chips()[0]!;
+  for (const hit of [scale, chip]) {
+    expect(hit.closest('svg')!.getAttribute('role')).toBe('group');
+    expect(hit.closest('[aria-hidden=true]')).toBeNull();
+    expect([hit.getAttribute('role'), hit.getAttribute('tabindex')]).toEqual(['button', '0']);
+  }
+  // The launch page probes both edges of a 44 px touch target.
+  expect(Number(scale.getAttribute('width'))).toBeGreaterThanOrEqual(44);
+  expect(scale.getAttribute('aria-label')).toBe('Heights MSL');
+  expect(chip.getAttribute('aria-label')).toBe(`${name}, from 2400 m MSL`);
+  scale.focus();
+  keyOn(scale, 'Enter');
+  keyOn(scale, 'Enter', true);
+  redraw(530);
+  expect(actions.moved).toHaveBeenCalledOnce();
+  expect(axis()).toBe(scale);
+  expect(document.activeElement).toBe(scale);
+  expect(scale.getAttribute('aria-label')).toBe('Heights AGL');
+  keyOn(scale, ' ');
+  expect(cursor.above).toBe(false);
+  expect(actions.moved).toHaveBeenCalledTimes(2);
+  chip.focus();
+  redraw(510);
+  expect(chips()[0]).toBe(chip);
+  expect(document.activeElement).toBe(chip);
+  const plate = drawing().querySelector('.zone-plate')!;
+  for (const attr of ['x', 'y', 'width', 'height', 'rx'])
+    expect(Number(chip.getAttribute(attr))).toBeCloseTo(Number(plate.getAttribute(attr)), 1);
+  keyOn(chip, ' ');
+  expect(values()).toBe(chip.getAttribute('aria-label'));
+  keyOn(chip, 'Escape');
+  expect(values()).not.toContain(name);
+  chip.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }));
+  expect(values()).toContain(name);
+  draw();
+  expect(document.activeElement).toBe(host);
+});
+
+it('ignores a changed target, a cancelled tap and the click after a pointer release', () => {
+  const a = zone('A'), b = zone('B');
+  draw({ view: seen({ airspace: [a, b, b] }) });
+  const first = chips()[0]!;
+  expect(new Set(chips().map(hit => hit.dataset.act)).size).toBe(3);
+  first.focus();
+  pointer('pointerdown', 200, 150, {}, first);
+  draw({ view: seen({ airspace: [b, a] }) });
+  expect(chips()[1]).toBe(first);
+  expect(document.activeElement).toBe(first);
+  pointer('pointerup', 200, 150, {}, chips()[0]!);
+  pointer('pointerdown', 200, 150, {}, first);
+  draw({ view: seen({ airspace: [b] }) });
+  pointer('pointerup', 200, 150, {}, chips()[0]!);
+  expect(values()).not.toContain('from 2400');
+  expect(actions.pick).not.toHaveBeenCalled();
+  const axis = drawing().querySelector('[data-act=above]')!;
+  pointer('pointerdown', 12, 80, {}, axis);
+  pointer('pointercancel', 12, 80, {}, axis);
+  pointer('pointerup', 12, 80, {}, axis);
+  expect(cursor.above).toBe(false);
+  tap(axis, 12, 80);
+  axis.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+  expect(cursor.above).toBe(true);
+  expect(actions.moved).toHaveBeenCalledOnce();
+});
+
+it.each(['windgram', 'sounding'] as const)('keeps the %s ring under the finger while the page can scroll', kind => {
+  chart.dispose();
+  chart = mountChart(kind, host, () => status, cursor, actions);
+  draw();
+  const grip = () => drawing().querySelector<SVGCircleElement>('circle[data-grip]')!;
+  const ring = grip();
+  expect(ring.closest('[aria-hidden=true]')).toBeNull();
+  expect(ring.getAttribute('r')).toBe('20');
+  const before = ring.getAttribute('cy');
+  cursor.z = 2600;
+  draw({ t: noon + 1, w: 500 });
+  expect(grip()).toBe(ring);
+  expect(ring.getAttribute('cy')).not.toBe(before);
+  const visible = drawing().querySelector('circle.cursor')!;
+  for (const name of ['cx', 'cy']) expect(Number(ring.getAttribute(name))).toBeCloseTo(Number(visible.getAttribute(name)), 1);
+  const style = vi.spyOn(window, 'getComputedStyle').mockReturnValue({ touchAction: 'pan-y' } as CSSStyleDeclaration);
+  const touch = { pointerType: 'touch' };
+  pointer('pointerdown', 165, 165, touch, ring);
+  pointer('pointermove', 165, 220, touch);
+  pointer('pointerup', 165, 220, touch);
+  expect(cursor.z).not.toBe(2600);
+  expect(actions.moved).toHaveBeenCalledOnce();
+  expect(grip()).toBe(ring);
+  style.mockRestore();
+});
+
+it('opens a day only after two chart taps, including when pointer capture directs clicks to the host', () => {
+  draw({ view: seen({ airspace: [zone('CTA')] }), shown: { from: day, span: 3 } });
+  const axis = drawing().querySelector('[data-act=above]')!;
+  const twice = (first: Element, second = first) => {
+    const click = (type: string, detail: number) => host.dispatchEvent(new MouseEvent(type, { bubbles: true, detail, clientX: 90, clientY: 140 }));
+    tap(first); click('click', 1);
+    tap(second); click('click', 2); click('dblclick', 2);
+  };
+  twice(axis);
+  expect(actions.moved).toHaveBeenCalledTimes(2);
+  expect(cursor.above).toBe(false);
+  twice(chips()[0]!);
+  expect(values()).toContain('CTA');
+  expect(actions.pick).not.toHaveBeenCalled();
+  twice(axis, drawing());
+  expect(actions.openDay).not.toHaveBeenCalled();
+  twice(drawing());
+  expect(actions.openDay).toHaveBeenCalledExactlyOnceWith(day);
+});
+
+it('keeps labels in serialized art and actions only in mounted controls', () => {
+  const shown = { from: day, span: 1 } as const;
+  const view = seen({ airspace: [zone('A & B')] });
+  const size = { t: noon, z: 1600, w: W, h: H };
+  const { still, now } = sky(view, { ...size, open: 1, shown, change: null });
+  for (const art of [still + now, sounding(view, size)]) {
+    expect(art).not.toContain('data-act=');
+    expect(art).not.toContain('data-grip=');
+    expect(art).toContain('data-hold="A &amp; B, from 2400 m MSL"');
+  }
+  draw({ view, shown });
+  expect(drawing().querySelectorAll('[data-act]')).toHaveLength(2);
+  expect(drawing().querySelector('[aria-hidden=true] [data-act]')).toBeNull();
 });
 
 it('says on the values line that airspace did not load', () => {
@@ -169,9 +304,8 @@ it('takes the new forecast when a second finger ends a drag', () => {
 });
 
 it('keeps the name of an airspace while the mouse is on its chip', () => {
-  const airspace: readonly ChartAirspace[] = [{ tag: 'CTA', name: 'Auckland CTA', kind: 'ctl', cls: 'D', floor: { m: 2400, text: '2,400 m' }, ceiling: null }];
-  draw({ view: seen({ airspace }) });
-  const chip = drawing().querySelector('.zone-chip')!;
+  draw({ view: seen({ airspace: [zone('Auckland CTA')] }) });
+  const chip = chips()[0]!;
   tap(chip);
   pointer('pointermove', 201, 151, {}, chip);
   expect(values()).toContain('Auckland CTA');

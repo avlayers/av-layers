@@ -2,7 +2,7 @@
 import { expect, it, vi } from 'vitest';
 import { ready, type Feed } from '@av/feed';
 import { Flow } from '@av/map';
-import { S } from '@av/state';
+import { S } from '@av/state/testing';
 import { mapStage } from '../src/map/stage.ts';
 import { changed, FROM, NOON, open, pass, settle, use } from './app.ts';
 import { inkOn } from './pens.ts';

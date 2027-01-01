@@ -52,12 +52,12 @@ function areaArt({ scale: { hi }, w }: Paper, { zone, limits, isOnGround, top, f
   const edge = isOnGround && limits[1] >= hi ? null : limit;
   return shapes.zoneArt(zone.kind, { x: GUTTER, width: w - GUTTER, top, foot, edge });
 }
-function chipArt({ view }: Paper, { zone, limits, isOnGround, text, chip: [left, top, right] }: Roof): string {
+function chipArt({ view, hits }: Paper, { zone, limits, isOnGround, text, chip: [left, top, right] }: Roof): string {
   const plate = { x: left, y: top, width: right - left, height: CHIP.high, round: 6 };
   const art =
     rect('zone-plate', plate, { zone: zone.kind }) +
     words('on-zone', (left + right) / 2, top + CHIP.base, text, { size: 'sm', anchor: 'middle' });
-  return zoneChip(view.format, zone, limits, isOnGround, art);
+  return zoneChip(view.format, zone, limits, isOnGround, art, { hits, box: plate });
 }
 export const roofAreas = (paper: Paper, roofs: readonly Roof[]): string =>
   roofs.map(roof => areaArt(paper, roof)).join('');

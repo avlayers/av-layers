@@ -1,12 +1,12 @@
 /** Commands of the airspace page. */
 import { valueOf } from '@av/feed';
 import { compass } from '@av/air/math';
-import { define, openPane, positionIn, render, S } from '@av/state';
+import { update, define, openPane, positionIn, S } from '@av/state';
 import { rollback, slider } from '../dom/touch.ts';
 import { cutNow, zoneIn } from './cut.ts';
 
 const pick = (id: string): void => {
-  if (S.zone) S.zone = { ...S.zone, id };
+  if (S.zone) update(S, { zone: { ...S.zone, id } });
 };
 define({
   /** `id;x,y`: opens the cut through a zone over a position, or without one over the open place. */
@@ -14,7 +14,7 @@ define({
     const [id = '', place] = text.split(';');
     const at = place ? positionIn(place) : S.site?.at;
     if (!at) return;
-    S.zone = { at, azimuth: S.zone?.azimuth ?? 0, id };
+    update(S, { zone: { at, azimuth: S.zone?.azimuth ?? 0, id } });
     openPane('zone');
   },
   'zone-pick': pick,
@@ -29,13 +29,12 @@ define({
 /** The cut turns in steps of this angle, degrees. */
 const TURN = 15;
 export const turnTo = (degrees: number): void => {
-  if (S.zone) S.zone = { ...S.zone, azimuth: (Math.round(degrees / TURN) * TURN + 360) % 360 };
+  if (S.zone) update(S, { zone: { ...S.zone, azimuth: (Math.round(degrees / TURN) * TURN + 360) % 360 } });
 };
 slider('azimuth', {
   snapshot: () => rollback(S, 'zone'),
   move({ x, y }) {
     turnTo(compass(x - 0.5, 0.5 - y));
-    render();
   },
   step: by => turnTo((S.zone?.azimuth ?? 0) + by * TURN)
 });

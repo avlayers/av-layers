@@ -76,7 +76,7 @@ export const ROUTES = {
       polar: z.optional(z.enum(XC_POLARS)),
       speed: z.optional(shortQuery), name: z.optional(textQuery), ground: z.optional(shortQuery)
     })),
-  profile: route('Sample', `${runRoot}/profile`, run, located),
+  profile: route('Sample', `${runRoot}/profile`, run, z.extend(located, { terrain: z.optional(z.literal('model')) })),
   transect: route('Sample', `${runRoot}/transect`, run, z.object({ points: z.string(), frame: z.optional(param), columns: z.optional(z.string()) })),
   paletteJson: route(null, '/v1/palettes/:id.json', z.object({ id: param }), none),
   paletteSvg: route(null, '/v1/palettes/:id.svg', z.object({ id: param }), none),

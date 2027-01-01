@@ -107,10 +107,18 @@ function zonesFor(airspace: readonly ChartAirspace[], hours: readonly PublishedF
     if (limit.fl === undefined) return { metres: limit.m, overGround: limit.agl ?? false };
     return { metres: hours.length ? pick(...hours.map(hour => limitHeightM(limit, hour))) : limit.m, overGround: false, level: limit.fl };
   };
-  return airspace.filter(zone => !zone.unknown).map(({ tag, name = tag, kind, cls, floor, ceiling }, i) => ({
-    id: String(i), name, kind, cls, rings: [], hours: ready(''),
-    floor: bound(floor, 0, Math.min), ceiling: bound(ceiling, Infinity, Math.max),
-  }));
+  // A chip keeps its identity when the list changes order. Point airspace has no source ID.
+  const counts = new Map<string, number>();
+  const limit = (edge: ChartLimit | null) => edge && [edge.fl, edge.m, edge.agl];
+  return airspace.filter(zone => !zone.unknown).map(({ tag, name = tag, kind, cls, floor, ceiling }) => {
+    const key = JSON.stringify([name, kind, cls, limit(floor), limit(ceiling)]);
+    const copy = counts.get(key) ?? 0;
+    counts.set(key, copy + 1);
+    return {
+      id: `${key}:${copy}`, name, kind, cls, rings: [], hours: ready(''),
+      floor: bound(floor, 0, Math.min), ceiling: bound(ceiling, Infinity, Math.max),
+    };
+  });
 }
 
 /** Returns the view of each input. What did not change keeps its identity, so the charts paint a day once. */

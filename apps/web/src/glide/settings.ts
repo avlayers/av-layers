@@ -1,7 +1,7 @@
 /** The settings of a glide, with what a dial shows of each, and the height at the start, which is also dragged on the picture. */
 import { compact, GLIDE_RANGES, WING_RANGES, type ValueRange } from '@av/pilot';
 import { clamp, stepped } from '@av/air/math';
-import { define, format, glideWing, named, render, S, type GlideSettings } from '@av/state';
+import { update, define, format, glideWing, named, S, type GlideSettings } from '@av/state';
 import type { IconRef } from '@av/tokens/icons';
 import { DIAL_PX, inSteps, rollback, slider } from '../dom/touch.ts';
 import { glideStart } from './start.ts';
@@ -22,7 +22,7 @@ interface Dial {
 /** Changes the settings of the glide. Those of a link do not replace the ones of the pilot. */
 function refit(change: Partial<GlideSettings>): void {
   const holder = S.glide.wing ? S.glide : S;
-  holder.wing = { ...glideWing(S), ...change };
+  update(holder, { wing: { ...glideWing(S), ...change } });
 }
 /** The ground at the start, m above the sea, from where on the start has an altitude. Null while heights are AGL, or while it is not known. */
 const groundBelow = (): number | null => (S.above ? null : (glideStart()?.ground ?? null));
@@ -37,8 +37,10 @@ function startAt(metres: number, step?: number, by?: number): void {
   const { low } = format().turns;
   const ground = groundBelow() ?? 0;
   const { from } = S.glide;
-  if (from?.pending) S.glide.from = { at: from.at, spot: from.spot };
-  S.glide.startHeight = clamp(stepped(ground + metres, step ?? low, by, low) - ground, ...GLIDE_RANGES.start);
+  if (from?.pending) update(S.glide, { from: { at: from.at, spot: from.spot } });
+  update(S.glide, {
+    startHeight: clamp(stepped(ground + metres, step ?? low, by, low) - ground, ...GLIDE_RANGES.start)
+  });
 }
 function climbSteps(steps: number): void {
   const by = Math.sign(steps);
@@ -115,7 +117,6 @@ slider('dial', {
   step: (by, id) => DIALS[named(DIAL_IDS, id)].turn(by),
   ...inSteps(DIAL_PX, (steps, id) => {
     DIALS[named(DIAL_IDS, id)].turn(steps);
-    render();
   })
 });
 /** The height moves faster than the finger by this factor. */
@@ -131,7 +132,6 @@ slider('glide-start', {
   },
   move({ dy }) {
     startAt(from - dy * scale * PULL);
-    render();
   },
   step: climbSteps
 });
