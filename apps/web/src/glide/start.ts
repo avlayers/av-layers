@@ -68,12 +68,15 @@ export interface Start {
 /** From this height above the ground the start is in the air, m. */
 const IN_THE_AIR = 100;
 /** A saved name can warn of a closure. A pilot may have renamed it, so it cannot rule one out. */
+export function savedClosure(at: Pos): Spot | undefined {
+  const id = placeId(latLon(at));
+  return S.saved.find(one => one.closed && one.kind === 'launch' && one.id === id);
+}
 function launchUnder({ at, spot }: NonNullable<typeof S.glide.from>): Reading<Spot | null> {
   if (spot && !isBare(spot)) return ready(spot);
   const found = launchAt(at);
   if (valueOf(found)) return found;
-  const id = placeId(latLon(at));
-  const closed = S.saved.find(one => one.closed && one.kind === 'launch' && one.id === id);
+  const closed = savedClosure(at);
   if (closed) return ready(closed);
   if (spot && (spot.closed || found.state === 'ready')) return ready(spot);
   return found.state === 'blank' && S.glide.startHeight >= IN_THE_AIR ? ready(null) : found;

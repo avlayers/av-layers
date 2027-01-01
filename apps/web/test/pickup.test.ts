@@ -1,12 +1,13 @@
 /** The page for the driver: its landing, chosen in a glide, and kept while the linked departure is outside the forecast. */
-import { describe, expect, it, vi } from 'vitest';
-import { blank, clockAt, LOADING, ready, type Feed } from '@av/feed';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { blank, clockAt, LOADING, mapReading, ready, type Feed } from '@av/feed';
 import { bareSpot, kmh, xy } from '@av/pilot';
 import * as state from '@av/state';
 import { S } from '@av/state';
 import { tellMissed } from '../src/places/follow.ts';
 import { linkTo } from '../src/share/send.ts';
-import { changed, find, go, has, open, pass, settle, tap, textOf, use } from './app.ts';
+import { writeBack } from '../src/shell/writeback.ts';
+import { changed, find, go, has, open, pass, root, settle, tap, textOf, use } from './app.ts';
 import { calmWeek } from './weather.ts';
 
 describe('a pickup link', () => {
@@ -227,9 +228,9 @@ describe('a pickup link', () => {
     }
   );
 
-  it.each([true, false])(
-    'holds the driver link until the list resolves and keeps a known closure (pin pending %s)',
-    async pending => {
+  it.each(['pin pending', 'pin ready', 'already open'])(
+    'keeps a known closure and waits for both the launch list and the departure clock (%s)',
+    async phase => {
       const share = vi.fn(async (_data: ShareData) => {});
       vi.stubGlobal('navigator', { share });
       const wind = calmWeek({ from: 270, speed: 25, gust: kmh(25) });
@@ -241,35 +242,75 @@ describe('a pickup link', () => {
         lat: 47.0986,
         lon: 11.3243
       });
-      use(changed({ launches: () => LOADING, spot: () => LOADING }, wind));
+      const resolved = changed(
+        { launches: () => ready([]), spot: phase === 'pin pending' ? () => LOADING : wind.spot },
+        wind
+      );
+      use(phase === 'already open' ? resolved : changed({ launches: () => LOADING }, wind));
       await open();
       S.saved = [closed];
       await go('?site=47.09860,11.32430', 'glide', 'tap:195912,129480', 'glide-tune', 'show:share', 'show:pickup');
-      expect(find<HTMLButtonElement>('[data-act=send-driver]').disabled).toBe(true);
-      await tap('[data-act=send-driver]');
-      expect(share).not.toHaveBeenCalled();
-      expect(linkTo({ toDriver: true })).toBeNull();
-      use(changed({ launches: () => ready([]), spot: pending ? () => LOADING : wind.spot }, wind));
+      const directions = way();
+      if (phase !== 'already open') {
+        expect(find<HTMLButtonElement>('[data-act=send-driver]').disabled).toBe(true);
+        await tap('[data-act=send-driver]');
+        expect(share).not.toHaveBeenCalled();
+        expect(linkTo({ toDriver: true })).toBeNull();
+      }
+      const lack = phase === 'pin pending' ? LOADING : blank('failed');
+      use(changed({ clock: place => ({ ...wind.clock(place), lack }) }, resolved));
       await settle();
       expect(S.glide.from?.spot?.closed).toBe(true);
+      expect(way()).toBe(directions);
+      unavailable();
+      await go('send-driver');
+      expect(share).not.toHaveBeenCalled();
+      use(resolved);
+      await settle();
       expect(find<HTMLButtonElement>('[data-act=send-driver]').disabled).toBe(false);
       await tap('[data-act=send-driver]');
       expect(share).toHaveBeenCalledOnce();
     }
   );
 
-  it('uses the listed tow height when the launch arrives after opening a glide', async () => {
-    const wind = calmWeek();
-    use(changed({ launches: () => LOADING }, wind));
-    await open('?site=47.96510,11.77130', 'glide');
-    expect(linkTo({ toDriver: true })).toBeNull();
-    use(wind);
-    await settle();
-    expect(S.glide.startHeight).toBe(400);
-    const sent = new URLSearchParams(pickupLink());
-    expect(sent.get('glide')).toBe('47.96510,11.77130');
-    expect(sent.get('glidePolar')?.split(',')[2]).toBe('400');
-  });
+  it.each(['late', 'listed', 'edited'])(
+    'keeps a tow field pending through terrain failure and retries without replacing a height edit (%s)',
+    async phase => {
+      const wind = calmWeek();
+      const site = '47.96510,11.77130';
+      const failed = changed(
+        {
+          launches: box => mapReading(wind.launches(box), rows => rows.map(bareSpot)),
+          relief: () => blank('failed'),
+          retry: () => use(wind)
+        },
+        wind
+      );
+      use(phase === 'late' ? changed({ launches: () => LOADING }, wind) : failed);
+      await open(`?site=${site}`);
+      const original = location.href;
+      onTestFinished(() => history.replaceState(history.state, '', original));
+      onTestFinished(writeBack(root, null));
+      await go('glide');
+      expect(linkTo({ toDriver: true })).toBeNull();
+      use(failed);
+      await settle();
+      await pass(500);
+      expect(linkTo({ toDriver: true })).toBeNull();
+      expect(location.href).toBe(original);
+      if (phase === 'edited') await go('dial:startHeight,3');
+      const expected = phase === 'edited' ? S.glide.startHeight : 400;
+      if (phase === 'edited') expect(expected).toBeGreaterThan(10);
+      await tap('.nothing [data-act=retry]');
+      await pass(500);
+      expect(S.glide.startHeight).toBe(expected);
+      for (const address of [location.search, pickupLink()]) {
+        const params = new URLSearchParams(address);
+        expect(params.get('glide')).toBe(site);
+        expect(params.get('glidePolar')?.split(',')[2]).toBe(String(expected));
+      }
+    }
+  );
 
   it.each(['missing', 'failed', 'waiting', 'known', 'still', 'area', 'path'])(
     'reports the wind used along a glide to the driver (%s)',

@@ -37,7 +37,7 @@ function startAt(metres: number, step?: number, by?: number): void {
   const { low } = format().turns;
   const ground = groundBelow() ?? 0;
   const { from } = S.glide;
-  if (from?.pending) S.glide.from = { at: from.at, spot: null };
+  if (from?.pending) S.glide.from = { at: from.at, spot: from.spot };
   S.glide.startHeight = clamp(stepped(ground + metres, step ?? low, by, low) - ground, ...GLIDE_RANGES.start);
 }
 function climbSteps(steps: number): void {

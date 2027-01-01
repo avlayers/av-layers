@@ -1,77 +1,64 @@
 /** Commands of the glide pane. */
 import { valueOf } from '@av/feed';
-import { GLIDE_HEIGHTS_M, isReached, latLon, routeLine, xy, type GlideMap, type Pos, type Spot } from '@av/pilot';
+import { GLIDE_HEIGHTS_M, isBare, isReached, latLon, routeLine, type GlideMap, type Pos, type Spot } from '@av/pilot';
 import {
   act,
   beforeDraw,
-  completeAt,
   define,
+  feed,
+  flightOrigin,
   isSamePlace,
   launchAt,
   NEW_GLIDE,
   openPane,
-  openPlace,
   placeText,
   positionIn,
-  requestedPlace,
+  selectedPlace,
   S
 } from '@av/state';
 import { flyTo } from '../map/camera.ts';
 import { requestPlace } from '../places/open.ts';
 import { glideGoal, reachNow } from './search.ts';
-import { glideStart } from './start.ts';
+import { glideStart, savedClosure } from './start.ts';
 import { moveWing } from './wing.ts';
 
 function heightAt(spot: Spot | null): number {
   if (!spot) return GLIDE_HEIGHTS_M.pin;
   return spot.flat ? GLIDE_HEIGHTS_M.winch : GLIDE_HEIGHTS_M.slope;
 }
-interface Start {
-  readonly at: Pos;
-  /** Its launch, if it is one. */
-  readonly spot: Spot | null;
-  /** m above the ground. */
-  readonly height: number;
-  /** UTC forecast at arrival from a route. */
-  readonly arrivalMs?: number;
+/** A listed height can precede the terrain that distinguishes a tow field from a slope. */
+function fromPlace(at: Pos): NonNullable<typeof S.glide.from> {
+  const selected = selectedPlace(S) && isSamePlace(flightOrigin(), at);
+  const spot = selected ? S.site : valueOf(launchAt(at));
+  const pending = spot && isBare(spot) ? spot : selected && S.requested;
+  if (pending) return { at, spot, pending };
+  return { at, spot: spot?.kind === 'pin' ? (savedClosure(at) ?? spot) : spot };
 }
-/** Whether the last glide was from this start. The settings of a link end with its glide. */
-function isAgain(at: Pos): boolean {
-  const { from, wing } = S.glide;
-  return from !== null && !wing && isSamePlace(from.at, at);
-}
-/** Opens the range from a start, with the goal of the last glide from there. The pane below keeps its own glide. */
-function openGlide({ at, spot, height, arrivalMs }: Start): void {
-  const { glide } = S;
-  const goal = isAgain(at) ? glide.goal : null;
+/** Keep the goal and height on reopening a glide. A route supplies its own height and arrival instant. */
+function openGlide(at: Pos, height?: number, arrivalMs?: number): void {
+  const last = S.glide.wing ? NEW_GLIDE : S.glide;
+  const again = last.from && isSamePlace(last.from.at, at);
+  const from = height === undefined ? fromPlace(at) : { at, spot: null };
   openPane('glide', arrivalMs === undefined ? {} : { arrival: { place: latLon(at), ms: arrivalMs } });
-  const last = glide.wing ? NEW_GLIDE : glide;
-  S.glide = { ...last, from: { at, spot }, startHeight: height, goal, along: null, still: false };
+  if (again && height === undefined) S.glide = { ...last, still: false };
+  else {
+    const startHeight = height ?? (from.pending ? GLIDE_HEIGHTS_M.slope : heightAt(from.spot));
+    S.glide = { ...last, from, startHeight, goal: again ? last.goal : null, along: null, still: false };
+  }
   S.extent = { points: () => edgeOf(reachNow()), pad: 26, max: 2.6 };
 }
-/** From the open place, a launch, or a position over any other place. */
-function openAt(at: Pos): void {
-  const { glide, requested } = S;
-  const site = openPlace(S);
-  const spot = site && isSamePlace(site.at, at) ? site : completeAt(at);
-  const isSame = isAgain(at);
-  if (requested && isSamePlace(xy(requested.lat, requested.lon), at)) {
-    openGlide({ at, spot: null, height: GLIDE_HEIGHTS_M.slope });
-    S.glide.from = { at, spot: null, pending: requested };
-  } else openGlide({ at, spot, height: heightAt(spot ?? valueOf(launchAt(at))) });
-  /* also with its height, but always with the wind of the forecast */
-  if (isSame) S.glide = { ...glide, still: false };
-}
 
-// A selected pin can still resolve to a tow field. An explicit height or a moved start ends the lookup.
+// An explicit height or a moved start ends the lookup.
 beforeDraw(() => {
   const { from } = S.glide;
-  if (S.pane !== 'glide' || !from?.pending || launchAt(from.at).state !== 'ready') return;
-  // The glide can already know the ground. A pin must never overwrite a saved closure.
-  const start = glideStart()?.spot;
-  const spot = start?.closed ? start : (valueOf(requestedPlace(from.pending)) ?? start);
+  if (S.pane !== 'glide' || !from?.pending) return;
+  const { at, pending } = from;
+  const listed = launchAt(at);
+  if (listed.state !== 'ready' || (listed.value && isBare(listed.value))) return;
+  // A pin can use the glide's own terrain, but must never overwrite a saved closure.
+  const spot = listed.value ?? savedClosure(at) ?? valueOf(feed().spot(pending, pending.name)) ?? glideStart()?.spot;
   if (!spot) return;
-  S.glide.from = { at: from.at, spot };
+  S.glide.from = { at, spot };
   S.glide.startHeight = heightAt(spot);
 });
 
@@ -99,9 +86,9 @@ define({
     const raw = positionIn(place);
     if (!raw) return;
     const at = routeLine([raw])[0]!;
-    if (height === undefined) openAt(at);
+    if (height === undefined) openGlide(at);
     else {
-      openGlide({ at, spot: null, height: Number(height), arrivalMs: Number(arrivalMs) });
+      openGlide(at, Number(height), Number(arrivalMs));
       flyTo(at, AT_GLIDE);
     }
   },
