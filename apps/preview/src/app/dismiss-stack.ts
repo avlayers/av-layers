@@ -102,7 +102,8 @@ export function createDismissStack(doc: Pick<Document, 'addEventListener'>, sign
   doc.addEventListener('click', event => {
     if (!isNode(event.target)) return;
     const opens = (event.target as Element).closest?.(closedPopover ? 'summary, [aria-haspopup="dialog"]' : 'summary');
-    if (!consume() || opens) return;
+    // A keyboard or programmatic activation has no click count and cannot be the end of a pointer gesture.
+    if (!consume() || event.detail === 0 || opens) return;
     event.preventDefault();
     event.stopPropagation();
   }, { capture: true, signal });
