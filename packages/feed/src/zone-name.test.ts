@@ -12,7 +12,8 @@ describe('the zone name beside another clock', () => {
     ['Europe/London', 'Europe/Lisbon', Date.UTC(2026, 7, 13, 12), ''],
     ['America/New_York', 'America/Chicago', Date.UTC(2026, 7, 13, 18), 'EDT'],
     ['Pacific/Apia', 'Pacific/Pago_Pago', Date.UTC(2026, 7, 13, 0), 'GMT+13'],
-    ['Nowhere/Unknown', 'Europe/Vienna', Date.UTC(2026, 7, 13, 12), '']
+    ['Nowhere/Unknown', 'Europe/Vienna', Date.UTC(2026, 7, 13, 12), ''],
+    ['Europe/Vienna', 'Nowhere/Unknown', Date.UTC(2026, 7, 13, 12), '']
   ])('%s beside %s at %d: "%s"', (zone, other, ms, name) => {
     expect(zoneNameBeside(at(zone), at(other), ms)).toBe(name);
   });
