@@ -1,7 +1,8 @@
 import type { Map } from 'maplibre-gl';
 import { lonNear } from '../map/mercator';
 import { moveToSpot, spotCameraTarget } from '../map/spot-camera';
-import { apart, fixOf, formatFixAge, JUST_NOW_MS, onScreen, type Fix, type FixStore } from './last-fix';
+import { agoText, JUST_NOW_MS } from '../../ui/age';
+import { apart, fixOf, onScreen, type Fix, type FixStore } from './last-fix';
 
 /** A fresh network fix: it refreshes the stored last known fix, which answers a tap at once. */
 const COARSE: PositionOptions = { enableHighAccuracy: false, maximumAge: 0, timeout: 5_000 };
@@ -120,7 +121,7 @@ export function createLocationController(options: LocationControllerOptions): Lo
     a.timer = null;
     if (attempt === a) attempt = null;
   };
-  const lastKnownLabel = (fix: Fix): string => `Last known location · ${formatFixAge(fix, now())}`;
+  const lastKnownLabel = (fix: Fix): string => `Last known location · ${agoText(fix.atMs, now())}`;
   /** Every jump goes here, whatever set it off. A stored fix goes unnamed unless the device fails to correct it, as map apps do. */
   const jump = (a: Attempt, at: Point, stored: Fix | null = null): void => {
     a.jumped = true;

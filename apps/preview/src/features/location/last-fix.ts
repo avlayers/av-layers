@@ -25,15 +25,6 @@ export const fixOf = (position: GeolocationPosition): Fix =>
 
 export const onScreen = (fix: Fix): boolean => fix.accuracy <= ON_SCREEN_M;
 
-/** The age label's finest step: whole minutes, so anything younger reads `just now`. */
-export const JUST_NOW_MS = MINUTE_MS;
-
-/** How old a stored fix is, terse for a status toast (`just now`, `12 min ago`, `3 h ago`). */
-export function formatFixAge(fix: Fix, nowMs: number): string {
-  const minutes = Math.max(0, (nowMs - fix.atMs) / MINUTE_MS);
-  return nowMs - fix.atMs < JUST_NOW_MS ? 'just now' : `${minutes < 60 ? `${Math.floor(minutes)} min` : minutes < 48 * 60 ? `${Math.floor(minutes / 60)} h` : `${Math.floor(minutes / 1440)} d`} ago`;
-}
-
 /** Flat-earth metres between two fixes, fine at these spans. */
 const metres = (a: Fix, b: Fix): number => EQUATOR_M_PER_DEGREE * Math.hypot(
   ((((a.lon - b.lon) % 360) + 540) % 360 - 180) * Math.cos(b.lat * Math.PI / 180), a.lat - b.lat);

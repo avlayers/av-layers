@@ -1,4 +1,5 @@
-import { HOUR_MS, MINUTE_MS } from '@av/contracts/time';
+import { HOUR_MS } from '@av/contracts/time';
+import { agoText } from '../../ui/age';
 import { computed, effect, signal, type Signal } from '@preact/signals';
 import { useEffect, useLayoutEffect, useMemo, useState } from 'preact/hooks';
 import { render } from 'preact';
@@ -81,12 +82,6 @@ const placeName = (bounds: GeographicBounds, launch: PackSessionDeps['launch']):
   const name = launch({ lat, lon }, (bounds[3] - bounds[1]) * KM_PER_DEGREE * 500)?.name;
   return name ?? `${Math.abs(lat).toFixed(1)}°${lat < 0 ? 'S' : 'N'} ${Math.abs(lon).toFixed(1)}°${lon < 0 ? 'W' : 'E'}`;
 };
-
-/** `just now`, `12 min ago`, `3 h ago`, `2 d ago`. */
-export function agoText(at: number, now: number): string {
-  const minutes = Math.max(0, now - at) / MINUTE_MS;
-  return minutes < 1 ? 'just now' : `${minutes < 60 ? `${Math.floor(minutes)} min` : minutes < 48 * 60 ? `${Math.floor(minutes / 60)} h` : `${Math.floor(minutes / 1440)} d`} ago`;
-}
 
 /** How old what a pack holds is, whether its last forecast hour has passed, and whether any held run was retained. */
 const age = (pack: Pack, now: number): { text: string; past: boolean; retained: boolean; cycle: string | null } | null => {
