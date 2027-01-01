@@ -18,7 +18,7 @@ const row = (id: string): string => `.line:has([data-act='area-refresh:${id}'], 
 afterEach(() => localStorage.removeItem(PACKS_KEY));
 
 describe('the offline page', () => {
-  it('shows the age and Retry of a refresh that stopped over a held run, and that it has no map', async () => {
+  it('marks a refresh that stopped over a held run, with its age, Retry and that it has no map', async () => {
     use(fullFeed);
     await open('show:offline');
     const stopped = find('.line:has([data-act=area-retry])');
@@ -28,8 +28,8 @@ describe('the offline page', () => {
     ]).toEqual([true, false]);
     expect([
       !!stopped.querySelector('small [data-old], small > span + span'),
-      stopped.querySelector('[data-care]')?.textContent
-    ]).toEqual([true, 'No map']);
+      [...stopped.querySelectorAll('[data-care]')].map(chip => chip.textContent)
+    ]).toEqual([true, ['Stopped', 'No map']]);
   });
   it('shows a waiting area with a pulse and no Stop, and a running one with its share and Stop', async () => {
     const waits = { ...byId('stubai'), status: 'waiting' } as const;
@@ -124,15 +124,15 @@ describe('the frame', () => {
       expect(state()).toEqual(['Download', false]);
     }
   });
-  it('cannot download offline, past 250 km, without room, or over what covers it', async () => {
+  it('shows why it cannot download: offline, over what covers it, without room, or past 250 km', async () => {
     const covered = (covering: Areas['covering'], more = {}) =>
       withAreas({ covering, weigh: () => ready({ bytes: 9e6, fits: true }) }, more);
     use(covered(() => null, { online: false }));
     await open('frame');
-    expect(state()).toEqual(['Download', true]);
+    expect([find('.sizer output').textContent, state()[1]]).toEqual(['Offline', true]);
     use(covered(() => 'whole'));
     await open('frame');
-    expect(state()).toEqual(['Saved', true]);
+    expect([find('.sizer output').textContent, state()[1]]).toEqual(['Saved', true]);
     use(withAreas({ covering: () => null, weigh: () => ready({ bytes: 9e8, fits: false }) }));
     await open('frame');
     expect([find('.sizer [data-care]').textContent, state()[1]]).toEqual(['900 MB', true]);

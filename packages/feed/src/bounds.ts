@@ -11,5 +11,7 @@ export function boundsOf([x0, y0, x1, y1]: Box): GeographicBounds {
   return [north.lon, south.lat, south.lon, north.lat];
 }
 
-/** Whether a frame is within the longest side that downloads. A route has no such limit. */
-export const fitsSide = (extent: Extent): boolean => !('box' in extent) || sideKm(boundsOf(extent.box)) <= MAX_SIDE_KM;
+/** The longer side of a frame, km. Null for a route, which has no such limit. */
+export const sideOf = (extent: Extent): number | null => ('box' in extent ? sideKm(boundsOf(extent.box)) : null);
+/** Whether a frame is within the longest side that downloads. */
+export const fitsSide = (extent: Extent): boolean => (sideOf(extent) ?? 0) <= MAX_SIDE_KM;

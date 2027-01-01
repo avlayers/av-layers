@@ -7,7 +7,16 @@ import { frameNow, type FrameNow } from './square.ts';
 import { paneIcons } from '@av/tokens/pane-icons';
 
 const COVERED = { whole: 'Saved', active: 'Downloading', waiting: 'Waiting', stopped: 'Stopped' } as const;
-function Size({ weight, tooLong }: FrameNow) {
+/** The size, or why the frame does not download. */
+function Size({ weight, tooLong, covered, isOffline }: FrameNow) {
+  if (isOffline)
+    return (
+      <span data-care="">
+        <Icon id="nosignal" size="xs" />
+        Offline
+      </span>
+    );
+  if (covered) return <>{COVERED[covered]}</>;
   if (tooLong !== null) return <span data-care="">{tooLong} km</span>;
   if (weight.state === 'loading') return <Loading label="Loading" />;
   if (weight.state === 'blank') return null;
@@ -16,7 +25,6 @@ function Size({ weight, tooLong }: FrameNow) {
 }
 function Frame() {
   const now = frameNow();
-  const label = now?.covered ? COVERED[now.covered] : 'Download';
   return (
     <Head
       tools={
@@ -27,7 +35,7 @@ function Frame() {
         </span>
       }
     >
-      <button class="button" data-tone="plan" data-act="area-keep" aria-label={label} disabled={!now?.canKeep}>
+      <button class="button" data-tone="plan" data-act="area-keep" aria-label="Download" disabled={!now?.canKeep}>
         <Icon id="save" size="lg" />
       </button>
     </Head>

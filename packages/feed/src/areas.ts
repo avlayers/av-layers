@@ -33,7 +33,7 @@ export interface SavedArea {
   readonly windgrams: number;
   /** The days of a route that are held, of all its days. Null for an area. */
   readonly routeDays: { readonly held: number; readonly total: number } | null;
-  /** A starred launch or the kept route, which the area follows: deleted with them, not here. */
+  /** A starred launch or the kept route, which the area follows. It is deleted with them. */
   readonly follows: 'launch' | 'route' | null;
 }
 /** The size of a download, and whether it fits with room to refresh. It fits while the storage does not say. */
@@ -42,7 +42,7 @@ export interface Weight {
   readonly fits: boolean;
 }
 export interface Areas {
-  /** Downloading first, then waiting, stopped, and the newest whole area. */
+  /** Downloading first, then waiting, stopped and whole. */
   readonly list: readonly SavedArea[];
   /** Storage that the browser grants, and that is used, bytes. Null while the browser does not say. */
   readonly room: number | null;

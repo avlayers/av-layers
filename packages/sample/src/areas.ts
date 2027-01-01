@@ -1,4 +1,4 @@
-/** Offline areas of the sample, one in each state. They load by a timer, without a server. */
+/** Offline areas of the sample: one at rest in each state, and the ones it keeps. They load by a timer, without a server. */
 import {
   boundsOf,
   ready,
@@ -43,17 +43,14 @@ function bytesOf(extent: Extent): number {
 }
 const boxOfExtent = (extent: Extent): Box => ('box' in extent ? extent.box : boxOf(extent.line));
 
-/** An area as the sample keeps it: what it holds, and the box it held before it moved. */
+/** An area as the sample keeps it, with the models it holds. */
 interface Kept extends Omit<SavedArea, 'heldFor'> {
   readonly models: readonly string[];
-  readonly was: Box | null;
 }
 const shown = (area: Kept): SavedArea => ({
   ...area,
   heldFor: model =>
-    area.made !== null && (model === null || area.models.includes(model))
-      ? { box: area.was ?? boxOfExtent(area.extent) }
-      : null
+    area.made !== null && (model === null || area.models.includes(model)) ? { box: boxOfExtent(area.extent) } : null
 });
 const ORDER: readonly AreaStatus[] = ['active', 'waiting', 'stopped', 'whole'];
 const isBusy = (list: readonly Kept[]): boolean =>
@@ -97,10 +94,9 @@ const areaOf = (
   routeDays: null,
   follows: null,
   models: MODELS,
-  was: null,
   ...more
 });
-/** One area in each state: whole, stopped over a held run without its map, kept past its run for one model, a route and a launch. */
+/** One area at rest in each state: whole, stopped over a held run without its map, kept past its run for one model, a route and a launch. */
 function startList(first: number): readonly Kept[] {
   const route = ROUTES[2]!;
   const [, launch, , lat, lon] = LAUNCHES[0]!;
@@ -139,7 +135,7 @@ export function createAreas(first: number, outside: { readonly net: string }, te
     const own = list.find(one => one.status === 'active') ?? list.findLast(one => one.status === 'waiting');
     if (!own) return;
     const progress = Math.min(1, (own.progress ?? 0) + STEP);
-    const held = { made: ms, until: ms + DAYS * DAY_MS, cycle: null, retained: false, map: true, was: null };
+    const held = { made: ms, until: ms + DAYS * DAY_MS, cycle: null, retained: false, map: true };
     const next: Partial<Kept> =
       progress < 1 ? { status: 'active', progress } : { ...held, status: 'whole', progress: null };
     change(one => (one === own ? next : null));

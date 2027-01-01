@@ -40,16 +40,17 @@ const FOLLOWS = {
   launch: { icon: 'star', name: 'Saved launch' },
   route: { icon: 'route', name: 'Kept route' }
 } as const;
-const windgrams = (count: number): string => `${count} Windgram${count === 1 ? '' : 's'}`;
+const windgrams = (count: number): string | null => (count ? `${count} Windgram${count === 1 ? '' : 's'}` : null);
 const route = (days: SavedArea['routeDays']): string => (days?.held ? `Route ${days.held} d` : 'No route');
 function Details(area: SavedArea) {
-  const { extent, routeDays, map, follows } = area;
+  const { extent, routeDays, map, status } = area;
   const size = 'box' in extent ? sidesText(extent.box) : route(routeDays);
+  const count = windgrams(area.windgrams);
   return (
     <small>
       <span>{size}</span>
-      <span>{windgrams(area.windgrams)}</span>
-      {follows && <Sign icon={FOLLOWS[follows].icon} name={FOLLOWS[follows].name} />}
+      {count && <span>{count}</span>}
+      {status === 'stopped' && <span data-care="">Stopped</span>}
       <Age {...area} />
       {!map && (
         <span data-care="">
@@ -63,7 +64,7 @@ function Details(area: SavedArea) {
 function State({ id, status, progress }: SavedArea) {
   if (status === 'whole') return <IconButton act={`area-refresh:${id}`} icon="refresh" label="Update" size="md" />;
   if (status === 'stopped')
-    return <IconButton act="area-retry" icon="refresh" label="Download stopped. Retry" word="Retry" size="md" />;
+    return <IconButton act="area-retry" icon="play" label="Download stopped. Retry" word="Retry" size="md" />;
   return (
     <>
       {status === 'active' && <IconButton act="area-stop" icon="close" label="Stop" size="md" />}
@@ -71,15 +72,25 @@ function State({ id, status, progress }: SavedArea) {
     </>
   );
 }
-/** Deleted areas download again only by hand, so the trash asks first and a second button deletes. */
-function Delete({ id }: SavedArea) {
+/** Deleted areas download again only by hand, so the trash asks first and a second button deletes in place of the state. */
+function Controls(area: SavedArea) {
   const [isAsked, ask] = useState(false);
+  const { id, follows } = area;
+  if (follows)
+    return (
+      <>
+        <State {...area} />
+        <Sign icon={FOLLOWS[follows].icon} name="" more={FOLLOWS[follows].name} />
+      </>
+    );
   return (
     <>
-      {isAsked && (
+      {isAsked ? (
         <Button act={`area-drop:${id}`} label="Delete" tone="strong">
           Delete
         </Button>
+      ) : (
+        <State {...area} />
       )}
       {/* eslint-disable-next-line av/views -- asks again within this row, which no command needs to know */}
       <button class="icon-button" type="button" aria-label={isAsked ? 'Keep' : 'Delete'} onClick={() => ask(!isAsked)}>
@@ -90,7 +101,7 @@ function Delete({ id }: SavedArea) {
   );
 }
 function Area(area: SavedArea) {
-  const { name, extent, follows } = area;
+  const { name, extent } = area;
   return (
     <div class="line" data-size="tall">
       <Thumb extent={extent} />
@@ -99,8 +110,7 @@ function Area(area: SavedArea) {
         <Details {...area} />
       </b>
       <span>
-        <State {...area} />
-        {!follows && <Delete {...area} />}
+        <Controls {...area} />
       </span>
     </div>
   );

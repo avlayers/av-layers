@@ -1,6 +1,5 @@
 /** The square on the map around a new area: its size, its drawing and its commands. */
-import { boundsOf, fitsSide, valueOf, type AreaStatus, type Reading, type Weight } from '@av/feed';
-import { sideKm } from '@av/packs/cover';
+import { fitsSide, sideOf, valueOf, type AreaStatus, type Reading, type Weight } from '@av/feed';
 import { edges, type Stage } from '@av/map';
 import { squareAround, type Box } from '@av/pilot';
 import { clamp } from '@av/air/math';
@@ -33,6 +32,7 @@ export interface FrameNow {
   /** The longer side, km, past the longest that downloads. */
   readonly tooLong: number | null;
   readonly covered: AreaStatus | null;
+  readonly isOffline: boolean;
   readonly canKeep: boolean;
 }
 export function frameNow(): FrameNow | null {
@@ -40,10 +40,17 @@ export function frameNow(): FrameNow | null {
   if (!areas) return null;
   const extent = extentNow();
   const weight = areas.weigh(extent);
-  const tooLong = fitsSide(extent) ? null : Math.round(sideKm(boundsOf(extent.box)));
+  const tooLong = fitsSide(extent) ? null : Math.ceil(sideOf(extent)!);
   const covered = areas.covering(extent);
   const isFull = weight.state === 'ready' && !weight.value.fits;
-  return { weight, tooLong, covered, canKeep: isOnline() && tooLong === null && !isFull && covered === null };
+  const isOffline = !isOnline();
+  return {
+    weight,
+    tooLong,
+    covered,
+    isOffline,
+    canKeep: !isOffline && tooLong === null && !isFull && covered === null
+  };
 }
 
 /** Length of the strong corners, px. */

@@ -3,12 +3,9 @@
  * one. It waits until the page is reloaded, or in an installed app until that is hidden.
  */
 import { isOnWifi, isSavingData } from '@av/state';
-import { localStore, read } from '@av/state/store';
-import { PACKS_KEY } from '@av/versions';
+import { keepsPacks } from '@av/state/store';
 import { reloadIfServed } from './reload.ts';
 
-/** Set by v1 if the device stores forecasts. */
-const keepsPacks = (): boolean => read(localStore(), PACKS_KEY) === '1';
 /** Installed, or on a device that stores forecasts. Nobody reloads such an app. */
 const isKept = (): boolean => keepsPacks() || !matchMedia('(display-mode: browser)').matches;
 /** The first copy of the app is over 1 MB. */
