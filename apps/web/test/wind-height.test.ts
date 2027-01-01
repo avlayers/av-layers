@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import { ready, type Feed, type WindHeight } from '@av/feed';
 import { S } from '@av/state';
 import { heightBeside } from '../src/layers/height.ts';
-import { changed, FROM, go, open, settle, use } from './app.ts';
+import { changed, FROM, go, nameOf, open, settle, tap, textOf, textsOf, use } from './app.ts';
 
 const sea = (metres: number): WindHeight => ({ kind: 'sea', metres });
 /** Wind everywhere; above the sea it has a value above `floor` in the middle of the view. */
@@ -36,4 +36,16 @@ it('is the same altitude after two switches of the reference, also when it rose'
   expect(S.map.height).toEqual(sea(2500));
   await go('above');
   expect(S.map.height).toEqual({ kind: 'ground', metres: 100 });
+});
+it('swaps AGL and MSL from the switch below the column, which marks the one in use', async () => {
+  await shownAt({ kind: 'ground', metres: 100 }, 2450);
+  S.above = true;
+  await settle();
+  expect([textsOf('.wind-ref > b'), textOf('.wind-ref > [data-on]')]).toEqual([['AGL', 'MSL'], 'AGL']);
+  await tap('.wind-ref');
+  expect([S.above, textOf('.wind-ref > [data-on]'), nameOf('.wind-ref')]).toEqual([
+    false,
+    'MSL',
+    'Altitudes MSL. Tap: AGL'
+  ]);
 });

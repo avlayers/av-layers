@@ -23,11 +23,15 @@ const UNDER = 9;
 /** The space above it and the button below it, and the scale of the map, which is above the list button beside a legend, px. */
 const AROUND = 90;
 const SCALE = 48;
-/** As high as there is room on the map; null if there is none. */
-function columnHeight(): number | null {
-  if (isLandscape()) return SHORT;
+/** The switch between AGL and MSL below it, and the gap above the switch, px. */
+const FOOT = 50;
+/** As high as there is room on the map, and whether the switch fits below; null if there is no room. The switch comes before the last of the height. */
+function columnHeight(): readonly [h: number, foot: boolean] | null {
   const room = frame.h - rests().below - belowButtons() - AROUND - (hasLegend() ? SCALE : 0);
-  return [HIGH, SHORT].find(h => h <= room) ?? null;
+  if (isLandscape()) return [SHORT, SHORT + FOOT <= room];
+  const h = Math.min(HIGH, room - FOOT);
+  if (h >= SHORT) return [h, true];
+  return SHORT <= room ? [SHORT, false] : null;
 }
 
 const REFERENCE = { ground: 'AGL', sea: 'MSL' } as const;
@@ -42,7 +46,7 @@ function column(h: number, line: number): string {
   const kind = reference();
   const { from, to } = RANGE[kind];
   const { ticks, axis } = format();
-  const numbers = ticks(from, to, h < HIGH ? SHORT_APART : APART).map(metres => {
+  const numbers = ticks(from, to, h > SHORT ? APART : SHORT_APART).map(metres => {
     const y = positionOf({ kind, metres }, h);
     const isFree = Math.abs(y - line) > UNDER;
     return isFree ? words('height-number', WIDE / 2, y + 4, axis(metres), { size: 'xs', anchor: 'middle' }) : '';
@@ -55,8 +59,9 @@ function column(h: number, line: number): string {
 }
 export function WindHeight() {
   const { height } = S.map;
-  const h = columnHeight();
-  if (isIn3d() || !isWindShown() || S.full || h === null || windReading().state === 'blank') return null;
+  const fit = columnHeight();
+  if (isIn3d() || !isWindShown() || S.full || fit === null || windReading().state === 'blank') return null;
+  const [h, foot] = fit;
   const { from, to } = RANGE[reference()];
   const now = { surface: from, top: to };
   const line = positionOf(height, h);
@@ -80,6 +85,17 @@ export function WindHeight() {
       {!isEnd && (
         <button data-act="above" aria-label={`${nameOf(height)}. Tap: ${REFERENCE[other()]}`}>
           {nameOf(height)}
+        </button>
+      )}
+      {foot && (
+        <button
+          class="fab wind-ref"
+          data-act="above"
+          aria-label={`Altitudes ${REFERENCE[reference()]}. Tap: ${REFERENCE[other()]}`}
+        >
+          {(['ground', 'sea'] as const).map(kind => (
+            <b data-on={kind === reference() || undefined}>{REFERENCE[kind]}</b>
+          ))}
         </button>
       )}
     </div>
