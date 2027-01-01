@@ -1,6 +1,10 @@
 /** The layer picker: zero eager fetches for unselected layers/overlays while preserving availability badges and thumbnails. */
 import { describe, expect, it, vi } from 'vitest';
-import { blank, preparing, unserved, type Feed } from '@av/feed';
+import { blank, preparing, ready, unserved, type Feed } from '@av/feed';
+import { drawn } from '@av/tokens';
+import { isScreenLoading } from '../src/map/loading.ts';
+import { mapStage } from '../src/map/stage.ts';
+import { inkOn } from './pens.ts';
 import { fullHour, S, viewArea } from '@av/state';
 import { blow } from '../../../packages/pilot/test/noon.ts';
 import { windArea } from '../src/map/fields.ts';
@@ -266,4 +270,37 @@ describe('V2 Layer Picker without eager fetches', () => {
     expect(await pictured(null, 0)).toEqual(['34', 'no']);
     expect((await pictured(null, null))[0]).toBe('?');
   });
+});
+
+it('paints convergence on its own without loading other weather', async () => {
+  saveData();
+  await open();
+  const { x, y } = S.map;
+  const spy = spyMapFetches();
+  spy.lines.mockReturnValue(
+    ready({
+      lines: [
+        {
+          value: 1,
+          points: [
+            [x, y],
+            [x + 10, y + 10]
+          ]
+        }
+      ]
+    })
+  );
+  use(changed(spy.doors));
+  const visible = () =>
+    inkOn(mapStage()!.sheet('lines').canvas).some(line => line.color === drawn.convergence.strong.color);
+  await go('over:meeting');
+  expect(visible()).toBe(true);
+  await go('over:meeting');
+  expect(visible()).toBe(false);
+  await go('over:meeting');
+  expect(visible()).toBe(true);
+  expect(isScreenLoading()).toBe(false);
+  expect(spy.field).not.toHaveBeenCalled();
+  expect(spy.wind).not.toHaveBeenCalled();
+  expect(new Set(spy.lines.mock.calls.map(([id]) => id))).toEqual(new Set(['meeting']));
 });
