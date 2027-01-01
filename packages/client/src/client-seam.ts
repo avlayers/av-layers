@@ -53,13 +53,22 @@ export function windInsertBefore(map: { getLayer(id: string): unknown }): string
   return map.getLayer(SEAM_HALO_ID) ? SEAM_HALO_ID : undefined;
 }
 
+// A pan changes the camera. Auto can then supply the same grid in a fresh build wrapper.
+const lastOutline = new WeakMap<SeamMap, { geometry: string; lines: GeographicPoint[][]; camera: string; visible: boolean }>();
+
 /** Install or remove the seam for the displayed layer. `label` is for maps whose style has glyphs. */
 export function syncCoverageSeam(map: SeamMap, build: PinnedBuild | null, layer: LayerId | null, label: boolean): void {
   const surface = build && layer ? build.manifest.surfaces.find(item => item.layers.includes(layer)) : undefined;
-  const lines = surface ? seamLines(surface.grid, build!.manifest.descriptors.bounds) : [];
-  const view = map.getBounds();
-  const visible = lines.length > 0 && outlineMeetsView(lines, { west: view.getWest(), south: view.getSouth(), east: view.getEast(), north: view.getNorth() });
-  if (!build || !visible) { clearSeam(map); return; }
+  if (!build || !surface) { lastOutline.delete(map); clearSeam(map); return; }
+  const { grid } = surface, { bounds } = build.manifest.descriptors;
+  const geometry = JSON.stringify(grid.wrapLongitude ? bounds : grid);
+  const previous = lastOutline.get(map), same = previous?.geometry === geometry ? previous : undefined;
+  const lines = same?.lines ?? seamLines(grid, bounds);
+  const view = map.getBounds(), west = view.getWest(), south = view.getSouth(), east = view.getEast(), north = view.getNorth();
+  const camera = [west, south, east, north].join(',');
+  const visible = same?.camera === camera ? same.visible : lines.length > 0 && outlineMeetsView(lines, { west, south, east, north });
+  lastOutline.set(map, { geometry, lines, camera, visible });
+  if (!visible) { clearSeam(map); return; }
   paintSeam(map, featureCollection(lines, seamLabel(build.manifest.model)), label);
 }
 
