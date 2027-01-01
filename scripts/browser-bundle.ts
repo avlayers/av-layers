@@ -2,6 +2,7 @@ import { appendFileSync } from 'node:fs';
 import { isBuiltin } from 'node:module';
 import { gzipSync } from 'node:zlib';
 import type { Plugin } from 'vite';
+import { budgets } from '../budgets.js';
 
 const serverModules = [
   /\/apps\/(?:api|batch|tiles)\//,
@@ -38,6 +39,24 @@ interface BundleLimits {
   worker?: { file: RegExp; limit: number };
 }
 
+type BrowserBuild = 'map' | 'launches' | 'web';
+type BuildModules<B extends BrowserBuild> = {
+  /** The dynamic entries of each feature that `budgets.ts` caps. */
+  features: Record<keyof (typeof budgets)[B]['features'], readonly RegExp[]>;
+  firstForecastModules?: RegExp;
+} & ((typeof budgets)[B] extends { mapWorker: number } ? { mapWorker: RegExp } : { mapWorker?: never });
+
+/** {@link browserBundleBudget} with the caps of one build in `budgets.ts`. @public (Vite config) */
+export function bundleBudget<B extends BrowserBuild>(build: B, modules: BuildModules<B>): Plugin {
+  const budget: (typeof budgets)[BrowserBuild] = budgets[build], entries: Partial<Record<string, readonly RegExp[]>> = modules.features;
+  const file: RegExp | undefined = modules.mapWorker;
+  return browserBundleBudget({
+    ...budget.js, css: budget.css, firstForecastModules: modules.firstForecastModules,
+    worker: 'mapWorker' in budget ? { file: file ?? /$^/, limit: budget.mapWorker } : undefined,
+    features: Object.entries(budget.features).map(([label, f]: [string, { js: number; css?: number }]) => ({ label, entries: entries[label] ?? [/$^/], limit: f.js, css: f.css }))
+  });
+}
+
 let summaryStarted = false;
 
 /**
@@ -68,7 +87,7 @@ export function bundleOverrun(context: { error(message: string): never; warn?(me
   appendFileSync(summary, `\n> [!WARNING]\n> ${message}\n\n`);
 }
 
-/** gzip budgets for the preview bundle's JS and CSS; the entry may not reach MapLibre GL. @public (Vite config) */
+/** gzip budgets for a browser bundle's JS and CSS; the entry may not reach MapLibre GL. Vite configs use {@link bundleBudget}. */
 export function browserBundleBudget(limits: BundleLimits): Plugin {
   let measureBytes = true;
   return {

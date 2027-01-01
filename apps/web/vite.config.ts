@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { preact } from '@preact/preset-vite';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { webAnalytics } from '../../scripts/analytics.js';
-import { browserBundleBudget, chunkNames, compactShaders } from '../../scripts/browser-bundle.js';
+import { bundleBudget, chunkNames, compactShaders } from '../../scripts/browser-bundle.js';
 import { fixedMetrics } from '../../scripts/fixed-metrics.js';
 import { bundledNotices } from '../../scripts/licenses.js';
 import { localTiles } from '../../scripts/local-tiles.js';
@@ -77,32 +77,18 @@ export default defineConfig(({ command, mode }) => ({
     preloadFirstLook(loadEnv(mode, process.cwd(), 'AV_API_BASE')['AV_API_BASE']),
     webAnalytics(),
     localTiles(process.cwd(), mode),
-    /* slightly above the current size: enough for a fix, too little for another library */
-    browserBundleBudget({
-      entry: 101_100,
-      firstForecast: 533_100,
-      lazy: 166_700,
-      features: [
-        {
-          entries: [
-            /\/packages\/feed\/src\/live\/xc\/index\.ts$/,
-            /\/apps\/web\/src\/map\/xc\.ts$/,
-            /\/apps\/web\/src\/route\/XcFinder\.tsx$/
-          ],
-          label: 'XC reach',
-          limit: 12_100
-        },
-        {
-          // Relief is the view's own chunk and imports its CSS.
-          entries: [/\/packages\/route3d\/src\/index\.ts$/, /\/apps\/web\/src\/relief\/Relief\.tsx$/],
-          label: '3D view',
-          limit: 250_600,
-          css: 1_800
-        }
-      ],
+    bundleBudget('web', {
+      features: {
+        'XC reach': [
+          /\/packages\/feed\/src\/live\/xc\/index\.ts$/,
+          /\/apps\/web\/src\/map\/xc\.ts$/,
+          /\/apps\/web\/src\/route\/XcFinder\.tsx$/
+        ],
+        // Relief is the view's own chunk and imports its CSS.
+        '3D view': [/\/packages\/route3d\/src\/index\.ts$/, /\/apps\/web\/src\/relief\/Relief\.tsx$/]
+      },
       firstForecastModules: new RegExp(`/(?:${[...FIRST_LOOK, LAND].join('|').replaceAll('.', '\\.')})$`),
-      worker: { file: MAP_WORKER, limit: 150_000 },
-      css: { entry: 18_300, firstForecast: 18_300, lazy: 0 }
+      mapWorker: MAP_WORKER
     }),
     bundledNotices({ fileName: 'v2/THIRD_PARTY_NOTICES.txt' })
   ],

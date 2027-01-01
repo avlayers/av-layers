@@ -66,6 +66,11 @@ A WRF model [reads the store of an av-wrf run](../apps/batch/src/wrf-zarr/README
 | `AV_API_BASE=https://… pnpm live:marks` | Compares map and list launch calls against detailed launch pages, split by surface and inferred source with directional counts and masked vetoes |
 | `API_BASE_URL=https://… MODEL=all pnpm health` | A live API against the thresholds of every monitored model. Without `MODEL`, GFS alone |
 
+Workspace packages share script names (`dev`, `build`, `test`, `typecheck`); `pnpm typecheck`
+runs every package's. A script runs one command or names other scripts; logic goes in a file in
+`scripts/`, and size caps live in [`budgets.ts`](../budgets.ts)
+([checked](../scripts/package-scripts.test.ts)).
+
 `pnpm format` fixes formatting. `pnpm docs:generate` rewrites the [reference](reference.md)
 after a change to an API schema, a model or a CLI option.
 

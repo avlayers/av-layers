@@ -57,8 +57,9 @@ The [replay](research/worker-memory.md) measured a small working set.
 
 ## Bundles
 
-The build of each Worker fails above its size budget. The API's also fails when classic
-zod gets in: import contract schemas from `@av/contracts/zod`.
+`pnpm build` of each Worker ([`worker-build.ts`](../scripts/worker-build.ts)) fails above its cap in
+[`budgets.ts`](../budgets.ts). The API's also fails when classic zod gets in: import contract
+schemas from `@av/contracts/zod`.
 
 ## Browser
 
