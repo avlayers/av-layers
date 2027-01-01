@@ -295,11 +295,12 @@ export const routeProfile = (flight: Flight, { points, relief, zones }: Land, w:
     `${w}|${h}`,
     () => {
       const paper = paperOf(flight, points, relief, w, h);
+      const size = { width: w, height: h };
       const hits: Hits = [];
       return {
         hits,
-        svg: drawing('', { width: w, height: h, label: 'Route profile' }, sceneArt(paper, zones, hits)),
-        wing: along => drawing('wing-over', { width: w, height: h }, wingArt(paper, along))
+        svg: drawing('', { ...size, label: 'Route profile' }, sceneArt(paper, zones, hits)),
+        wing: along => drawing('wing-over', size, wingArt(paper, along))
       };
     },
     [flight, points, relief, zones, format()]

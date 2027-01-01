@@ -108,13 +108,13 @@ function nameAt({ zone, piece, text, wide }: Cut, middle: number, bottom: number
   return {
     hit: { box, act, key: `${act}:${piece[0]!.metres}`, label: zone.name },
     art: words('airspace-name', middle, base, text, look),
-    left: middle - wide / 2,
+    left: box.x,
     right: middle + wide / 2,
     top: bottom - TEXT.high,
     bottom
   };
 }
-const isInside = ({ band: { wide, top, low }, ...cut }: Cut): boolean => wide > cut.wide && low - top > TEXT.high;
+const isInside = ({ band, wide }: Cut): boolean => band.wide > wide && band.low - band.top > TEXT.high;
 const nameIn = (cut: Cut): ZoneName => nameAt(cut, cut.band.left + cut.band.wide / 2, cut.band.low);
 /** A name above a band that is too small for it, or below. */
 function namesBeside(cut: Cut, { w, h }: Paper): readonly ZoneName[] {

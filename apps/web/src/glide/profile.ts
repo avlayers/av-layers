@@ -219,8 +219,6 @@ interface Scene {
   wing(along: number): string;
   readonly svg: string;
 }
-const framed = (line: Glide, w: number, h: number, art: string): string =>
-  drawing('', { width: w, height: h, label: `Glide profile${line.hasWind ? `: ${arrivalText(line)}` : ''}` }, art);
 /** The last view. It stays the same while the wing moves. */
 const scenes = new Cache<string, Scene>(1);
 export const glideProfile = (line: Glide, { start, relief, zones }: Land, w: number, h: number): Scene =>
@@ -228,11 +226,13 @@ export const glideProfile = (line: Glide, { start, relief, zones }: Land, w: num
     `${w}|${h}`,
     () => {
       const paper = paperOf(line, start, relief, w, h);
+      const label = `Glide profile${line.hasWind ? `: ${arrivalText(line)}` : ''}`;
+      const size = { width: w, height: h };
       const hits: Hits = [];
       return {
         hits,
-        svg: framed(line, w, h, sceneArt(paper, zones, hits)),
-        wing: along => drawing('wing-over', { width: w, height: h }, wingArt(paper, along))
+        svg: drawing('', { ...size, label }, sceneArt(paper, zones, hits)),
+        wing: along => drawing('wing-over', size, wingArt(paper, along))
       };
     },
     [
