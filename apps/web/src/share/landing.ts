@@ -27,6 +27,7 @@ export interface Arrival {
   readonly t: number;
   /** Where the time is from. */
   readonly source: string;
+  readonly windNote?: string;
   /** Original epoch ms to forward with the same driver link. */
   readonly stated?: number;
   readonly rough?: boolean;
@@ -34,8 +35,10 @@ export interface Arrival {
   readonly isWaiting?: boolean;
 }
 export type End = Arrival | { readonly at: Pos; readonly t: null };
-const FORECAST = 'Landing, with forecast wind';
-const NO_WIND = 'Landing, without wind';
+const FORECAST = { source: 'Landing, with forecast wind' };
+const marked = (windNote: string) => ({ source: `Landing, ${windNote}`, windNote });
+const PARTIAL = marked('partial wind forecast');
+const NO_WIND = marked('without wind');
 /** A shared XC task keeps its destination when the departure forecast cannot confirm the schedule. */
 function routeEnd(): End | null {
   const { points } = S.route;
@@ -54,11 +57,13 @@ function routeEnd(): End | null {
   if (!flown) {
     const len = lengthOf(points);
     const isWaiting = !!verdictAlong(points).waiting;
-    return { at, t: S.t + len / speed / 3600, source: NO_WIND, rough: roughArrival(len, len), isWaiting };
+    return { at, t: S.t + len / speed / 3600, ...NO_WIND, rough: roughArrival(len, len), isWaiting };
   }
   const t = landsAt(flown);
   if (t === null) return { at, t: null };
-  return { at, t, source: flown.stretches.every(({ wind }) => wind) ? FORECAST : NO_WIND, rough: flown.rough.at(-1)! };
+  const covered = flown.stretches.reduce((n, { wind }) => (wind ? n + 1 : n), 0);
+  const fallback = covered ? PARTIAL : NO_WIND;
+  return { at, t, ...(covered === flown.stretches.length ? FORECAST : fallback), rough: flown.rough.at(-1)! };
 }
 /** Only for a goal that the glide reaches. */
 function glideEnd(): End | null {
@@ -69,7 +74,7 @@ function glideEnd(): End | null {
   return {
     at: now.goal,
     t: S.t + now.line.minutes / 60,
-    source: S.glide.still ? NO_WIND : FORECAST,
+    ...(S.glide.still ? NO_WIND : FORECAST),
     isWaiting: !!now.waiting || exportStatus() === 'pending'
   };
 }
@@ -129,7 +134,7 @@ define({
     if (!end || end.t === null || end.isWaiting) return;
     const zone = zoneLabel(end);
     const time = roughText(timeText(inTens(end.t)), !!end.rough) + (zone && ` ${zone}`);
-    const mark = end.source === NO_WIND ? ', without wind' : '';
+    const mark = end.windNote ? `, ${end.windNote}` : '';
     const url = linkTo({ toDriver: true, arrival: end.stated ?? null });
     if (!url) return;
     return sendLink(url, `Pickup at ${nameOfTurn(end.at)}, ${time}${mark}`);
