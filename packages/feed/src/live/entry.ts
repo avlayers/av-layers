@@ -38,6 +38,8 @@ export interface Entry {
   reading: Reading<unknown>;
   /** Time of the last read, ms. */
   lastRead: number;
+  /** Draw showing this neighbour while its exact view loads. It can still yield to memory pressure. */
+  besideAt?: number;
   /** The running request. */
   running: Promise<void> | null;
   /** Number of failures in a row. */
