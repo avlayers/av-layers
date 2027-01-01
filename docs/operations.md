@@ -27,10 +27,12 @@ source is ready, and av-wrf [announces its own runs](extensions.md#publish-an-ex
   late files, up to 25 min from NOAA and 40 min from the other weather services. A cycle that
   is already published skips, unless you add `-f allow-same-cycle=true`. Runs of one model
   queue in each environment.
-- **Commit:** a build runs the commit that the environment serves, so that the API can read
-  it, and waits up to 20 min for a deploy in flight. A fix to the forecast therefore runs
+- **Commit:** a build runs the commit that the environment serves, the later of the API's
+  (`/healthz`) and the site's (its `build-deployment` marker), so that the API can read it. It
+  takes the API's when the site cannot be read, fails when the two cannot be ordered, and waits
+  up to 20 min for a deploy in flight. A fix to the forecast therefore runs
   once it is deployed. `-f ref=SHA` runs another commit of `main` at once. The plan's
-  summary names the commit and its source: `healthz`, `input`, or `head` when the workflow
+  summary names the commit and its source: `healthz`, `site`, `input`, or `head` when the workflow
   files differ from those served.
 - **Publication:** after every receipt checks out, the job probes the API with the new
   build, swaps the model's pointer and checks the live answer. If two fresh reads then find
@@ -153,7 +155,11 @@ deploys, unless production already serves its commit or a later one.
 3. The built app and the live app are checked in Chromium against the API that is live. If the
    live app already fails there, the deploy warns and skips the later checks of the old app.
 4. The API deploys and has to serve every model that it served before. After a failed check
-   it tries once more, then rolls back.
+   it tries once more, then rolls back. When the live Worker already runs the same bundle,
+   config and airspace (its `AV_API_CODE`) and is the newest upload, it stays, so its Workers Cache stays warm (#2529),
+   and only the Pages checks run. `/healthz` and the catalog then name the release that last
+   changed the API; forecast builds and this supersede check also read the site's marker. A
+   dashboard edit of the Worker lasts until the next release that changes the API.
 5. The live app is checked against the new API when it passed step 3.
 6. The upload is staged to the `prewarm` preview branch and checked (`/`, `/launches`, `/v2/`
    and every chunk their modules reference) so all content-hashed files exist at the edge before
@@ -210,10 +216,11 @@ then deploy the same code as a new version, with `CLOUDFLARE_API_TOKEN` and `CLO
 cd apps/api && date +%s | pnpm exec wrangler secret put AV_CACHE_FLUSH --env production
 ```
 
-The API never reads `AV_CACHE_FLUSH`. If Wrangler says the latest version is not deployed (after
-a rolled-back deploy), run `deploy.yml` instead. A `wrangler rollback` returns to a version whose
-cache can still hold the build. A `rollback` of the pointer needs no flush: the build stays
-retained, and open tabs move to the new pointer.
+The API never reads `AV_CACHE_FLUSH`. If Wrangler says the latest version is not deployed, the last
+deploy was rolled back: deploying a fix makes the new version. A `wrangler rollback` returns to a
+version whose cache can still hold the build; the next deploy makes a new version, because a Worker
+rolled back past a newer upload is never kept. A `rollback` of the pointer needs no flush: the build
+stays retained, and open tabs move to the new pointer.
 
 ## Check a failure
 

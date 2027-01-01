@@ -69,6 +69,7 @@ jobs:
         ${{ inputs['terrain-catalog-ref'] || vars.TERRAIN_CATALOG_REF ||
         (inputs.environment == 'production' && '{"key":"terrain/catalogs/ea3deca482167f825fd6e05d24c120d56c7c0511d2dd52b13f220e77f011137a.json","sha256":"ea3deca482167f825fd6e05d24c120d56c7c0511d2dd52b13f220e77f011137a","bytes":12531165}') || '' }}
       API_BASE_URL: ${{ vars.API_BASE_URL }}
+      PAGES_PROJECT_NAME: ${{ vars.PAGES_PROJECT_NAME }}
     steps:
       # Plan, shards and publish run the commit the environment serves, so its reader matches (docs/operations.md#publish-a-forecast).
       - name: Resolve forecast revision
@@ -91,6 +92,17 @@ jobs:
             done
             deployment=$(curl --fail --silent --show-error --retry 2 --retry-delay 10 --retry-all-errors --max-time 10 "${API_BASE_URL%/}/healthz" | jq -r '.deploymentId // ""')
             candidate=${deployment%%-*}
+            # A release that leaves the API as it was moves only the site's marker; the later of the two is served.
+            site=$(curl --fail --silent --retry 2 --retry-delay 10 --retry-all-errors --max-time 10 "https://$PAGES_PROJECT_NAME.pages.dev" | grep -m1 -oE 'name="build-deployment" content="[0-9a-f]{40}-' | grep -oE '[0-9a-f]{40}' || true)
+            [ -n "$site" ] || echo "::warning::The site's release marker is unreadable; running the API's commit"
+            if [ -n "$site" ] && [ "$site" != "$candidate" ] && [[ "$candidate" =~ ^[0-9a-f]{40}$ ]]; then
+              order=$(gh api "repos/$GITHUB_REPOSITORY/compare/$candidate...$site" --jq .status) || order=unknown
+              case $order in
+                ahead) source=site candidate=$site ;;
+                behind) ;;
+                *) echo "::error::Cannot order the site's $site against the API's $candidate ($order)"; exit 1 ;;
+              esac
+            fi
           fi
           if ! [[ "$candidate" =~ ^[0-9a-f]{40}$ ]]; then echo "::error::Forecast revision from $source is not a commit SHA"; exit 1; fi
           status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$candidate...main" --jq .status) || status=unknown
