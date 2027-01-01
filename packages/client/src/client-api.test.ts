@@ -1143,6 +1143,19 @@ describe('ApiClient multi-point samples', () => {
 });
 
 describe('ApiClient native profiles', () => {
+  it('retries a model cell on the original URL only when the Worker rejects the query', async () => {
+    const { fetchImpl, client: api } = client(profileLatestPayload), build = await api.latest('gfs');
+    const request = { lat: 0.5, lon: 0.5, terrain: 'model' } as const;
+    fetchImpl.mockResolvedValueOnce(jsonResponse({ title: 'invalid-query' }, { status: 400 }))
+      .mockResolvedValueOnce(jsonResponse(profilePayload()));
+    const cell = await api.profile(build, request);
+    const [opted, legacy] = fetchImpl.mock.calls.slice(1).map(([url]) => String(url));
+    expect(opted).toBe(`${legacy}&terrain=model`);
+    expect(cell.frames[0]!.profile.modelTerrainM).toBe(100);
+    fetchImpl.mockResolvedValueOnce(jsonResponse({ title: 'not-retained' }, { status: 404 }));
+    await expect(api.profile(build, request)).rejects.toMatchObject({ code: 'not-retained' });
+    expect(fetchImpl).toHaveBeenCalledTimes(4);
+  });
   it('accepts a profile echoed at the rounded point', async () => {
     const { fetchImpl, client: api } = client(() => profileLatestPayload()), build = await api.latest('gfs');
     fetchImpl.mockResolvedValueOnce(jsonResponse(profilePayload()));
