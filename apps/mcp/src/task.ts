@@ -66,7 +66,7 @@ export async function task(api: LaunchClient, args: Task, options: Options & { a
   const last = route.turnpoints.at(-1)!;
   const app_url = taskLink(options, build, frame.validTime, points, args.fixed_hour ? { units, routeControlled: input.routeControlled } : input, ms, legSpeeds, dwellS, input.wing);
   const pickup = !args.pickup ? undefined : route.supported && arrivalMs !== undefined && last.valid_utc && arrivalMs >= options.now()
-    ? { ...await pickupAt(api, build, last, arrivalMs, Date.parse(last.valid_utc), options), ...driverLink(app_url, build) } : { available: false, reason: 'arrival_unconfirmed' };
+    ? { ...await pickupAt(api, build, last, arrivalMs, Date.parse(last.valid_utc), options), ...driverLink(app_url, build, arrivalMs) } : { available: false, reason: 'arrival_unconfirmed' };
   const wave = args.wave ? await readWave(api, build, points, frame.id, options) : undefined;
   const airspace = args.airspace ? await readAirspace(points, options, options.airspaceTag
     ? api.airspaceSource(options.appOrigin + '/airspace/' + options.airspaceTag) : undefined) : undefined;
