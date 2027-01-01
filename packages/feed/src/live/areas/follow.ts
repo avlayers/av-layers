@@ -5,10 +5,10 @@
 import { MINUTE_MS } from '@av/air/math';
 import { launchPack } from '@av/packs/ids';
 import { iosBrowserTab, keepToasted } from '@av/packs/keep';
-import { autoDownload, readPolicy } from '@av/packs/policy';
+import { autoDownload, readPolicy, type SyncPolicy } from '@av/packs/policy';
 import { inRange, type AreaPacks, type SavedPlaces } from '@av/packs/session';
 import { packWhole, servedBuilds } from '@av/packs/store';
-import { PACKS_KEY } from '@av/versions';
+import { PACKS_KEY, POLICY_KEY } from '@av/versions';
 import type { OfflineHost } from './index.ts';
 
 /** How long after the first forecast the areas are checked for new runs, ms. */
@@ -31,9 +31,10 @@ interface FollowOptions {
   /** Resolves once the first forecast is on screen. */
   readonly shown: Promise<void>;
   readonly now: () => number;
+  readonly changed: () => void;
 }
-/** Starts following; returns what the pilot's own Download calls first, and the stop. */
-export function follow({ packs, host, airspaceTag, shown, now }: FollowOptions) {
+/** Follows the saved places and applies policy changes from this tab and other tabs. */
+export function follow({ packs, host, airspaceTag, shown, now, changed }: FollowOptions) {
   let checked = now();
   let passes = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -61,7 +62,7 @@ export function follow({ packs, host, airspaceTag, shown, now }: FollowOptions) 
     clearTimeout(timer);
     begin(() => (isAuto() ? packs.sync(host.saved()) : packs.retitle(host.saved())));
   };
-  const isQuiet = (): boolean => passes === 0 && packs.progress() === null;
+  const isQuiet = (): boolean => passes === 0 && !packs.state().busy;
   const later = (): void => {
     clearTimeout(timer);
     timer = setTimeout(check, SYNC_DELAY_MS);
@@ -84,8 +85,14 @@ export function follow({ packs, host, airspaceTag, shown, now }: FollowOptions) 
     const served = !isAnew && !failed ? servedBuilds(held, at) : undefined;
     if (isAnew || failed || held.some(pack => !packWhole(pack, airspaceTag, at, served))) sync();
   };
+  const link = (): void => {
+    if (!isAuto()) packs.cancel(true);
+    else if (packs.state().busy) later();
+    else resume(true);
+    changed();
+  };
   const unwatch = host.watch({
-    link: () => (isAuto() ? resume(true) : packs.cancel(true)),
+    link,
     front: () => {
       if (now() - checked <= REFRESH_MS || !check()) resume(false);
     },
@@ -112,6 +119,11 @@ export function follow({ packs, host, airspaceTag, shown, now }: FollowOptions) 
   return {
     /** Before the pilot's own Download. */
     asked: arm,
+    choose(policy: SyncPolicy): void {
+      if (policy === readPolicy(host.settings.read)) return;
+      host.settings.write(POLICY_KEY, policy);
+      if (policy === readPolicy(host.settings.read)) link();
+    },
     stop(): void {
       isStopped = true;
       clearTimeout(timer);
