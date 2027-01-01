@@ -36,6 +36,20 @@ export const register = (el: Element, close: () => void, modal = false): (() => 
 /** Drops the next click within `windowMs` via the single capture listener; a no-op without a stack. */
 export const suppressNextClick = (windowMs = 400): void => { current?.suppressNextClick(windowMs); };
 
+/** Only the clock stays above point 3D. Toasts stay above a sheet, but below either 3D view. */
+export function coverMap(layer: HTMLElement, view: 'sheet' | 'point' | 'route'): () => void {
+  const covered = layer.parentElement?.querySelectorAll<HTMLElement>(
+    ':scope > :is(#forecast-here,#map,#topbar,#right-rail,#route-host,#packs-host),' +
+    (view === 'sheet' ? '' : '#toasts,') +
+    (view === 'point' ? '#map-controls > .sh-float,#map-dock > :not(#clock-foot)' : '#map-controls')
+  ) ?? [];
+  const background = [...covered].filter(node => !node.inert);
+  for (const node of background) node.inert = true;
+  return () => {
+    for (const node of background) node.inert = false;
+  };
+}
+
 const TABBABLE = ':is(a[href],button,input:not([type=hidden]),select,textarea,summary,[tabindex]):not(:disabled)';
 
 /** Traps Tab and Shift+Tab inside an open modal dialog, skipping hidden, inert, and closed `<details>` descendants. */

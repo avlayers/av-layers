@@ -1,3 +1,4 @@
+import { coverMap } from '../../app/dismiss-stack';
 /** Unified V1 (`apps/preview`) 3D Explorer & Fly-Along for Routes, Points, Launches & Glides via `@av/route3d`. */
 import { useComputed } from '@preact/signals';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
@@ -331,21 +332,6 @@ function useAirspace(places: string, levels: Parameters<typeof loadV1AirspaceZon
   return held?.query === query ? held.result : null;
 }
 
-/** The map is covered. Only the 3D controls and a visible clock remain interactive. */
-function coverMap(stage: HTMLElement, showClock: boolean) {
-  const root = stage.parentElement;
-  if (!root) return;
-  const covered = root.querySelectorAll<HTMLElement>(
-    ':scope > :is(#forecast-here,#map,#topbar,#right-rail,#route-host,#packs-host),' +
-    (showClock ? '#map-controls > .sh-float, #map-dock > :not(#clock-foot)' : '#map-controls')
-  );
-  const background = [...covered].filter(node => !node.inert);
-  for (const node of background) node.inert = true;
-  return () => {
-    for (const node of background) node.inert = false;
-  };
-}
-
 export function Route3DV1View({
   store,
   commands,
@@ -446,7 +432,7 @@ export function Route3DV1View({
   }, []);
   useLayoutEffect(() => {
     const stage = hostRef.current?.parentElement;
-    return stage ? coverMap(stage, !isRoute && footPx > 0) : undefined;
+    return stage ? coverMap(stage, !isRoute && footPx > 0 ? 'point' : 'route') : undefined;
   }, [isRoute, footPx, point.open]);
 
   // Before paint, so an Escape right after opening closes the popover and keeps the view.

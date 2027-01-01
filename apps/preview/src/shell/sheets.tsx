@@ -4,7 +4,7 @@ import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { attachSheetDrag } from './sheet-drag';
 import { MODAL_CLOSE_PX } from './gesture-tokens';
-import { register, trapModalFocus } from '../app/dismiss-stack';
+import { coverMap, register, trapModalFocus } from '../app/dismiss-stack';
 import { packsFailed, packsHeld, packsOpen, packsProgress } from '../app/pack-wiring';
 import type { PreviewCommands } from '../app/preview-commands';
 import { fixture } from '../app/services';
@@ -42,9 +42,7 @@ function Sheet({ id, title, badge, rail, clear, onLayers, onClose, children }: {
     const el = sheet.current, opener = document.activeElement as HTMLElement | null;
     if (!el) return;
     el.focus({ preventScroll: true });
-    const covered = el.parentElement?.querySelectorAll<HTMLElement>(':scope > :is(#forecast-here,#map,#topbar,#right-rail,#map-controls,#route-host,#packs-host)') ?? [];
-    const background = [...covered].filter(node => !node.inert);
-    for (const node of background) node.inert = true;
+    const uncover = coverMap(el, 'sheet');
     const off = register(el, onClose, true);
     const offDrag = attachSheetDrag(el, {
       handleSelector: '.sh-grip, .sh-sheet-head',
@@ -63,7 +61,7 @@ function Sheet({ id, title, badge, rail, clear, onLayers, onClose, children }: {
       document.removeEventListener('keydown', onKeyDown);
       offDrag();
       off();
-      for (const node of background) node.inert = false;
+      uncover();
       const active = document.activeElement;
       if (opener?.isConnected && (!active || active === document.body || el.contains(active))) opener.focus({ preventScroll: true });
     };

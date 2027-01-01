@@ -311,6 +311,7 @@ describe('V1 shared @av/route3d view & adapter', () => {
         <button id="forecast-here" />
         <div id="map" />
         <div id="topbar" inert />
+        <div id="toasts"><button>Update</button></div>
         {show && <Route3DV1View store={store} onClose={() => {}} />}
         <div id="map-controls">
           <div class="sh-float" />
@@ -327,11 +328,13 @@ describe('V1 shared @av/route3d view & adapter', () => {
     expect(document.activeElement).toBe(node('.v1-r3d-close'));
     expect(node('#forecast-here').inert).toBe(true);
     expect(node('#map').inert).toBe(true);
+    expect(node('#toasts').inert).toBe(true);
     expect(node('#map-controls').inert).toBeFalsy();
     expect(node('#clock-foot').inert).toBeFalsy();
     render(page(false), host);
     expect(node('#forecast-here').inert).toBe(false);
     expect(node('#layers').inert).toBe(false);
+    expect(node('#toasts').inert).toBe(false);
     expect(node('#topbar').inert).toBe(true);
   });
 
