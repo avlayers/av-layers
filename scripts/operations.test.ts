@@ -22,7 +22,7 @@ import { uploadForecastControlPlan } from './forecast-control.js';
 import { writePlannedXcFile, writeXcFile } from './xc-file.js';
 import { assertCurrentMain, isCurrentMain, planForecast, runForecastShard, servesRevision } from './publication-workflow.js';
 import { ANALYTICS_ENV } from './analytics.js';
-import { ASSETS_MANIFEST_PATH, deployPair, deployApi, deployMcp, isAirspaceLive, liveWorker, mcpOrigin, PAGES_MAX_FILES, pagesBuildEnv, parsePagesDeployUrl, readPriorPage, RETAINED_ASSET_RELEASES, stageRetainedAssets, tilesOrigin, withTilesSecrets, type LiveWorker, forecastPlanReport, deploymentMarker, PAGES_VERIFICATION_PATHS, pagesVerificationUrls, verifyPagesRevision, validateOperationInputs, loadWranglerConfig, validateCiEnvironment, validatePublicationEnvironment, validateShardEnvironment, verifyPagesProduction, runOperation, type WranglerConfig } from './operations';
+import { apiCode, ASSETS_MANIFEST_PATH, deployPair, deployApi, deployMcp, isAirspaceLive, liveWorker, mcpOrigin, PAGES_MAX_FILES, pagesBuildEnv, parsePagesDeployUrl, readPriorPage, RETAINED_ASSET_RELEASES, stageRetainedAssets, tilesOrigin, withTilesSecrets, type LiveWorker, forecastPlanReport, deploymentMarker, PAGES_VERIFICATION_PATHS, pagesVerificationUrls, verifyPagesRevision, validateOperationInputs, loadWranglerConfig, validateCiEnvironment, validatePublicationEnvironment, validateShardEnvironment, verifyPagesProduction, runOperation, type WranglerConfig } from './operations';
 
 const temp = useTempDirs();
 
@@ -527,6 +527,51 @@ describe('paired Worker and Pages release', () => {
     expect(steps.report.mock.calls).toEqual([
       ['before', 'old', { version: 'before' }, 'prior'], ['after', 'new', { version: 'candidate' }, 'revision']
     ]);
+  });
+  describe('a Worker that already serves this code', () => {
+    const kept = (code = 'same', repair = false, latest = 'before') => {
+      const pair = release();
+      Object.assign(pair.steps, { repair, code: vi.fn(async (_airspace?: string) => 'same'), latestVersion: vi.fn(async () => latest) });
+      pair.steps.workerVersion.mockResolvedValue(JSON.stringify({ id: 'before', resources: { bindings: [{ name: 'AV_API_CODE', type: 'plain_text', text: code }] } }));
+      return pair;
+    };
+    it('keeps it, with its cache, and promotes Pages alone', async () => {
+      const { steps, deploy, writes } = kept();
+      await expect(deploy()).resolves.toBe(true);
+      expect(writes).toEqual(['pages']);
+      expect(steps.verify).not.toHaveBeenCalled();
+      expect(steps.superseded).toHaveBeenCalled();
+      expect(steps.report.mock.calls.at(-1)).toEqual(['after', 'new', { version: 'before' }, 'revision']);
+    });
+    it('restores only Pages when the release fails', async () => {
+      const { steps, deploy, writes } = kept();
+      steps.verifyPages.mockRejectedValueOnce(new Error('missing asset'));
+      await expect(deploy()).rejects.toThrow('missing asset');
+      expect(writes).toEqual(['pages', 'restore:old']);
+      expect(steps.rollback).not.toHaveBeenCalled();
+    });
+    it('deploys when the live code cannot be read', async () => {
+      const { steps, deploy, writes } = kept();
+      steps.workerVersion.mockRejectedValueOnce(new Error('versions view failed'));
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try { await expect(deploy()).resolves.toBe(true); } finally { warn.mockRestore(); }
+      expect(writes).toEqual(['worker', 'pages']);
+    });
+    it('still cuts the airspace over from the kept Worker, and rolls back to it', async () => {
+      const pair = kept();
+      Object.assign(pair.steps, { airspaceUrl: 'https://site/airspace/new', airspaceReady: vi.fn<(url: string) => Promise<boolean>>().mockResolvedValueOnce(false).mockResolvedValue(true) });
+      pair.steps.workerVersion.mockResolvedValue(JSON.stringify({ id: 'before', resources: { bindings: [
+        { name: 'AV_API_CODE', type: 'plain_text', text: 'same' }, { name: 'AV_AIRSPACE_URL', type: 'plain_text', text: 'https://site/airspace/old' }] } }));
+      pair.steps.verify.mockRejectedValue(new Error('lost model'));
+      await expect(pair.deploy()).rejects.toThrow();
+      expect((pair.steps as unknown as { code: ReturnType<typeof vi.fn> }).code).toHaveBeenCalledWith('https://site/airspace/old');
+      expect(pair.writes.filter(write => write.startsWith('worker') || write.startsWith('rollback'))).toEqual(['worker', 'rollback:before']);
+    });
+    it.each([['other code', 'other', false, 'before'], ['a repair', 'same', true, 'before'], ['a newer upload', 'same', false, 'newer']])('deploys for %s', async (_, code, repair, latest) => {
+      const { deploy, writes } = kept(code, repair, latest);
+      await expect(deploy()).resolves.toBe(true);
+      expect(writes).toEqual(['worker', 'pages']);
+    });
   });
   function ambiguousRelease(after?: LiveWorker) {
     const pair = release();
@@ -1690,4 +1735,16 @@ it('promotes a release over a live page built for the old API host and checks ro
   });
   expect(promoted).toBe(true);
   expect(checked).toEqual([[nextRev, newApi, true], [priorRev, oldApi, false], [priorRev, oldApi, false]]);
+});
+
+it('digests the Worker bundle with its config, Wrangler and airspace, leaving out source maps and the README', async () => {
+  const dir = await temp.dir();
+  writeFileSync(join(dir, 'index.js'), 'code'); writeFileSync(join(dir, 'index.js.map'), 'map'); writeFileSync(join(dir, 'README.md'), 'readme');
+  const first = await apiCode(dir, '{}', '4.0.0');
+  writeFileSync(join(dir, 'index.js.map'), 'other map'); writeFileSync(join(dir, 'README.md'), 'other readme');
+  expect(await apiCode(dir, '{}', '4.0.0')).toBe(first);
+  const changed = [await apiCode(dir, '{"a":1}', '4.0.0'), await apiCode(dir, '{}', '4.0.1'), await apiCode(dir, '{}', '4.0.0', 'https://site/airspace/a')];
+  writeFileSync(join(dir, 'chunk.js'), 'more');
+  changed.push(await apiCode(dir, '{}', '4.0.0'));
+  expect(new Set([first, ...changed]).size).toBe(5);
 });
