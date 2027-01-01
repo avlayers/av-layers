@@ -24,6 +24,7 @@ interface Arguments {
   charts: null;
   whole: null;
   page: LaunchPage | '';
+  'section-read': LaunchPage;
   span: Span;
   guide: GuidePage | `${GuidePage},${string}`;
   'guide-topic': string;

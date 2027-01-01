@@ -1,7 +1,7 @@
 /** The panes: their heights, the way back from one to another, and one that fails. */
 import { describe, expect, it, vi } from 'vitest';
 import { xy } from '@av/pilot';
-import { drawNow, endScrub, inPane, onBeat, render, S, scrubTo, shownT, startScrub } from '@av/state';
+import { act, drawNow, endScrub, inPane, onBeat, render, S, scrubTo, shownT, startScrub } from '@av/state';
 import { stops } from '../src/parts/pane/stops.ts';
 import { changed, DESKTOP, feed, find, findAll, go, has, nameOf, open, pass, resize, settle, tap, use } from './app.ts';
 
@@ -55,6 +55,20 @@ describe('a pane', () => {
       expect(S.page, closes).toBeNull();
       await go('step');
     }
+  });
+  it('keeps a tab tapped during expansion at its start as the rest of the charts mount', async () => {
+    await open('open:elfer', 'page:windgram');
+    act('step');
+    await vi.waitFor(() => expect(has('[data-section=meteogram]')).toBe(true), { interval: 10 });
+    const story = find('.story[data-scroll]');
+    Object.defineProperties(story, {
+      scrollHeight: { get: () => (has('[data-section=info]') ? 3000 : 1000) },
+      clientHeight: { value: 750 }
+    });
+    Object.defineProperty(find('[data-section=meteogram]'), 'offsetTop', { value: 500 });
+    expect(story.scrollHeight).toBe(1000);
+    await go('page:meteogram');
+    expect(story.scrollTop).toBe(500);
   });
   it('tracks the section being read in landscape without snapping back, and lets a tab return to its start', async () => {
     // Start on the last page so every section is mounted before assigning its measured position.

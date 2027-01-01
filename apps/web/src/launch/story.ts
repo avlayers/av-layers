@@ -30,6 +30,8 @@ export function useStory(open: LaunchPage, deep: boolean, added: number, onRead:
     const top = startOf(story, open);
     if (top !== null) move(story, top);
   }, [deep, added, open]);
+  // Until the last chart mounts the scroll range can still grow. Keep anchoring instead of animating to an early limit.
+  const complete = added >= LAUNCH_PAGES.length - 1;
   // A tab can be tapped again to return to its start, even if the selection did not change.
   useLayoutEffect(() => {
     if (!deep) return;
@@ -37,7 +39,7 @@ export function useStory(open: LaunchPage, deep: boolean, added: number, onRead:
     const unwatch = watch((name, id) => {
       if (name !== 'page' || !id) return;
       const from = story.scrollTop;
-      const to = startOf(story, named(LAUNCH_PAGES, id));
+      const to = complete ? startOf(story, named(LAUNCH_PAGES, id)) : null;
       anchoring.current = to === null;
       if (to === null) stopAnimation('story');
       else animate('story', durations.page, share => move(story, mix(from, to, share)), undefined, easeInOut);
@@ -46,7 +48,7 @@ export function useStory(open: LaunchPage, deep: boolean, added: number, onRead:
       unwatch();
       stopAnimation('story');
     };
-  }, [deep]);
+  }, [deep, complete]);
   const onScroll = () => {
     const story = ref.current;
     if (!story || story.scrollTop === written.current || isMoving()) return;

@@ -29,6 +29,19 @@ beforeEach(async () => {
 afterEach(() => localStorage.clear());
 
 describe('the storage', () => {
+  it('updates the address when a fling reaches another chart after pointer release', async () => {
+    await go('open:elfer', 'page:info', 'step');
+    await pass(REST_MS);
+    expect(location.search).toContain('view=info');
+    const story = find('.story[data-scroll]');
+    findAll('.story > [data-section]').forEach((part, i) =>
+      Object.defineProperty(part, 'offsetTop', { value: 500 * i })
+    );
+    story.scrollTop = 1100;
+    story.dispatchEvent(new Event('scroll'));
+    await pass(REST_MS);
+    expect(location.search).toContain('view=sounding');
+  });
   it('receives saved places, and the app those of other windows', async () => {
     await go('open:elfer', 'save', 'close');
     await pass(REST_MS);
