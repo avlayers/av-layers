@@ -48,7 +48,6 @@ import {
   stableOrigin,
   timeOf,
   unscheduledSpeed,
-  weatherTime,
   type ScheduledRoute
 } from '@av/state';
 import { toolsFor, type Arrival } from './arrival.ts';
@@ -93,7 +92,7 @@ function startCall(at: Pos, t: number, relief: Relief): Settled | undefined {
   if (launch.state === 'loading') return undefined;
   const place = valueOf(launch) ?? slopeAt(at, relief);
   if (!place) return NO_CALL;
-  const { call } = assessAt(place, msOf(weatherTime(t)));
+  const { call } = assessAt(place, msOf(t));
   if (call.waiting) return undefined;
   /* without the list there can be a launch that is closed */
   return launch.state === 'ready' ? call : settle([call, openCall('start-unchecked')]);

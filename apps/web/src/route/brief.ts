@@ -21,10 +21,10 @@ import {
   chosen,
   dataVersion,
   feed,
-  fullHour,
   isOnline,
   launchOfTurnpoint,
   limitsNow,
+  msOf,
   ownSpeed,
   S
 } from '@av/state';
@@ -52,7 +52,7 @@ function judge(points: readonly Pos[]): Settled {
     const last = i === places.length - 1;
     const metres = last ? length : i * every;
     const place = (i === 0 && launch) || latLon(last ? points.at(-1)! : at);
-    return { metres, hour: hourOn(place, fullHour(S.t + metres / speed / 3600)) };
+    return { metres, hour: hourOn(place, msOf(S.t + metres / speed / 3600)) };
   });
   const relief = known(reliefOf(points, GRID));
   if (relief === undefined || stops.some(({ hour }) => hour === undefined)) return WAITING;

@@ -3,10 +3,9 @@ import type { Along } from '@av/feed';
 import { airOver, latLon, type Country, type Pos, type Relief } from '@av/pilot';
 import type { Hour } from '@av/air';
 import { msOf } from './clock.ts';
-import { weatherTime } from './time.ts';
 
 /** The forecast over a place at any time. */
-export const hourOver = (air: Along, at: Pos, t: number): Hour | null | undefined => air.at(at, msOf(weatherTime(t)));
+export const hourOver = (air: Along, at: Pos, t: number): Hour | null | undefined => air.at(at, msOf(t));
 
 interface KnownCountry extends Country {
   /** Whether a part of the forecast that was read so far is still loading. */
@@ -17,9 +16,10 @@ export function countryOf(relief: Relief, air: Along) {
   return {
     groundAt: at => relief.at(...at),
     airAt(at, t) {
-      const hour = hourOver(air, at, t);
+      const ms = msOf(t);
+      const hour = air.at(at, ms);
       isLoading ||= hour === undefined;
-      return hour ? airOver(hour, latLon(at), msOf(t)) : null;
+      return hour ? airOver(hour, latLon(at), ms) : null;
     },
     isLoading: () => isLoading
   } satisfies KnownCountry;

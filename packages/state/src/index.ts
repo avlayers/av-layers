@@ -123,8 +123,7 @@ export {
   hourIndex,
   isOnBar,
   nearestHour,
-  setDayHours,
-  weatherTime
+  setDayHours
 } from './time.ts';
 export { MIN_CHANGE, onTrend } from './trend.ts';
 export {
