@@ -106,7 +106,7 @@ export class Gestures<T> {
   /** The touch that can still become a long press: its start, and what it does then. */
   private holding: { readonly since: number; press(): void } | null = null;
   /** A tap that waits for a second one. */
-  private firstTap: (Moment & { readonly timer: ReturnType<typeof setTimeout>; valid(): boolean }) | null = null;
+  private firstTap: (Moment & { valid: TapGuard; target: T }) | null = null;
   private validTap: TapGuard = () => true;
   /** Element rect cached only for active pointers; cleared when touches become empty. */
   private boxFrame: BoxFrame | null = null;
@@ -183,7 +183,6 @@ export class Gestures<T> {
       now - firstTap.t < DOUBLE_TAP_MS &&
       distance(at, firstTap.at) < DOUBLE_TAP_PX
     ) {
-      clearTimeout(firstTap.timer);
       this.firstTap = null;
       this.mode = 'zoom';
       return;
@@ -246,6 +245,7 @@ export class Gestures<T> {
       this.handlers.drag(dx, dy);
       this.record(at);
     } else if (this.mode === 'object') {
+      this.firstTap = null;
       const target = this.handlers.placeAt(at);
       if (target !== null) this.dragged!.move(target);
     }
@@ -285,6 +285,13 @@ export class Gestures<T> {
       this.trail = [];
     } else if (!this.isStill || this.hasStoppedMotion) this.finish(event.type === 'pointerup');
     else if (event.type === 'pointerup') this.endTap(at);
+    // If the timer elapsed under a second press, its release decides which selection stands.
+    if (!others && this.firstTap && performance.now() - this.firstTap.t >= DOUBLE_TAP_MS) this.flushTap();
+  }
+  private flushTap(superseded = false): void {
+    const tap = this.firstTap;
+    this.firstTap = null;
+    if (tap?.valid(superseded)) this.handlers.tap(tap.target);
   }
   private finish(commit: boolean): void {
     if (this.mode !== 'object') return this.handlers.release(this.mode === 'pan' ? this.velocity : [0, 0]);
@@ -300,7 +307,6 @@ export class Gestures<T> {
     if (mode === 'zoom') handlers.doubleTap(at);
     else if (mode === 'slide') this.clickRight(at);
     else if (mark) {
-      clearTimeout(this.firstTap?.timer);
       this.firstTap = null;
       handlers.pressMark?.(mark);
     } else this.tap(at);
@@ -313,13 +319,12 @@ export class Gestures<T> {
   private tap(at: Point): void {
     const target = this.handlers.placeAt(at);
     if (target === null) return;
-    const valid = this.validTap;
-    const timer = setTimeout(() => {
-      const latest = this.firstTap?.timer === timer;
-      if (latest) this.firstTap = null;
-      if (valid(!latest)) this.handlers.tap(target);
+    this.flushTap(true);
+    const tap = { t: performance.now(), at, valid: this.validTap, target };
+    this.firstTap = tap;
+    setTimeout(() => {
+      if (this.firstTap === tap && !this.touches.size) this.flushTap();
     }, DOUBLE_TAP_MS);
-    this.firstTap = { t: performance.now(), at, timer, valid };
   }
 
   private wheel(event: WheelEvent): void {

@@ -109,16 +109,16 @@ describe('the line', () => {
     await pass(400);
     expect(line()).toHaveLength(6);
   });
-  it('discards a pending tap when a turnpoint drag has started', async () => {
+  it.each([80, 300])('discards a pending tap during a %i ms turnpoint drag', async held => {
     await open('route', 'route-load:stubai');
     const { points } = S.route;
     finger(find('[data-map]')).down(80, 300).up();
     await pass(80);
     const hand = finger(mark('turn-1')).down(100, 100).to(160, 150);
-    await pass(300);
+    await pass(held);
     expect(S.route.beforeDrag?.points).toBe(points);
     hand.to(190, 170).up();
-    await settle();
+    await pass(400);
     expect(line()).toHaveLength(points.length);
     expect(line()[1]).not.toEqual(points[1]);
     await go('route-undo');

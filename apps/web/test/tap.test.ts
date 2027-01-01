@@ -12,18 +12,27 @@ fillScreen();
 const LATE_MS = 400;
 
 describe('a tap', () => {
-  it.each([false, true])('opens the last completed forecast tap, second cancelled: %s', async cancelled => {
-    await open();
-    const map = find('[data-map]');
-    const [expected] = mapStage()!.toWorld(cancelled ? 100 : 300, 260);
-    finger(map).down(100, 260).up();
-    await pass(80);
-    const next = finger(map).down(300, 260);
-    if (cancelled) pointer(map, 'pointercancel', 300, 260);
-    else next.up();
-    await pass(LATE_MS);
-    expect(S.site?.at[0]).toBeCloseTo(expected);
-  });
+  it.each([
+    [80, 0, true],
+    [80, 0, false],
+    [200, 100, true],
+    [200, 100, false]
+  ] as const)(
+    'opens the last completed forecast tap after %i + %i ms, second cancelled: %s',
+    async (gap, held, cancelled) => {
+      await open();
+      const map = find('[data-map]');
+      const [expected] = mapStage()!.toWorld(cancelled ? 100 : 300, 260);
+      finger(map).down(100, 260).up();
+      await pass(gap);
+      const next = finger(map).down(300, 260);
+      await pass(held);
+      if (cancelled) pointer(map, 'pointercancel', 300, 260);
+      else next.up();
+      await pass(LATE_MS);
+      expect(S.site?.at[0]).toBeCloseTo(expected);
+    }
+  );
   it('zooms on a nearby second tap without opening a forecast', async () => {
     await open();
     const { k } = S.map;
