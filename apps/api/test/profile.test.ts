@@ -19,7 +19,7 @@ import { coverageMemory } from '../src/coverage';
 import { inFlightAllocationBytes, MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST } from '../src/resources';
 import { readPointFineTerrainM } from '../src/wind-data';
 import { createApp } from '../src/index';
-import { apiRequest, bodyOf, fetchApi, gate, limiter, MemoryCache, rangeCalls, sha256Hex, storeManifest, storeMapData, waitContext, workerEnv, wrapGet } from './api-env';
+import { apiRequest, bodyOf, fetchApi, gate, limiter, MemoryCache, pointerCopies, rangeCalls, sha256Hex, storeManifest, storeMapData, waitContext, workerEnv, wrapGet } from './api-env';
 import { NOW, attachNativeProfiles, createGroupedV5Fixture, createV5Fixture, finePoint, nativePoint } from './v5-fixture';
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW); });
@@ -1044,9 +1044,9 @@ describe('native profile API', () => {
   });
 });
 
-async function replayProfile(f: Fixture, env: ReturnType<typeof workerEnv>, query: string) {
+async function replayProfile(f: Fixture, env: ReturnType<typeof workerEnv>, query: string, copies?: Fetcher) {
   f.get.mockClear();
-  const ctx = waitContext(), request = apiRequest(path(f, query));
+  const ctx = waitContext(copies), request = apiRequest(path(f, query));
   const start = performance.now(), response = await f.app.fetch(request, env, ctx.ctx);
   const headers = performance.now(), bytes = await response.arrayBuffer();
   const drained = performance.now(), data = profileResponseSchema.parse(JSON.parse(new TextDecoder().decode(bytes)));
@@ -1090,9 +1090,11 @@ it('replays cold, warm and donor GFS profile pages (every shard layout under AV_
       const results = [];
       for (let i = 0; i <= trials; i++) {
         vi.stubGlobal('caches', { default: new MemoryCache() });
-        const env = workerEnv({ get: f.get }), exact = 'lat=9&lon=-112.5' + query;
-        const cold = await replayProfile(f, env, exact), warm = await replayProfile(f, env, exact);
-        const donor = await replayProfile(f, workerEnv({ get: f.get }), 'lat=9&lon=-112.499' + query);
+        const env = workerEnv({ get: f.get }), exact = 'lat=9&lon=-112.5' + query, copies = pointerCopies(
+          // The shared copy reads in its own invocation, past f.get.
+          { get: (...args: Parameters<typeof f.get>) => f.get.getMockImplementation()!(...args) } as unknown as R2Bucket);
+        const cold = await replayProfile(f, env, exact, copies), warm = await replayProfile(f, env, exact, copies);
+        const donor = await replayProfile(f, workerEnv({ get: f.get }), 'lat=9&lon=-112.499' + query, copies);
         expect(cold.hit).toBe(false);
         expect(cold.reads).toBeGreaterThan(0);
         expect(warm).toMatchObject({ hit: true, reads: 0, etag: cold.etag });

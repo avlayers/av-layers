@@ -25,7 +25,14 @@ function target(key: string, ctx?: WaitContext): { cache: Cache; request: Reques
 export async function matchStorageBytes(key: string, limit: number, ctx: WaitContext | undefined, signal: AbortSignal, options?: { reserved?: boolean }): Promise<StoredBytes | undefined> {
   const store = target(key, ctx);
   if (!store) return;
-  const hit = await matchCache(store.cache, store.request, ctx?.metrics);
+  return verifiedStoredBytes(await matchCache(store.cache, store.request, ctx?.metrics), limit, signal, options);
+}
+
+/**
+ * The bytes of a stored copy (`x-av-until`, `x-av-bytes`, `x-av-sha256`), when they are whole, match their digest and are still live.
+ * Anything else is undefined, except an abort. The body is always released.
+ */
+export async function verifiedStoredBytes(hit: Response | undefined, limit: number, signal: AbortSignal, options?: { reserved?: boolean }): Promise<StoredBytes | undefined> {
   let release: (() => void) | undefined;
   try {
     signal.throwIfAborted();
@@ -45,6 +52,13 @@ export async function matchStorageBytes(key: string, limit: number, ctx: WaitCon
   } finally { release?.(); void hit?.body?.cancel().catch(() => {}); }
 }
 
+/** The headers of a stored copy of `bytes` that is live until `until`. */
+export async function storedBytesHeaders(bytes: Uint8Array, until: number, verifiedSha256?: string): Promise<Headers> {
+  const digest = verifiedSha256 && SHA256_HEX.test(verifiedSha256) ? verifiedSha256 : await sha256Hex(bytes);
+  return new Headers({ 'content-type': 'application/octet-stream', 'content-length': String(bytes.byteLength),
+    'x-av-bytes': String(bytes.byteLength), 'x-av-until': String(until), 'x-av-sha256': digest });
+}
+
 /**
  * Optional writes retain their byte permit until Cache API settlement, and are skipped when fills hold their share of the pool.
  * When `value.verifiedSha256` is a valid 64-hex digest already cryptographically verified over `value.bytes`, it is reused directly;
@@ -57,10 +71,9 @@ export async function storeStorageBytes(key: string, value: StoreStorageBytes, c
   try {
     release = reserveOptionalAllocation(value.bytes.byteLength * 2);
     if (!release) return;
-    const digest = value.verifiedSha256 && SHA256_HEX.test(value.verifiedSha256) ? value.verifiedSha256 : await sha256Hex(value.bytes);
-    const headers = new Headers({ 'content-type': 'application/octet-stream', 'content-length': String(value.bytes.byteLength),
-      'x-av-bytes': String(value.bytes.byteLength), 'x-av-until': String(value.until), 'x-av-sha256': digest,
-      'date': new Date().toUTCString(), 'cache-control': `public, max-age=${Math.max(0, Math.floor((value.until - Date.now()) / 1000))}` });
+    const headers = await storedBytesHeaders(value.bytes, value.until, value.verifiedSha256);
+    headers.set('date', new Date().toUTCString());
+    headers.set('cache-control', `public, max-age=${Math.max(0, Math.floor((value.until - Date.now()) / 1000))}`);
     if (value.etag) headers.set('x-av-etag', value.etag);
     if (value.until > Date.now()) await store.cache.put(store.request, new Response(value.bytes, { headers }));
   } catch { /* Storage cache population is optional. */ }

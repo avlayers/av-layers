@@ -4,6 +4,7 @@ import { vi } from 'vitest';
 import { parseWindFrame, windFrameLayout } from '@av/contracts/wind-data';
 import type { createApp } from '../src/index';
 import type { RequestMetrics } from '../src/resources';
+import { pointerCopyResponse } from '../src/pointer-copy';
 
 type App = ReturnType<typeof createApp>;
 type Limit = (options: { key: string }) => Promise<{ success: boolean }>;
@@ -59,10 +60,29 @@ export const limiter = (success = true) => ({ limit: vi.fn<Limit>(async () => ({
 export const workerEnv = (bucket: unknown, extra: Partial<ApiBindings> = {}): ApiBindings =>
   ({ BUCKET: bucket as R2Bucket, SAMPLE_RATE_LIMITER: limiter(), ...extra });
 
-/** A `waitUntil` context whose background work `settle()` awaits. */
-export function waitContext() {
+/**
+ * `PointerCopy` over `bucket` behind one data center's Workers Cache: a 200 is kept for its `max-age`, anything else is not.
+ * `fetch` counts the loopback calls.
+ */
+export function pointerCopies(bucket: R2Bucket) {
+  const kept = new Map<string, { until: number; response: Response }>();
+  const fetch = vi.fn(async (input: string | URL | Request) => {
+    const { pathname } = new URL(input instanceof Request ? input.url : input);
+    const hit = kept.get(pathname);
+    if (hit && hit.until > Date.now()) return hit.response.clone();
+    const response = await pointerCopyResponse(bucket, pathname);
+    const maxAge = /max-age=(\d+)/.exec(response.headers.get('cloudflare-cdn-cache-control') ?? '')?.[1];
+    if (response.status === 200 && maxAge) kept.set(pathname, { until: Date.now() + Number(maxAge) * 1000, response: response.clone() });
+    return response;
+  });
+  return { fetch } as unknown as Fetcher & { fetch: typeof fetch };
+}
+
+/** A `waitUntil` context whose background work `settle()` awaits, with the shared pointer copies of `copies` if given. */
+export function waitContext(copies?: Fetcher) {
   const owners: Promise<unknown>[] = [];
-  const ctx = { waitUntil(promise: Promise<unknown>) { owners.push(promise); }, passThroughOnException() {}, props: {} };
+  const ctx = { waitUntil(promise: Promise<unknown>) { owners.push(promise); }, passThroughOnException() {}, props: {},
+    ...(copies ? { exports: { PointerCopy: copies } } : {}) };
   return { ctx, owners, settle: async () => { while (owners.length) await Promise.all(owners.splice(0)); } };
 }
 
