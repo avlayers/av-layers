@@ -50,7 +50,8 @@ export const PLACES: Entry = {
     stored = new Map(places.map(place => [placeId(place), place]));
     const known = new Map(S.saved.map(spot => [placeId(spot), spot]));
     S.saved = places.map(place => {
-      const spot = known.get(placeId(place)) ?? placeholder(place);
+      const spot = known.get(placeId(place));
+      if (!spot || (spot.kind === 'pin') !== (place.own === true)) return placeholder(place);
       return spot.name === place.name ? spot : { ...spot, name: place.name };
     });
   }

@@ -88,16 +88,19 @@ export class Rows<T> {
     return (before, own, latest) => {
       const base = byId(before);
       const local = byId(own);
-      const changed = new Map(
-        [...local].filter(([k, row]) => k !== undefined && JSON.stringify(base.get(k)) !== JSON.stringify(row))
-      );
+      // Start from the stored rows so a rename never resurrects a deletion in either window.
+      const additions = new Map([...local].filter(([k]) => k !== undefined && !base.has(k)));
       const rest: unknown[] = [];
       for (const row of list(latest)) {
         const k = key(row);
-        if (k !== undefined && changed.has(k)) changed.set(k, mergeFields(base.get(k), changed.get(k), row));
-        else if (k === undefined || !base.has(k) || local.has(k)) rest.push(row);
+        if (k === undefined || !local.has(k)) {
+          if (k === undefined || !base.has(k)) rest.push(row);
+          continue;
+        }
+        additions.delete(k);
+        rest.push(mergeFields(base.get(k), local.get(k), row));
       }
-      return JSON.stringify([...changed.values(), ...rest]);
+      return JSON.stringify([...additions.values(), ...rest]);
     };
   }
   /** Null while there was never a row. */

@@ -154,6 +154,19 @@ describe('two windows', () => {
     expect(S.saved.map(spot => spot.name)).toEqual(['Mine', 'Renamed', 'New']);
     expect(syncWindows(store)).toBe(false);
   });
+  it('use the launch adopted by v1 and respect a later deletion during a rename', () => {
+    const launch = { name: 'Launch', lat: 47, lon: 11 };
+    const { store, json } = phoneWith({ [PLACES]: JSON.stringify([{ ...launch, own: true }]) });
+    open(store);
+    expect(S.saved[0]?.kind).toBe('pin');
+    elsewhere(store, PLACES, [launch]);
+    expect(syncWindows(store)).toBe(true);
+    expect(S.saved[0]?.kind).toBe('launch');
+    S.saved = [{ ...S.saved[0]!, name: 'Mine' }];
+    elsewhere(store, PLACES, []);
+    expect(save(store)).toBe(true);
+    expect([json(PLACES), S.saved]).toEqual([[], []]);
+  });
   it('keep a newer wind setting when renaming the same place', () => {
     const a = { name: 'A', lat: 47, lon: 11, own: true, wind: 300 };
     const { store, json } = phoneWith({ [PLACES]: JSON.stringify([a]) });
