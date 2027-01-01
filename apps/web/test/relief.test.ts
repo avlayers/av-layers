@@ -1,5 +1,5 @@
 /** The unified V2 3D view (`@av/route3d`): lifecycle, camera/compass/stand controls, route playback, and glide handoff. */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { blank, LOADING, ready } from '@av/feed';
 import { xy } from '@av/pilot';
 import { HOUR_METRES } from '@av/route3d/contract';
@@ -353,12 +353,19 @@ describe('route 3D fly-along & glide handoff', () => {
     await open('route', 'route-load:stubai', 'relief');
     const at = { metres: 0, timeMs: 0, groundM: 1000, groundSpeedMps: 10, headingDeg: 0, courseDeg: 0, varioMps: null };
     const still = { glideRatio: null, windSpeedMps: 3, windFromDeg: 180, verdict: 'ok' as const };
+    await pass(200);
+    const measure = vi.spyOn(mapStage()!, 'measure');
     const strip = async (altM: number) => {
       route3dStub.callbacks!.onTelemetry!({ ...at, ...still, altM, aglM: altM - 1000, phase: 'thermal' });
-      await settle();
+      await pass(100);
       return find('.r3d-strip').textContent;
     };
-    expect(await strip(1500)).not.toBe(await strip(2500));
+    try {
+      expect(await strip(1500)).not.toBe(await strip(2500));
+      expect(measure).not.toHaveBeenCalled();
+    } finally {
+      measure.mockRestore();
+    }
   });
 
   it('passes glide path and draped ground overlay in Glide 3D mode without NaN elevations', async () => {

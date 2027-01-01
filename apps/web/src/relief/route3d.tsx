@@ -2,9 +2,10 @@
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import { sceneGaps } from '@av/route3d/console';
 import { Loading } from '@av/ui';
+import { useBeat } from '../parts/hooks.ts';
 import { free3DGeometry } from './bridge.ts';
 import { FlightConsole } from './route3d-chrome.tsx';
-import { mountRoute3DHost, prepareRoute3DView, syncRoute3DView } from './route3d-host.ts';
+import { currentTelemetry, mountRoute3DHost, prepareRoute3DView, syncRoute3DView } from './route3d-host.ts';
 import '@av/route3d/console.css';
 import './route3d.css';
 
@@ -12,6 +13,7 @@ type Session = ReturnType<typeof prepareRoute3DView>;
 
 /** The flight's console; a route without a forecast has no flight to play. */
 function Dock({ s, width }: { readonly s: Session; readonly width: number }) {
+  useBeat();
   if (!s.isPoint && s.data?.mode !== 'route') return null;
   return (
     <FlightConsole
@@ -19,7 +21,7 @@ function Dock({ s, width }: { readonly s: Session; readonly width: number }) {
       width={width}
       anchors={s.data?.anchors ?? []}
       metres={s.selectedMetres}
-      telemetry={s.telemetry}
+      telemetry={currentTelemetry()}
       activeAnchor={s.activeAnchor === 'overview' && s.cameraMode !== 'overview' ? '' : s.activeAnchor}
       playing={s.playing}
       speedX={s.speedX}

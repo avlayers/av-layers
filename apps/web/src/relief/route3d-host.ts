@@ -13,7 +13,7 @@ import {
   type Route3DTelemetry
 } from '@av/route3d/contract';
 import { dismissMenuOn, type Route3DMenu } from '@av/route3d/console';
-import { act, isStill, onBeat, placeText, render, S, stopPlay } from '@av/state';
+import { act, beat, isStill, onBeat, placeText, render, S, stopPlay } from '@av/state';
 import { onResize } from '../dom/measure.ts';
 import { opening } from '../map/tools.ts';
 import { covered, onCover, type Cover } from '../parts/pane/index.ts';
@@ -81,6 +81,9 @@ const R3D: ReliefSessionState = {
   data: null,
   layout: covered()
 };
+
+/** Only the console follows the moving wing between full app draws. */
+export const currentTelemetry = (): Route3DTelemetry | null => R3D.telemetry;
 
 let ctrl: Route3DController | null = null;
 let lastFrom3dM = -1;
@@ -272,7 +275,7 @@ export function mountRoute3DHost(host: HTMLDivElement): () => void {
         onMetresChange: syncMetresToHost,
         onTelemetry(t) {
           R3D.telemetry = t;
-          render();
+          beat('page');
         },
         onPlayingChange(nextPlay) {
           R3D.playing = nextPlay;
