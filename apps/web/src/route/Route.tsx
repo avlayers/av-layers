@@ -9,8 +9,6 @@ import {
   isOnline,
   isWide,
   keptRoute,
-  lazyUntilLoaded,
-  loaded,
   ROUTE_PAGES,
   S,
   stableOrigin,
@@ -19,8 +17,10 @@ import {
 import { Fab, IconButton, Sign, Svg } from '@av/ui';
 import { nameAround, nameOfTurn } from '../map/near.ts';
 import { Head, judged, RoughTime } from '../parts/Head.tsx';
+import { usePart } from '../parts/lazy.ts';
 import { useBeat } from '../parts/hooks.ts';
 import { NoPicture } from '../parts/Nothing.tsx';
+import { xcFinder } from './finder.ts';
 import type { PaneView } from '../parts/panes.ts';
 import { Tabs } from '../parts/Tabs.tsx';
 import { GOAL_HINT, TapHint } from '../parts/TapHint.tsx';
@@ -44,9 +44,8 @@ interface PageProps {
   readonly flown: Flight | null;
   readonly w: number;
 }
-const xcFinder = lazyUntilLoaded(() => import('./XcFinder.tsx').then(m => m.XcFinder));
 const XcPage = () => {
-  const Comp = (xcFinder.value || isOnline()) && loaded(xcFinder);
+  const Comp = usePart(xcFinder, isOnline());
   return Comp ? <Comp /> : <XcWait />;
 };
 const PAGES: Readonly<Record<RoutePage, { readonly name: string; readonly Body: ComponentType<PageProps> }>> = {
@@ -207,7 +206,7 @@ function Route({ w }: { readonly w: number }) {
     <>
       <RouteHead flown={flown} isOpen={open !== undefined} />
       <Picture flown={flown} w={w} />
-      {(!open || wide) && <Tools />}
+      {(!open || wide) && <Tools flown={flown} />}
       {open && <Section of={TABS} open={open} flown={flown} w={w} />}
     </>
   );

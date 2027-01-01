@@ -12,7 +12,7 @@ import { mapHour } from '../src/map/tools.ts';
 import { landsAt, routeNow, wingNow } from '../src/route/flight.ts';
 import { metresUnder } from '../src/route/profile.ts';
 import { waveThrough } from '../src/route/wave/cut.ts';
-import { shotNow } from '../src/share/shot/index.ts';
+import { textNow } from '../src/share/text/index.ts';
 import {
   changed,
   eachHour,
@@ -25,6 +25,7 @@ import {
   NOON,
   open,
   pass,
+  press,
   setLine,
   settle,
   textOf,
@@ -66,6 +67,9 @@ describe('the wing', () => {
   });
   it('has the verdict of the air at its height in the forecast there and in its link, not that of a launch', async () => {
     const { metres } = await fly({ from: 90, speed: 20 });
+    expect(routeNow()!.stalledAt).not.toBeNull();
+    await go('route-ground');
+    expect(routeNow()!.stalledAt).toBeNull();
     const verdicts = [];
     for (const share of [0.3, 0.7]) {
       await go(`route-at:${share * metres}`);
@@ -74,7 +78,7 @@ describe('the wing', () => {
       const { call } = assessNow(S.site!);
       expect(S.site!.aloft).toBe(z);
       expect(readLink(writeLink(S, clockNow())).aloft).toBe(Math.round(z!));
-      expect((await shotNow())!.text).toContain(format().height(z!));
+      expect((await textNow())!).toContain(format().height(z!));
       await go('back', `here:${at.join()}`);
       verdicts.push([call.verdict, assessNow(S.site!).call.verdict]);
       await go('back', 'route-pick:');
@@ -132,6 +136,16 @@ describe('the wing', () => {
     await settle();
     expect(S.route.along! / distance(line()[0]!, line()[1]!)).toBeCloseTo(1, 1);
     expect(S.route.points).toHaveLength(3);
+  });
+  it('leaves the wing where it was when 3D covered the flat map', async () => {
+    await fly();
+    await go('route-at:2000');
+    const hand = finger(wingMark()).down(100, 100);
+    await press('3');
+    expect(S.relief).toBe('open');
+    hand.to(...mapStage()!.at(...line()[1]!)).up();
+    await settle();
+    expect(S.route.along).toBe(2000);
   });
   it('flies from its place to the landing, and from the start the next time', async () => {
     await fly();

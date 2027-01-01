@@ -118,6 +118,21 @@ describe('opens and closes', () => {
     expect([S.play, S.t]).toEqual([false, t]);
   });
 
+  it('pauses the point clock on Share and ignores a late viewer tick', async () => {
+    await open('open:elfer', 'relief', 'relief-play');
+    const { metres, callbacks } = route3dStub;
+    const hour = S.t;
+    expect(route3dStub.playing).toBe(true);
+    await tap('[data-act="show:share"]');
+    callbacks!.onMetresChange!(metres + HOUR_METRES, 0);
+    await settle();
+    expect([S.full, S.t, route3dStub.playing]).toEqual(['share', hour, false]);
+    await go('shut', 'relief-play');
+    callbacks!.onMetresChange!(metres + HOUR_METRES, 0);
+    await settle();
+    expect([S.t, route3dStub.playing]).toEqual([hour + 1, true]);
+  });
+
   it('keeps viewer ticks playing and pauses on a keyboard hour or a new day', async () => {
     await open('open:elfer', 'relief', 'relief-play');
     const tick = route3dStub.callbacks!.onMetresChange!;
@@ -170,6 +185,22 @@ describe('opens and closes', () => {
       expect(Math.hypot(windU!, windV!)).toBeCloseTo(facts[i]!.wind!.speed);
       expect(gustMps).toBe(facts[i]!.gust);
     });
+  });
+
+  it('dismisses Layers on a 3D tap before allowing route edits', async () => {
+    await open('route', 'route-load:stubai', 'relief', 'layers');
+    const points = S.route.points;
+    expect(S.isPicking).toBe(true);
+    route3dStub.callbacks!.onTerrainTap!(47.3, 11.2);
+    await settle();
+    expect(S.isPicking).toBe(false);
+    expect(S.route.points).toBe(points);
+    await go('layers');
+    const mark = route3dStub.data!.landmarks.find(({ kind }) => kind === 'launch')!;
+    route3dStub.callbacks!.onLandmarkClick!(mark);
+    await settle();
+    expect(S.isPicking).toBe(false);
+    expect(S.route.points).toBe(points);
   });
 
   it('opens a launch tapped in 3D', async () => {

@@ -5,10 +5,10 @@
 import { MINUTE_MS } from '@av/air/math';
 import { launchPack } from '@av/packs/ids';
 import { iosBrowserTab, keepToasted } from '@av/packs/keep';
-import { autoDownload, readPolicy } from '@av/packs/policy';
-import { inRange, type Packs, type SavedPlaces } from '@av/packs/session';
+import { autoDownload, readPolicy, type SyncPolicy } from '@av/packs/policy';
+import { inRange, type AreaPacks, type SavedPlaces } from '@av/packs/session';
 import { packWhole, servedBuilds } from '@av/packs/store';
-import { PACKS_KEY } from '@av/versions';
+import { PACKS_KEY, POLICY_KEY } from '@av/versions';
 import type { OfflineHost } from './index.ts';
 
 /** How long after the first forecast the areas are checked for new runs, ms. */
@@ -24,30 +24,41 @@ function followed({ launches, route }: SavedPlaces): { readonly ids: string; rea
   return { ids: JSON.stringify([kept.map(launchPack), route]), names: kept.map(({ name }) => name).join('\n') };
 }
 
+// Tell the pilot once, after they ask for the first area on this device.
+function firstAreaNotice(packs: AreaPacks, host: OfflineHost) {
+  let isArmed = false;
+  packs.subscribe(({ packs: held }) => {
+    if (!isArmed || !held.length) return;
+    isArmed = false;
+    if (keepToasted(iosBrowserTab(), 0)) host.tell(KEEP_TEXT);
+  });
+  return (): void => {
+    if (host.settings.read(PACKS_KEY) !== '1' && !packs.state().packs.length) isArmed = true;
+  };
+}
+
+function isTracked(host: OfflineHost): boolean {
+  const { launches, route } = host.saved();
+  return host.settings.read(PACKS_KEY) === '1' || launches.length > 0 || route !== null;
+}
+
 interface FollowOptions {
-  readonly packs: Packs;
+  readonly packs: AreaPacks;
   readonly host: OfflineHost;
   readonly airspaceTag: string;
   /** Resolves once the first forecast is on screen. */
   readonly shown: Promise<void>;
   readonly now: () => number;
+  readonly changed: () => void;
 }
-/** Starts following; returns what the pilot's own Download calls first, and the stop. */
-export function follow({ packs, host, airspaceTag, shown, now }: FollowOptions) {
+/** Follows the saved places and applies policy changes from this tab and other tabs. */
+export function follow({ packs, host, airspaceTag, shown, now, changed }: FollowOptions) {
   let checked = now();
   let passes = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let last = followed(host.saved());
-  /* the first area of this device, in an iOS tab: told once, after the pilot asked for one */
-  let isArmed = false;
+  const arm = firstAreaNotice(packs, host);
   const isAuto = (): boolean => autoDownload(readPolicy(host.settings.read), host.link());
-  const isTracked = (): boolean => {
-    const { launches, route } = host.saved();
-    return host.settings.read(PACKS_KEY) === '1' || launches.length > 0 || route !== null;
-  };
-  const arm = (): void => {
-    if (host.settings.read(PACKS_KEY) !== '1' && !packs.state().packs.length) isArmed = true;
-  };
   /* a check from the timer or the link leaves a running pass alone: starting again would abort it */
   const begin = (work: () => Promise<void>): void => {
     checked = now();
@@ -61,14 +72,14 @@ export function follow({ packs, host, airspaceTag, shown, now }: FollowOptions) 
     clearTimeout(timer);
     begin(() => (isAuto() ? packs.sync(host.saved()) : packs.retitle(host.saved())));
   };
-  const isQuiet = (): boolean => passes === 0 && packs.progress() === null;
+  const isQuiet = (): boolean => passes === 0 && !packs.state().busy;
   const later = (): void => {
     clearTimeout(timer);
     timer = setTimeout(check, SYNC_DELAY_MS);
   };
   /* a busy check comes back until the running download ends, unless the link stops allowing it */
   function check(): boolean {
-    if (!isTracked() || !isAuto()) return false;
+    if (!isTracked(host) || !isAuto() || packs.state().failed === 'full') return false;
     if (!isQuiet()) {
       later();
       return false;
@@ -84,8 +95,14 @@ export function follow({ packs, host, airspaceTag, shown, now }: FollowOptions) 
     const served = !isAnew && !failed ? servedBuilds(held, at) : undefined;
     if (isAnew || failed || held.some(pack => !packWhole(pack, airspaceTag, at, served))) sync();
   };
+  const link = (): void => {
+    if (!isAuto()) packs.cancel(true);
+    else if (packs.state().busy) later();
+    else resume(true);
+    changed();
+  };
   const unwatch = host.watch({
-    link: () => (isAuto() ? resume(true) : packs.cancel(true)),
+    link,
     front: () => {
       if (now() - checked <= REFRESH_MS || !check()) resume(false);
     },
@@ -102,16 +119,16 @@ export function follow({ packs, host, airspaceTag, shown, now }: FollowOptions) 
   /* a star made before the engine ran lists its area at once where the link allows no download */
   if (host.saved().launches.length && !isAuto()) begin(() => packs.retitle(host.saved()));
   void shown.then(() => {
-    if (!isStopped && isTracked() && isAuto()) later();
-  });
-  packs.subscribe(({ packs: held }) => {
-    if (!isArmed || !held.length) return;
-    isArmed = false;
-    if (keepToasted(iosBrowserTab(), 0)) host.tell(KEEP_TEXT);
+    if (!isStopped && isTracked(host) && isAuto()) later();
   });
   return {
     /** Before the pilot's own Download. */
     asked: arm,
+    choose(policy: SyncPolicy): void {
+      if (policy === readPolicy(host.settings.read)) return;
+      host.settings.write(POLICY_KEY, policy);
+      if (policy === readPolicy(host.settings.read)) link();
+    },
     stop(): void {
       isStopped = true;
       clearTimeout(timer);

@@ -22,39 +22,21 @@ const square = (w: number, s: number, e: number, n: number): number[][] => [
   [w, n],
   [w, s]
 ];
-const index = new GeoJSONVT(
-  {
-    type: 'FeatureCollection',
-    features: [
-      zone('across', { f: '' }, square(11.1, 47.2, 11.4, 47.3)),
-      zone(
-        'ring',
-        { k: 'nogo', c: '', s: 'LF-R 45', t: '1000 ft GND' },
-        square(11.5, 47.3, 11.9, 47.6),
-        square(11.6, 47.4, 11.8, 47.5)
-      ),
-      zone('NZC123 Somewhere CFZ', { c: 'B' }, square(11.5, 47.0, 11.6, 47.1)),
-      zone('NZB456 Elsewhere MBZ', { c: 'A' }, square(11.7, 47.0, 11.8, 47.1)),
-      ...['P Schloss', 'EBD17', 'D Halltal', 'TMZ/RMZ Horta', 'Parkland'].map((s, i) =>
-        zone(`area ${i}`, { k: i ? 'danger' : 'nogo', c: '', s }, square(11.9, 47.0 + i / 50, 11.95, 47.01 + i / 50))
-      )
-    ]
-  } as never,
-  { maxZoom: 7, indexMaxZoom: 7, indexMaxPoints: 0, tolerance: 1, extent: 8192, buffer: 64 }
-);
-const answer = async (url: string | URL | Request): Promise<Response> => {
-  const [x, y] = (/7\/(\d+)\/(\d+)\.pbf/.exec(String(url)) ?? []).slice(1).map(Number);
-  const tile = x === undefined ? null : index.getTile(7, x, y!);
-  if (String(url).endsWith('tiles.json'))
-    return Response.json(
-      [67, 68].flatMap(col =>
-        [44, 45].filter(row => index.getTile(7, col, row)?.features.length).map(row => col * 128 + row)
-      )
-    );
-  return tile
-    ? new Response(fromGeojsonVt({ area: tile } as never, { version: 2, extent: 8192 }).slice().buffer as ArrayBuffer)
-    : new Response(null, { status: 404 });
-};
+const initial = tileServer([
+  zone('across', { f: '' }, square(11.1, 47.2, 11.4, 47.3)),
+  zone(
+    'ring',
+    { k: 'nogo', c: '', s: 'LF-R 45', t: '1000 ft GND' },
+    square(11.5, 47.3, 11.9, 47.6),
+    square(11.6, 47.4, 11.8, 47.5)
+  ),
+  zone('NZC123 Somewhere CFZ', { c: 'B' }, square(11.5, 47.0, 11.6, 47.1)),
+  zone('NZB456 Elsewhere MBZ', { c: 'A' }, square(11.7, 47.0, 11.8, 47.1)),
+  ...['P Schloss', 'EBD17', 'D Halltal', 'TMZ/RMZ Horta', 'Parkland'].map((s, i) =>
+    zone(`area ${i}`, { k: i ? 'danger' : 'nogo', c: '', s }, square(11.9, 47.0 + i / 50, 11.95, 47.01 + i / 50))
+  )
+]);
+const answer = async (url: string | URL | Request): Promise<Response> => initial.serve(url);
 const [x0, y0] = xy(47.7, 11);
 const [x1, y1] = xy(46.95, 12);
 const view: Box = [x0, y0, x1, y1];
@@ -218,6 +200,55 @@ function tileServer(features: ReturnType<typeof zone>[]) {
   };
   return { asked, serve };
 }
+
+it('never applies the old floor of one tile to the current part of the same zone', async () => {
+  const across = square(10.8, 47.3, 11.9, 47.6);
+  const now = tileServer([zone('same', { k: 'nogo' }, across)]);
+  const before = tileServer([zone('same', { k: 'nogo', f: '9000 ft MSL', lo: 2700 }, across)]);
+  const over = airspaceFrom(async url => {
+    if (!String(url).includes('/67/')) return now.serve(url);
+    const fallback = before.serve(url);
+    fallback.headers.set('x-av-device', '1');
+    return fallback;
+  });
+  const east = xy(47.45, 11.7);
+  const west = xy(47.45, 11);
+  const route = boxOf([west, east], 10);
+  await until(() => {
+    const reading = over(route);
+    expect(reading).toMatchObject({ state: 'ready', rest: blank('offline') });
+    const zones = valueOf(reading)!;
+    expect(zoneOnGround(west, 1050, zones)).toBeNull();
+    expect(zoneOnGround(east, 1050, zones)?.name).toBe('same');
+  });
+  expect(zoneOnGround(east, 1050, await readComplete(over, boxOf([east], 10)))?.name).toBe('same');
+});
+
+it.each(['index', 'tile', 'both'])('keeps a superseded %s partial until reconnect', async stale => {
+  const now = tileServer([centerNogo('new ban', 68, 44)]);
+  const before = tileServer(stale === 'index' ? [] : [zone('upper zone', { f: '9000 ft MSL' }, centerRect(68, 44))]);
+  let online = false;
+  const requests = new RequestCache();
+  const over = airspaceFrom(async url => {
+    if (online || (stale === 'tile' && String(url).endsWith('.json'))) return now.serve(url);
+    const fallback = before.serve(url);
+    fallback.headers.set('x-av-device', '1');
+    return fallback;
+  }, requests);
+  const box = tileBox(68.1, 44.1, 68.9, 44.9);
+  await until(() => {
+    const reading = over(box);
+    expect(reading).toMatchObject({ state: 'ready', rest: blank('offline') });
+    expect(namesOf(valueOf(reading)!)).toEqual(stale === 'index' ? [] : ['upper zone']);
+  });
+  online = true;
+  requests.retry();
+  expect(lackOf(over(box))).not.toBeNull();
+  const fresh = await readComplete(over, box);
+  expect(zoneOnGround(tileCenter(68, 44), 500, fresh)?.name).toBe('new ban');
+  expect(now.asked).toHaveLength(2);
+  requests.dispose();
+});
 
 describe('airspace list cache tile identity', () => {
   const BOX_2X1 = tileBox(67.1, 44.1, 68.9, 44.9);

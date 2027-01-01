@@ -137,7 +137,8 @@ async function checkPickup(browser: Browser, url: string): Promise<void> {
   const landing = await page.locator('.pickup h2').textContent();
   const when = await page.locator('.pickup-when b').textContent();
   const directions = await page.locator('.pickup a').getAttribute('href');
-  if (landing !== 'Fulpmes' || when !== 'Thu 13, 11:20' || !directions?.includes('destination='))
+  // The sample wind changes every quarter-hour. Arrival at 11:14:59 rounds to the nearest ten minutes.
+  if (landing !== 'Fulpmes' || when !== 'Thu 13, 11:10' || !directions?.includes('destination='))
     throw new Error(`Wrong pickup: ${landing} ${when} ${directions}`);
   await page.close();
 }

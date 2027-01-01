@@ -43,7 +43,7 @@ const Winds = () => (
     <Line sign={<Chip text="Speeds" />} of={[WIND.speeds]} />
     <Line sign={<Chip text="Values" />} of={[WIND.numbers]} />
     <Line sign={<Chip text="Min/max" />} of={[WIND.peaks]} />
-    <Line sign={<ColorLine color={drawn.convergence.color} />} title="Convergence, beta" of={MEETING} />
+    <Line sign={<ColorLine color={drawn.convergence.thin.color} />} title="Convergence, beta" of={MEETING} />
   </>
 );
 function Airspace() {

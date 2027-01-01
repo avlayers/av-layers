@@ -29,7 +29,7 @@ function withDisplay(ctx: PreviewContext): PreviewOps {
   return { ...display, ...url };
 }
 
-function setup(shown: GeoPoint | null = null, center = site) {
+function setup(shown: GeoPoint | null = null, center = site, route?: { encoded(): string | null; restore(): Promise<void> }) {
   const build = fixtureBuild(), zone = deferred(), forecast = deferred();
   const location = { search: `?model=gfs&t=${build.manifest.frames[0]!.validTime}&site=46,7&run=new-run` };
   vi.stubGlobal('window', { location });
@@ -60,12 +60,12 @@ function setup(shown: GeoPoint | null = null, center = site) {
   });
   const ctx = {
     store, startup, history,
-    live: { point, map: { getCenter: () => ({ lat: center.lat, lng: center.lon }), getZoom: () => 10, jumpTo() {} }, camera: { zoneReady: zone.promise } },
+    live: { point, route, map: { getCenter: () => ({ lat: center.lat, lng: center.lon }), getZoom: () => 10, jumpTo() {} }, camera: { zoneReady: zone.promise } },
     state: { pending: null, urlReady: true },
     aborted: () => false, mapFailed: () => false,
     build: () => store.view.forecast.value.build, forecast: () => store.view.forecast.value,
     intent: () => store.view.intent.value, selectedFrame: () => store.view.forecast.value.selectedFrame,
-    forecastSession: { load, commitFrame: (selectedFrame: string, requestedTime: string) => { store.writer.forecast({ selectedFrame }); store.writer.intent({ requestedTime }); } }
+    forecastSession: { load, loadAuto: vi.fn(), commitFrame: (selectedFrame: string, requestedTime: string) => { store.writer.forecast({ selectedFrame }); store.writer.intent({ requestedTime }); } }
   } as unknown as PreviewContext;
   const ops = withDisplay(ctx);
   return { build, store, zone, forecast, history, point, load, writes, location, ops, startup, commands: createCommands(ctx, ops) };
@@ -179,6 +179,18 @@ it('drops a restored launch when a model choice moves to another region', async 
   expect(test.point.open).not.toHaveBeenCalled();
   expect(test.point.site()).toBeNull();
   expect(new URLSearchParams(test.location.search).has('site')).toBe(false);
+});
+
+it('does not restore an older run after an explicit model choice while the route module loads', async () => {
+  const ready = deferred(), restore = vi.fn(() => ready.promise);
+  const test = setup(null, site, { encoded: () => null, restore });
+  test.location.search = '?model=gfs&run=older-build&route=_p~iF~ps|U_ulLnnqC';
+  const restoring = test.ops.applyHistory();
+  expect(restore).toHaveBeenCalledOnce();
+  await test.commands.selectModel('icon-eu');
+  ready.resolve();
+  await restoring;
+  expect(test.store.view.intent.value).toMatchObject({ model: 'icon-eu', requestedRun: null });
 });
 
 it('preserves Auto and unpinned live runs across route history entries without reloading the build on screen', async () => {
@@ -541,7 +553,7 @@ it('keeps current requestedTime, model, layer and reference when popping to an a
     aborted: () => false, mapFailed: () => false,
     build: () => store.view.forecast.value.build, forecast: () => store.view.forecast.value,
     intent: () => store.view.intent.value, selectedFrame: () => store.view.forecast.value.selectedFrame,
-    forecastSession: { load, commitFrame: (selectedFrame: string, requestedTime: string) => { store.writer.forecast({ selectedFrame }); store.writer.intent({ requestedTime }); } }
+    forecastSession: { load, loadAuto: vi.fn(), commitFrame: (selectedFrame: string, requestedTime: string) => { store.writer.forecast({ selectedFrame }); store.writer.intent({ requestedTime }); } }
   } as unknown as PreviewContext;
   const ops = withDisplay(ctx);
 

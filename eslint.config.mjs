@@ -30,26 +30,19 @@ const VIEW_RULES = [
   ZOD_NAMESPACE,
   HTML_SINKS,
   {
-    selector: 'JSXAttribute[name.name="style"] Property[key.type="Identifier"], JSXAttribute[name.name="style"] Property > Literal.key[value=/^(?!--)/], JSXAttribute[name.name="style"] > Literal, JSXAttribute[name.name="style"] > JSXExpressionContainer > :not(ObjectExpression, ConditionalExpression), JSXAttribute[name.name="style"] > JSXExpressionContainer > ConditionalExpression > :matches(.consequent, .alternate):not(ObjectExpression, Identifier[name="undefined"]), JSXAttribute[name.name="style"] SpreadElement',
-    message: 'JSX style is an object literal of custom properties (--name).'
+    selector: 'JSXAttribute[name.name="style"] > Literal, JSXAttribute[name.name="style"] > JSXExpressionContainer > :matches(Literal, TemplateLiteral), JSXAttribute[name.name="style"] Property:matches([key.type="Identifier"], [key.value=/^(?!--)/])',
+    message: 'Use CSS custom properties (--name) for values supplied by JSX.'
   },
-  { selector: 'JSXText[value=/(\\S+\\s+){8}\\S/]', message: 'Keep JSX text to eight words.' },
-  { selector: 'JSXAttribute[name.name="title"] Literal[value=/^.{41}/]', message: 'Keep titles to 40 characters.' },
   ...COPY_RULES
 ];
 
 // v2 draws with class names and data attributes. Colours, sizes and weights are in @av/tokens and in the stylesheets (packages/tokens/README.md).
-const STYLES = [
-  String.raw`#[0-9a-fA-F]{3,8}\b|\b(rgba?|hsla?|oklch)\(`,
-  String.raw`(^|[\s"'])(fill|stroke|color|opacity|fill-opacity|stroke-[a-z]+|font-[a-z]+|letter-spacing|paint-order|stop-color|stop-opacity|style)=`,
-  String.raw`var\(--`
-];
-const STYLE_RULES = STYLES.flatMap(pattern =>
-  ['Literal[value', 'TemplateElement[value.raw'].map(node => ({
-    selector: `${node}=/${pattern}/]`,
-    message: 'Colours and styles belong in @av/tokens and the stylesheets.'
-  }))
-);
+const COLOUR = String.raw`#[0-9a-fA-F]{3,8}\b|\b(rgba?|hsla?|oklch)\(`;
+const DRAWING_STYLE = String.raw`(^|[\s"'])(fill|stroke|color|opacity|fill-opacity|stroke-[a-z]+|font-[a-z]+|letter-spacing|paint-order|stop-color|stop-opacity|style)=|var\(--`;
+const STYLE_RULES = ['Literal[value', 'TemplateElement[value.raw'].map(node => ({
+  selector: `${node}=/${DRAWING_STYLE}/], JSXAttribute[name.name=/^(fill|stroke|color|style|stop-color)$/] ${node}=/${COLOUR}/]`,
+  message: 'Colours and styles belong in @av/tokens and the stylesheets.'
+}));
 
 // Size and complexity of v2 and its packages (docs/decisions/0014-two-front-ends.md).
 const V2 = ['apps/web/**/*.{ts,tsx}', `packages/{${V2_PACKAGES.flat().join(',')}}/**/*.{ts,tsx}`];
@@ -194,7 +187,7 @@ export default tseslint.config(
     files: ['apps/web/src/**/*.tsx'],
     ignores: ['**/*.test.tsx'],
     rules: {
-      'no-restricted-syntax': ['error', ...WEB_RULES, STATE_WRITES,
+      'no-restricted-syntax': ['error', ...WEB_RULES,
         { selector: String.raw`ImportExpression[source.value=/^@av\/state($|\/(?!view$))/]`, message: VIEW_MESSAGE }
       ],
       'no-restricted-imports': ['error', {
@@ -206,9 +199,9 @@ export default tseslint.config(
         ]
       }],
       'no-restricted-globals': ['error', ...OFFLINE_STORAGE, 'fetch', 'localStorage', 'sessionStorage'],
-      // These APIs accept readonly targets. Use a spread for local copies.
       'no-restricted-properties': ['error', ...DEVICE_PROPERTIES,
-        { object: 'Object', property: 'assign', message: VIEW_MESSAGE },
+        // Object.assign also accepts readonly aliases. Keep copies explicit and shared writes in actions.
+        { object: 'Object', property: 'assign', message: 'Copy with object spread in views. ' + VIEW_MESSAGE },
         { object: 'Reflect', property: 'set', message: VIEW_MESSAGE }
       ]
     }

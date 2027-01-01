@@ -1,6 +1,8 @@
 /** What the 3D view shows: the open launch, glide or route, or else the launches on the map. */
 import { flownSteps, type Pos, type Spot } from '@av/pilot';
-import { lazyUntilLoaded, loaded, S } from '@av/state';
+import { S } from '@av/state';
+import { glideNow } from '../glide/model.ts';
+import { glideStart } from '../glide/start.ts';
 
 /** A place on the glide's path: its position, its height and the ground there, m above the sea. */
 interface GlidePoint {
@@ -22,15 +24,10 @@ function paneBelow(): 'launch' | 'glide' | 'route' | null {
   return panes.findLast(pane => pane === 'launch' || pane === 'glide' || pane === 'route') ?? null;
 }
 
-const glideParts = lazyUntilLoaded(async () => {
-  const [{ glideNow }, { glideStart }] = await Promise.all([import('../glide/model.ts'), import('../glide/start.ts')]);
-  return { glideNow, glideStart };
-});
 /** The path ends where it is this far below the ground of the 3D view, m. */
 const GRAZES = 20;
 function glidePath(): readonly GlidePoint[] {
-  const parts = paneBelow() === 'glide' ? loaded(glideParts) : null;
-  const line = parts?.glideStart() ? parts.glideNow()?.line : null;
+  const line = glideStart() ? glideNow()?.line : null;
   return line?.hasWind ? flownSteps(line, GRAZES) : [];
 }
 export function openView(): OpenView {

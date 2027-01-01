@@ -30,7 +30,6 @@ export { canSaveAreas, chosen, dataVersion, isInvented, isOnline, runsAtMiddle }
 export { runAt, runText, stableOrigin } from './forecast.ts';
 export { format, heightText, isAbove } from './format.ts';
 export { whyMissing, type Lack } from './lack.ts';
-export { lazyUntilLoaded, loaded } from './lazy.ts';
 export { limitsNow, limitsOf, verdictAtLaunch } from './limits.ts';
 export { isStill } from './motion.ts';
 export { hasRouteBelow, isReliefLast } from './navigation.ts';
@@ -47,6 +46,8 @@ export {
   LAUNCH_PAGES,
   launchPage,
   middle,
+  selectedPlace,
+  flightOrigin,
   OPACITY,
   openPlace,
   OVERLAYS,
@@ -64,7 +65,19 @@ export {
   type RoutePage,
   type SavedRoute
 } from './state.ts';
-export { dayHours, dayOf, DAYS, firstHour, hourOf, lastHour, noonOf, offsetOf, weekDays, wholeHour } from './time.ts';
+export {
+  dayHours,
+  dayOf,
+  DAYS,
+  firstHour,
+  forecastHourMs,
+  hourOf,
+  lastHour,
+  noonOf,
+  offsetOf,
+  weekDays,
+  wholeHour
+} from './time.ts';
 export { trendOf, type Trend } from './trend.ts';
 export { isInView, viewNorth } from './view.ts';
 export { XC_WING_OPTIONS } from './xc-wings.ts';

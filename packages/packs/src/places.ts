@@ -2,7 +2,7 @@
 import type { GeoPoint } from '@av/client';
 import type { Site } from '@av/client/sites';
 import { lonNear } from '@av/contracts/geometry';
-import { ROUTE_KEY, ROUTE_OFFLINE_KEY } from '@av/versions';
+import { ROUTE_KEY, ROUTE_OFFLINE_KEY, storedRoute } from '@av/versions';
 
 /** A place the pilot saved, as `SAVED_PLACES_KEY` stores it. */
 export interface SavedPlace {
@@ -77,7 +77,7 @@ export const withSite = (list: readonly Site[], site: Site): Site[] => [{ name: 
 export function keptRoute(read: (key: string) => string | null, write: (key: string, value: string | null) => void): string | null {
   const kept = read(ROUTE_OFFLINE_KEY);
   if (kept !== '1') return kept;
-  const route = read(ROUTE_KEY);
+  const route = storedRoute(read(ROUTE_KEY))?.line ?? null;
   write(ROUTE_OFFLINE_KEY, route);
   return route;
 }

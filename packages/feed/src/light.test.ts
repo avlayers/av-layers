@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { clockAt } from './clock.ts';
 import { lightHours } from './light.ts';
 
@@ -18,4 +18,15 @@ it('has the same hours for places close together', () => {
   const clock = clockAt('Europe/Vienna', Date.UTC(2026, 7, 13, 10));
   const hours = [47, 47.2, 47.4, 48, 49].map(lat => lightHours({ lat, lon: 11 }, clock));
   expect(new Set(hours.map(String)).size).toBe(1);
+});
+
+it('reuses daylight calculations while a moving wing stays in its cell and clock', () => {
+  const clock = clockAt('Europe/Vienna', Date.UTC(2026, 5, 21, 10));
+  const ms = vi.spyOn(clock, 'ms');
+  const same = lightHours({ lat: 47.1, lon: 11.1 }, clock);
+  ms.mockClear();
+  expect(lightHours({ lat: 47.2, lon: 11.2 }, clock)).toEqual(same);
+  expect(ms).not.toHaveBeenCalled();
+  lightHours({ lat: 48, lon: 11.2 }, clock);
+  expect(ms).toHaveBeenCalled();
 });

@@ -15,7 +15,7 @@ import {
 import { dismissMenuOn, type Route3DMenu } from '@av/route3d/console';
 import { act, beat, isStill, onBeat, placeText, render, S, stopPlay } from '@av/state';
 import { onResize } from '../dom/measure.ts';
-import { opening } from '../map/tools.ts';
+import { opening, tapFor } from '../map/tools.ts';
 import { covered, onCover, type Cover } from '../parts/pane/index.ts';
 import { metresNow } from '../route/flight.ts';
 import { moveWing } from '../route/wing.ts';
@@ -94,8 +94,9 @@ let prevIsPoint: boolean | null = null;
 let hours: readonly { readonly t: number; readonly metres: number }[] = [];
 const northRef = { current: 0 };
 
+const pointClockInterrupted = () => S.t !== pointTime || (R3D.playing && S.full === 'share');
 function syncMetresToHost(metres: number): void {
-  if (R3D.isPoint && (!R3D.playing || S.t !== pointTime)) return;
+  if (R3D.isPoint && (!R3D.playing || pointClockInterrupted())) return;
   lastFrom3dM = metres;
   if (!R3D.isPoint) {
     moveWing(metres);
@@ -168,7 +169,7 @@ function bindHostEvents(): () => void {
 
 /** A manual selection can keep the same playhead distance on another day. */
 function syncPointClock(active: BuiltActive): void {
-  if (active.isPoint && pointTime !== null && pointTime !== S.t) {
+  if (active.isPoint && pointTime !== null && pointClockInterrupted()) {
     R3D.playing = false;
     lastFrom3dM = active.selectedMetres;
     ctrl?.setState({ playing: false, metres: active.selectedMetres });
@@ -291,9 +292,9 @@ export function mountRoute3DHost(host: HTMLDivElement): () => void {
           render();
         },
         onLandmarkClick({ kind, id, lat, lon }) {
-          if (kind === 'launch') act(opening(xy(lat, lon), `pin:${id.slice('launch-'.length)}`));
+          if (kind === 'launch') act(tapFor(opening(xy(lat, lon), `pin:${id.slice('launch-'.length)}`)));
         },
-        onTerrainTap: (lat, lon) => act(`tap:${placeText(xy(lat, lon))}`),
+        onTerrainTap: (lat, lon) => act(tapFor(`tap:${placeText(xy(lat, lon))}`)),
         onError: () => giveUp('3D unavailable'),
         onDrawn() {
           R3D.ready = true;

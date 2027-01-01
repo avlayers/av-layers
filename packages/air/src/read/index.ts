@@ -2,7 +2,7 @@
 import { cloudRh } from '../air.ts';
 import { perObject } from '../cache.ts';
 import { mixedFor } from '../climb.ts';
-import type { Hour, Level } from '../hour.ts';
+import { weatherOf, type Hour, type Level } from '../hour.ts';
 import { clamp } from '../math.ts';
 import { isCeiling, rises, RULES as R } from '../rules.ts';
 import { cumulusOf, decksOf, thermalCloudOf, withLenses } from './clouds.ts';
@@ -161,8 +161,11 @@ function airOf(hour: Hour): Air {
     missing: missingFrom(hour)
   };
 }
-/** Reads an hour. An hour never changes. */
-export const read = perObject(airOf);
+/** Read each immutable forecast once. Daylight is evaluated separately at the actual arrival. */
+export const read = perObject((hour: Hour): Air => {
+  const base = weatherOf(hour);
+  return base === hour ? airOf(hour) : { ...read(base), hour };
+});
 /** Assumed base of a storm cloud that the forecast does not have, and least height of its top, above the ground, m. */
 const STORM_CLOUD = { base: 1500, top: 6000 };
 /** The cloud of a storm: the one above the thermals, or else the one that it rains from. */

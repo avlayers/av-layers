@@ -54,6 +54,32 @@ describe('the status chip', () => {
       return week.state === 'ready' && rest ? ready(week.value, rest) : week;
     }
   });
+  it('names the run inside a shared card, independently of its sent time', async () => {
+    await open('?site=47.09860,11.32430&sent=2026-08-13T06:00Z');
+    expect(textOf('.shared')).toContain('Sent 08:00');
+    expect(has('.shared [role=status]')).toBe(false);
+    const cycle = Date.UTC(2026, 7, 12, 12);
+    for (const [info, label] of [
+      [{ late: true }, 'New forecast late. Showing Wed 14:00'],
+      [{ isBehind: true }, 'Newer forecast not loaded. Showing Wed 14:00'],
+      [{ isStored: true }, 'Saved forecast from Wed 14:00']
+    ] as const) {
+      await change(runIs({ cycle, ...info }));
+      expect(textOf('.shared [role=status]')).toContain(label);
+      expect(find('.shared [role=status]').closest('[inert]')).toBeNull();
+    }
+    S.model = 'arome';
+    await change(runIs({ cycle, name: 'GFS', model: 'gfs', late: true }, blank('failed')));
+    const words = textOf('.shared');
+    for (const reason of [
+      'Part of the forecast missing',
+      'Selected model',
+      'Showing GFS',
+      'New forecast late',
+      'Sent 08:00'
+    ])
+      expect(words).toContain(reason);
+  });
   it('is hidden while everything is loaded', async () => {
     await open('over:airspace', 'over:rain', 'layer:climb');
     expect([chip(), isLoading()]).toEqual([null, false]);

@@ -23,6 +23,8 @@ A shared command is written `name:argument`.
 [commands.ts](../../packages/state/src/commands.ts) lists them, and the compiler rejects
 any other.
 Markup, keyboard shortcuts, links and tests use the same commands.
+Copy data in views with object spread. TypeScript accepts readonly objects as
+`Object.assign` targets, so views leave that API to the action owners.
 
 Data come from the [feed](../../packages/feed/README.md) as readings: ready, loading
 or blank. [`@av/pilot`](../../packages/pilot/README.md) turns them into calls.
@@ -39,7 +41,10 @@ the bottom measures and touches the page.
 Drawings are SVG text with class names, data attributes and custom properties.
 Stylesheets give them the colours, lines and fonts of
 [`@av/tokens`](../../packages/tokens/README.md), and canvases read the same tokens in
-TypeScript. Text from users, links or servers goes through `escapeText`.
+TypeScript. Keep CSS declarations in the stylesheet. Pass changing values
+as CSS custom properties. Lint checks inline declarations. Check named objects with
+`` satisfies Record<`--${string}`, string | number> ``. Text from users, links
+or servers goes through `escapeText`.
 
 [src/styles](src/styles/index.css) has a sheet for each folder of views. What several panes share,
 such as their head, is in `shell.css`, and the wide layout in `wide.css`.
@@ -103,8 +108,10 @@ and their sliders live together in `settings.ts`.
 2. A pane exports a `PaneView`, a page a component. Register it in
    [register.ts](src/register.ts), or add a tab to `PAGES` of its pane. The compiler reports a name without one.
 3. Add its commands to [commands.ts](../../packages/state/src/commands.ts) and `define`
-   them. Put those that may run before the pane has loaded into `defineLazy`, at least
-   the one that opens it. Any other command loads every part first.
+   them. For commands reachable before opening the feature, register its shared loader
+   in [register.ts](src/register.ts). The shell prepares the active views before render.
+   Descriptor reads must be passive. Mount optional code with `usePart` so retries stop
+   on unmount. Exercise a cold start as well as the preloaded fixture.
 4. Optional for a pane: `provideBars` for its hours on the time bar, and `tool` for
    its drawings and gestures on the map.
    A new icon that only it draws goes in `paneIcons` ([`@av/tokens`](../../packages/tokens/README.md)).

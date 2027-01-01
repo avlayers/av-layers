@@ -1,3 +1,4 @@
+import { packsOpen } from './exclusive-panels';
 import { AUTO_MODEL_ID, samePoint, type GeoPoint } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
 import { keptRequest, restoredCustomLayer, visibleCustomLayer } from '../features/forecast/forecast-model';
@@ -11,7 +12,6 @@ import { pinShownHour, type PreviewOps, type UrlOps } from './display-ops';
 import { resolveDisplay } from './startup';
 import { opacityKey } from '../stores/layer-opacity';
 import { cloudsPrecluded, convergenceLayer, fieldOf } from '../features/controls/field-overlays';
-import { packsOpen } from './pack-wiring';
 import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
 import { spotCameraTarget } from '../features/map/spot-camera';
 import { syncSnowglobeFromSearch, withSnowglobeUrl } from './snowglobe-state';
@@ -38,6 +38,11 @@ export function createUrlWiring(
     if (pending?.glide) return { kind: 'glide', ...pending.glide };
     const route = live.route?.encoded();
     if (route) return { kind: 'route', encoded: route };
+    // The point publishes its coordinates before openSite restores the chart, full screen and ribbon.
+    // A replace in that gap must preserve the entry's view and its Back steps.
+    if (pending?.site && reserved(pending.site)) {
+      return { kind: 'point', at: pending.site, mode: 'card', ...pending.view };
+    }
     const at = live.point?.at ? live.point.at() : (live.point?.site() ?? null);
     if (at) {
       const mode = live.point?.shownAs ? live.point.shownAs() : 'card';
@@ -50,18 +55,6 @@ export function createUrlWiring(
         ...(expanded ? { chart: live.point?.activeView ? live.point.activeView() : 'windgram', span: ctx.intent().pointViewMode } : {}),
         ...(expanded && pt.full ? { full: true } : {}),
         ...(!expanded && pt.windOpen ? { windOpen: true } : {})
-      };
-    }
-    if (pending?.site && reserved(pending.site)) {
-      const pv = pending.view;
-      return {
-        kind: 'point',
-        at: pending.site,
-        mode: pv?.mode ?? 'card',
-        ...(pv?.chart ? { chart: pv.chart } : {}),
-        ...(pv?.full ? { full: true } : {}),
-        ...(pv?.span ? { span: pv.span } : {}),
-        ...(pv?.windOpen ? { windOpen: true } : {})
       };
     }
     return { kind: 'map' };
@@ -135,15 +128,18 @@ export function createUrlWiring(
       void live.point!.open(site, view?.mode ?? 'card', () => {
         if (state.pending?.site !== site) return resolve();
         state.pending = null;
+        if (view?.full) {
+          const button = typeof document !== 'undefined' ? document.querySelector('#point-card-full') : null;
+          if (button?.checkVisibility?.() === false) urls.writeUrl('replace');
+          else writer.point({ full: true });
+        }
+        if (view?.windOpen) writer.point({ windOpen: true });
         if (view?.chart) {
           const time = Date.parse(ctx.intent().requestedTime ?? '');
           const frame = ctx.build()?.manifest.frames.find(f => Date.parse(f.validTime) === time);
           if (frame && frame.id !== ctx.selectedFrame()) void live.point?.feature.showFrame(frame.id);
           if (view.chart !== 'windgram') live.point?.expand(view.chart);
         }
-        const fullBtn = typeof document !== 'undefined' ? document.querySelector<HTMLElement>('#point-card-full') : null;
-        if (view?.full && fullBtn?.checkVisibility?.() !== false) writer.point({ full: true });
-        if (view?.windOpen) writer.point({ windOpen: true });
         resolve();
       }, { push }).then(resolve, resolve);
     });
@@ -225,7 +221,9 @@ export function createUrlWiring(
       live.timeline?.cancelGesture();
       const avView = history.readView();
       const urlState = history.read(window.location.search), change = history.beginRestore();
+      const active = () => history.restoring() && history.revision() === change;
       try {
+        live.cancelPanel?.();
         // Back ends a GFS outlook view the in-app way, with no load of its own; the entry's model (the one the view
         // kept in the URL) then loads as on any Back.
         const outlook = state.outlook;
@@ -233,6 +231,8 @@ export function createUrlWiring(
         if (outlook) urlState.model ??= outlook.from;
         const display = resolveDisplay(urlState, ctx.startup.preferences), cur = ctx.intent(), current = ctx.build();
         const keepForecast = avView !== null;
+        // A URL may target the model still on screen while a different one is loading.
+        if ((!keepForecast || outlook) && current && (ctx.forecast().autoSwitching || ctx.forecast().pendingModel)) ctx.forecastSession.cancelSwitch();
         // The glide goes now; a pending site stays until the point below is settled.
         if (state.pending?.glide) state.pending = null;
         const targetKind = avView?.kind ?? (urlState.route ? 'route' : urlState.site ? 'point' : urlState.glide ? 'glide' : 'map');
@@ -298,10 +298,11 @@ export function createUrlWiring(
               if (!ctx.store.view.point.value.expanded || (targetPointChart && live.point?.activeView?.() !== targetPointChart)) {
                 live.point?.expand?.(targetPointChart);
               }
-              if (!targetPointFull) live.point?.setFullPushed?.(false);
               writer.point({ full: targetPointFull });
             }
             state.pending = null;
+            // Stepping through this point's panels keeps its camera and the Auto result already shown.
+            if (keepForecast && !outlook) return;
           } else {
             if (shownAt && !samePoint(shownAt, targetPoint)) live.point?.close();
             state.pending = {
@@ -332,6 +333,7 @@ export function createUrlWiring(
           await live.openGlide?.(targetGlide.from, targetGlide.to ?? undefined, restoredGlide(targetGlide));
         }
 
+        if (!active()) return;
         if (!urlState.run || !targetRoute || sameLiveRoute) state.routeRun = false;
         else if (changedRun) state.routeRun = true;
         if (!keepForecast || outlook) {
@@ -355,8 +357,8 @@ export function createUrlWiring(
         }
       } finally {
         // Only a restore still in charge, with a build shown, rewrites its entry; a drag or a newer entry took over otherwise.
-        await urls.openPendingSite();
-        const own = history.restoring() && history.revision() === change && ctx.build() !== null;
+        if (active() && state.pending?.site) await urls.openPendingSite();
+        const own = active() && ctx.build() !== null;
         history.endRestore(change);
         // The entry then carries the Layers and Settings choices the view kept, so a reload or a shared link shows what is on screen.
         if (own) urls.writeUrl('replace');

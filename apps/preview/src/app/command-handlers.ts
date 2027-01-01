@@ -1,16 +1,16 @@
+import { pointWindVisible } from '../stores/app-store';
+import { routeAside, packsOpen } from './exclusive-panels';
 import { copyText } from '../features/navigation/share-link';
 import type { XcSettings } from '../features/xc/xc-settings';
 import { RIDGE_BUILD } from '../features/ridge/ridge-release';
-import { packsOpen } from './pack-wiring';
-import { clearStoredRoutes, routeAside } from './route-wiring';
+import { clearStoredRoutes } from './route-wiring';
 import { asStartField, CLOUD_COVER_OVERLAY, cloudsPrecluded, convergenceLayer, DEFAULT_OVERLAYS, fieldOf, overlayIntent, overlaysOf, type MoreSet } from '../features/controls/field-overlays';
-import { AUTO_MODEL_ID, normalizePoint, type GeoPoint, type PointHorizon } from '@av/client';
+import { AUTO_MODEL_ID, drawableFrames, normalizePoint, samePoint, type GeoPoint, type PointHorizon } from '@av/client';
 import { withinGeographicBounds } from '@av/contracts/geometry';
 import { regionBounds } from '../features/controls/topbar-model';
 import { fixture } from './services';
 import { liftLayerFor } from '../layers/registry';
-import { renderedFrames } from '@av/contracts/publication';
-import { validatedCustomLayer } from '../features/forecast/forecast-model';
+import { requestedModel, validatedCustomLayer } from '../features/forecast/forecast-model';
 import { capSatelliteOpacities, opacityKey } from '../stores/layer-opacity';
 import { satelliteActive } from '../features/map/basemap';
 import { online } from '../platform/network';
@@ -75,6 +75,11 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
   /** The jump whose switch to Auto is loading, or null. */
   let autoJump: object | null = null;
 
+  function pointSteps() {
+    const view = history.readView();
+    return view?.kind === 'point' && samePoint(view.at, live.point?.at() ?? null) ? view.pushed : undefined;
+  }
+
   /** Stores the shown view's opacity beside earlier stored choices; a linked opacity for another view stays unsaved. */
   const saveOpacity = (): void => {
     const cur = ctx.intent(), key = opacityKey(cur.theme, cur.customLayer, cur.satelliteActive, Boolean(cur.xcDistance));
@@ -123,7 +128,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     afterIntent?.();
     // Select first, so a Field shown again loads the new layer, not the one it hid with.
     ops.updateOverlay(); ops.syncChannels(); ops.updateTimeUi(); ops.writeUrl(mode);
-    if (ctx.intent().model === AUTO_MODEL_ID) void ctx.forecastSession.loadAuto();
+    void ctx.forecastSession.loadAuto();
   };
 
   const commands: PreviewCommands = {
@@ -144,17 +149,19 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       // Auto's hold lasts until a build ends it, since a map move restarts its resolve; a switch that settles with Auto not taken ends it.
       const switched = await ctx.forecastSession.load(model, undefined, !temporary).finally(() => { if (model !== AUTO_MODEL_ID || ctx.intent().model !== AUTO_MODEL_ID) release?.(); });
       const committed = switched === true || (switched === undefined && ctx.intent().model === model);
-      if (aside) {
+      if (aside && state.pending === aside) {
+        state.pending = committed ? null : aside.aside;
         if (committed) ops.focusRegion(model);
-        else if (state.pending === aside) state.pending = aside.aside;
       }
       await live.point?.settled();
     },
     modelInView: model => ops.inView(model),
     autoAfterJump(at) {
+      // A jump without a card (Locate) also replaces a pending fit to the model's region.
+      if (state.pending?.aside !== undefined) state.pending = null;
       // The model loading decides (under the outlook view, the one it returns to). An earlier jump's Auto still loading resolves again for this view.
       if (!autoJump) {
-        const model = state.outlook?.from ?? ctx.forecast().pendingModel ?? ctx.intent().model, bounds = model === AUTO_MODEL_ID || fixture ? undefined : regionBounds(model), { lat, lon } = normalizePoint(at.lat, at.lon);
+        const model = state.outlook?.from ?? requestedModel(ctx.intent().model, ctx.forecast()), bounds = model === AUTO_MODEL_ID || fixture ? undefined : regionBounds(model), { lat, lon } = normalizePoint(at.lat, at.lon);
         if (!bounds || withinGeographicBounds(lat, lon, bounds)) return false;
       }
       const jump = autoJump = {};
@@ -412,7 +419,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     selectFrame(index, mode) { state.pendingLinkedTime = null; ops.selectIndex(index, mode); },
     selectFrameId(id, mode) {
       state.pendingLinkedTime = null;
-      const build = ctx.build(), index = build ? renderedFrames(build.manifest).findIndex(frame => frame.id === id) : -1;
+      const build = ctx.build(), index = build ? drawableFrames(build).findIndex(frame => frame.id === id) : -1;
       if (index >= 0) ops.selectIndex(index, mode);
     },
     updateRun() {
@@ -430,7 +437,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     },
     forecastAtCenter() {
       const center = live.map?.getCenter();
-      if (center) void commands.openWindgramAt(normalizePoint(center.lat, center.lng));
+      if (center) void commands.openWindgramAt(live.reticleTarget?.() ?? normalizePoint(center.lat, center.lng));
     },
     async openWindgramAt(at, opened) {
       if (!live.map || ctx.mapFailed() || !live.point) return;
@@ -527,6 +534,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       const downloading = packsOpen.peek(), openCard = !site.place && !downloading;
       if (!downloading) pinShownHour(ctx);
       if (openCard) {
+        live.cancelPanel?.();
         const keepWind = Boolean(ctx.store.view.point.value.windOpen);
         live.point.close();
         state.pending = { site: at, view: keepWind ? { mode: 'card', windOpen: true } : null, arriving: true };
@@ -537,10 +545,11 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       // Under Auto the move loads the build for the new view, and the site opens when that settles.
       const currentZoom = spotCameraTarget(map)?.zoom ?? map.getZoom();
       moveToSpot(map, { lat: at.lat, lon: at.lon, zoom: site.place ? SITE_ZOOM : Math.max(currentZoom, SITE_ZOOM) });
-      if (!commands.autoAfterJump(at) && openCard && ctx.intent().model !== AUTO_MODEL_ID) ops.openPendingSite();
+      if (!commands.autoAfterJump(at) && openCard && requestedModel(ctx.intent().model, ctx.forecast()) !== AUTO_MODEL_ID) ops.openPendingSite();
     },
     pickPoint(at, siteName) {
       if (!live.map || ctx.mapFailed() || !live.point) return;
+      live.cancelPanel?.();
       history.cancelRestore();
       const keepWind = Boolean(ctx.store.view.point.value.windOpen);
       state.pending = null;
@@ -550,7 +559,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       const curBuild = ctx.build();
       const inCurrentBounds = Boolean(curBuild && withinGeographicBounds(pt.lat, pt.lon, curBuild.manifest.descriptors.bounds));
       const pendingView = keepWind ? { mode: 'card' as const, windOpen: true } : null;
-      if (ctx.intent().model === AUTO_MODEL_ID && (!inCurrentBounds || ctx.forecast().resolving)) {
+      if (requestedModel(ctx.intent().model, ctx.forecast()) === AUTO_MODEL_ID && (!inCurrentBounds || ctx.forecast().resolving)) {
         live.point.close();
         state.pending = { site: named, view: pendingView, arriving: false };
         live.map.jumpTo({ center: [pt.lon, pt.lat] });
@@ -563,6 +572,9 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
         return;
       }
       void live.point.open(named, undefined, undefined, { push: false });
+    },
+    selectPointPanel(view) {
+      return Boolean(ctx.store.view.point.peek().expanded && live.point?.feature.showPanel(view));
     },
     pointAction(id) {
       if (id !== 'route') { live.point?.expand(id); return; }
@@ -580,13 +592,19 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     },
     togglePacks() { live.packs?.toggle(); },
     retryPacks() { live.packs?.retry(); },
+    backPoint() {
+      const pt = ctx.store.view.point.value;
+      if (state.pending?.site) commands.closePoint();
+      else if (pt.full) commands.togglePointFull();
+      else if (live.point?.shownAs() === 'expanded') commands.collapsePoint();
+      else if (pointWindVisible(pt)) commands.togglePointWind?.(false);
+      else commands.closePoint();
+    },
     closePoint() {
       state.pending = null;
       const point = live.point;
       if (!point) return;
-      const card = point.cardPushed?.() ?? false;
-      const expanded = point.expandedPushed?.() ?? false;
-      const full = point.fullPushed?.() ?? false;
+      const { card, expanded, full } = pointSteps() ?? {};
       if (card && expanded) history.traverse(full ? -3 : -2, point.close);
       else if (card && !ctx.store.view.point.value.expanded) history.traverse(-1, point.close);
       else point.close();
@@ -594,8 +612,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     collapsePoint() {
       const point = live.point;
       if (!point) return;
-      const expanded = point.expandedPushed?.() ?? false;
-      const full = point.fullPushed?.() ?? false;
+      const { expanded, full } = pointSteps() ?? {};
       if (expanded) history.traverse(full ? -2 : -1, point.collapse);
       else point.collapse();
     },
@@ -603,10 +620,9 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       const next = !ctx.store.view.point.value.full;
       const apply = () => {
         writer.point({ full: next });
-        const pushed = ops.writeUrl(next ? 'push' : 'replace');
-        live.point?.setFullPushed?.(next && pushed);
+        ops.writeUrl(next ? 'push' : 'replace');
       };
-      if (!next && live.point?.fullPushed?.()) history.traverse(-1, apply);
+      if (!next && pointSteps()?.full) history.traverse(-1, apply);
       else apply();
     },
     togglePointWind(open) {

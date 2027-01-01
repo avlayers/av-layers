@@ -14,35 +14,22 @@ import {
   type Stage
 } from '@av/map';
 import { xNear, type Pos } from '@av/pilot';
-import {
-  endDraw,
-  format,
-  isSavingData,
-  isWide,
-  lazy,
-  lazyUntilLoaded,
-  loaded,
-  paceHours,
-  render,
-  S,
-  setView,
-  shownLayer
-} from '@av/state';
+import { format, isSavingData, isWide, paceHours, render, S, setView, shownLayer } from '@av/state';
 import { mapStyle, markFonts, type MapStyle } from '@av/tokens';
 import { keepFocus } from '../parts/keepFocus.ts';
 import { barHeight } from '../parts/pane/index.ts';
 import { isFlying } from './camera.ts';
-import { drawColours } from './colours.ts';
 import { coversNow } from './covers.ts';
 import { layerAt, sampleStep, xcHour } from './fields.ts';
 import { drawSmallLaunches, placeLaunches } from './launchmarks.ts';
 import { updateLaunches, type Shown } from './launches.ts';
-import { drawAirspace, drawConvergence } from './lines.ts';
+import { drawConvergence } from './convergence.ts';
 import { Marks, type PlacedExtra } from './Marks.tsx';
 import { isFlatMapVisible, isScreenLoading, playWind, weatherOverlay } from './loading.ts';
+import { onDemand, overlay } from './overlay.ts';
 import { drawNoData } from './nodata.ts';
 import { isDarkMap, landNow } from '../paint/look.ts';
-import { drawShade } from './shade.ts';
+import { drawShade, mask } from './shade.ts';
 import { standingMarks } from './standing.ts';
 import { openTool, toolsBelow, type Extra } from './tools.ts';
 
@@ -54,26 +41,26 @@ const RIM = 10;
 
 const square = (x: number, y: number, half: number): Rect => [x - half, y - half, x + half, y + half];
 
-const onDemand = lazyUntilLoaded(() => import('./ondemand.ts').then(({ ON_DEMAND }) => ON_DEMAND));
-const xcOverlays = lazyUntilLoaded(() => import('./xc.ts').then(({ XC_OVERLAYS }) => XC_OVERLAYS));
+const xcOverlays = overlay(() => import('./xc.ts').then(m => m.XC_OVERLAYS));
 /* nothing loads ahead before the screen has, so the start does not wait for it; a failure is tried again a minute later */
-const ahead = lazy(() => import('./ahead.ts').then(part => part.lookAhead));
+let ahead: (() => void) | undefined;
+let loadingAhead = false;
 function lookAhead(): void {
-  if (ahead.value) return ahead.value();
-  if (ahead.isLoading || isSavingData() || isScreenLoading()) return;
-  ahead.isLoading = true;
-  ahead.load().then(
-    look => {
-      ahead.value = look;
+  if (ahead) return ahead();
+  if (loadingAhead || isSavingData() || isScreenLoading()) return;
+  loadingAhead = true;
+  import('./ahead.ts').then(
+    m => {
+      ahead = m.lookAhead;
       render();
     },
     () =>
       setTimeout(() => {
-        ahead.isLoading = false;
+        loadingAhead = false;
       }, 60_000)
   );
 }
-const drawingsIf = (isWanted: boolean) => (isWanted ? loaded(onDemand) : null);
+const drawingsIf = (isWanted: boolean) => (isWanted ? onDemand.value : null);
 
 /** Styles for what is on the land, and for what is on the coloured layer. */
 function stylesNow(): { readonly onLand: MapStyle; readonly onColours: MapStyle } {
@@ -85,17 +72,19 @@ function paintSheets(stage: Stage): void {
   const { onLand, onColours } = stylesNow();
   stage.el.style.setProperty('--fade', String(S.map.opacity));
   stage.clear('colours');
-  if (layer) drawColours(stage, layer);
+  const weather = weatherOverlay(true);
+  if (layer) weather?.drawColours(stage, layer);
 
   stage.clear('lines');
   drawNoData(stage);
   const xcField = layer === 'xc' ? valueOf(layerAt('xc', xcHour())) : null;
-  if (xcField) loaded(xcOverlays)?.drawXcHazard(stage, xcField, onLand);
-  drawAirspace(stage);
+  const xc = xcOverlays.prepare(!!xcField);
+  if (xcField) xc?.drawXcHazard(stage, xcField, onLand);
+  drawingsIf(S.map.airspace)?.drawAirspace(stage);
   for (const tool of [...toolsBelow(), openTool()]) tool?.under?.(stage);
   drawConvergence(stage);
-  weatherOverlay()?.(stage, onColours);
-  if (xcField) loaded(xcOverlays)?.drawXcArrows(stage, xcField);
+  weather?.drawWeather(stage, onColours);
+  if (xcField) xc?.drawXcArrows(stage, xcField);
   drawingsIf(hasBarbs() && !barbsOnTop())?.drawBarbs(stage, 'lines', onColours);
   drawShade(stage, onLand);
 }
@@ -197,18 +186,20 @@ export function onDrawn(follow: () => void): () => void {
   return () => drawn.delete(follow);
 }
 export function paint(stage: Stage, parts: Parts): void {
-  try {
-    if (isFlatMapVisible()) {
-      drawAll(
-        stage,
-        parts,
-        updateLaunches(at => isOn(stage, at))
-      );
-      if (!paceHours(playWind)) lookAhead();
-    }
-  } finally {
-    /* The full map paint follows the page, including the 3D stage when it covers the map. */
-    if (parts === 'all') endDraw();
+  const visible = isFlatMapVisible();
+  onDemand.prepare(visible && (hasBarbs() || S.map.pressure || S.map.airspace || S.map.peaks || S.map.numbers));
+  if (visible) {
+    drawAll(
+      stage,
+      parts,
+      updateLaunches(at => isOn(stage, at))
+    );
+    if (!paceHours(playWind)) lookAhead();
+  }
+  if (!visible) {
+    xcOverlays.prepare(false);
+    weatherOverlay(false);
+    mask.prepare(false);
   }
   for (const follow of drawn) follow();
 }

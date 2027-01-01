@@ -23,7 +23,7 @@ interface PointFeatureOptions extends Omit<PointSessionOptions, 'body' | 'barHos
 
 export interface PointFeature {
   /** `opened` runs once the point identity is set, before its forecast finishes loading. */
-  open(point: GeoPoint, opened?: () => void): Promise<void>;
+  open(point: GeoPoint, opened?: () => void, accept?: () => boolean): Promise<void>;
   close(): void;
   syncSelection(): void;
   syncViewMode?(): void;
@@ -102,12 +102,12 @@ export function createPointFeature({ root, getWind, publish, onLoadFailed, ...op
   }
 
   return {
-    async open(point, opened) {
+    async open(point, opened, accept) {
       if (disposed) return;
       const intent = {}; openIntent = intent;
       try {
         const ready = await ensure();
-        if (disposed || openIntent !== intent) return;
+        if (disposed || openIntent !== intent || (accept && !accept())) return;
         if (!ready) { onLoadFailed?.(); return; }
         const loading = session?.open(point);
         if (session?.current) opened?.();

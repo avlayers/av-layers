@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createDismissStack } from '../app/dismiss-stack';
 import { LINGER_MS, pickAt, placeStrip, thumbSwitches } from './thumb-switch';
 
 describe('pickAt', () => {
@@ -29,7 +28,8 @@ describe('placeStrip', () => {
 
 describe('thumbSwitches', () => {
   let bar: HTMLElement, layer: HTMLElement, undo: () => void;
-  const clicks: string[] = [];
+  const clicks: string[] = [], choices: string[] = [];
+  let accept = true;
 
   /** A button at `x` that logs its clicks. */
   const button = (label: string, x: number, attrs: Record<string, string> = {}): HTMLButtonElement => {
@@ -70,7 +70,8 @@ describe('thumbSwitches', () => {
       return this.classList.contains('thumb-seg') ? [...this.parentElement!.children].indexOf(this) * 104 : 0;
     });
     vi.useFakeTimers();
-    clicks.length = 0;
+    clicks.length = choices.length = 0;
+    accept = true;
     const sheet = document.createElement('section');
     sheet.className = 'sh-place';
     bar = document.createElement('div');
@@ -78,15 +79,12 @@ describe('thumbSwitches', () => {
     windgramBar.id = 'windgram-bar';
     windgramBar.append(views(), button('Models', 330, { 'data-point-view': 'models', 'aria-pressed': 'false' }));
     const days = pill('day-views');
-    days.append(button('1 day', 40, { class: 'day-view', 'aria-pressed': 'false' }), button('3 days', 90, { class: 'day-view', 'aria-pressed': 'true' }));
+    days.append(button('1 day', 40, { value: '1d', class: 'day-view', 'aria-pressed': 'false' }), button('3 days', 90, { value: '3d', class: 'day-view', 'aria-pressed': 'true' }));
     bar.append(windgramBar, days);
     layer = document.createElement('div');
     sheet.append(bar, layer);
     document.body.replaceChildren(sheet);
-    const controller = new AbortController();
-    createDismissStack(document, controller.signal);
-    undo = thumbSwitches(bar, layer);
-    return () => controller.abort();
+    undo = thumbSwitches(bar, layer, choice => { choices.push(choice); return accept; });
   });
   afterEach(() => { undo(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
@@ -94,7 +92,7 @@ describe('thumbSwitches', () => {
     pointer('pointerdown', press('Sounding'), 260);
     expect([...layer.querySelectorAll('.thumb-seg')].map(s => s.textContent)).toEqual(['Windgram', 'Sounding', 'Meteogram']);
     pointer('pointerup', press('Sounding'), 260);
-    expect(clicks).toEqual(['Sounding']);
+    expect(choices).toEqual(['sounding']);
     vi.advanceTimersByTime(LINGER_MS);
     expect(layer.childElementCount).toBe(0);
   });
@@ -102,7 +100,7 @@ describe('thumbSwitches', () => {
   it('changes nothing on a tap on the current segment', () => {
     pointer('pointerdown', press('Windgram'), 230);
     pointer('pointerup', press('Windgram'), 230);
-    expect(clicks).toEqual([]);
+    expect(choices).toEqual([]);
   });
 
   it('keeps the touched segment through a rolling thumb, though it sits under another column', () => {
@@ -110,7 +108,7 @@ describe('thumbSwitches', () => {
     pointer('pointermove', document, 80, 500);
     pointer('pointermove', document, 98, 530);
     pointer('pointerup', document, 98, 530);
-    expect(clicks).toEqual([]);
+    expect(choices).toEqual([]);
   });
 
   it('never lights the far side for a slide below the strip', () => {
@@ -119,14 +117,14 @@ describe('thumbSwitches', () => {
     pointer('pointermove', document, 120);
     expect(layer.querySelector('[data-hot]')?.textContent).toBe('Windgram');
     pointer('pointerup', document, 120);
-    expect(clicks).toEqual([]);
+    expect(choices).toEqual([]);
   });
 
   it('picks the segment under the finger once it slides, and commits on lift', () => {
     pointer('pointerdown', press('Windgram'), 230);
     pointer('pointermove', document, METEOGRAM_X);
     pointer('pointerup', document, METEOGRAM_X);
-    expect(clicks).toEqual(['Meteogram']);
+    expect(choices).toEqual(['meteogram']);
   });
 
   it('commits Windgram on lift and drops the trailing click on Meteogram', () => {
@@ -136,7 +134,8 @@ describe('thumbSwitches', () => {
     pointer('pointermove', document, 60, STRIP_Y);
     pointer('pointerup', document, 60, STRIP_Y);
     press('Meteogram').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
-    expect(clicks).toEqual(['Windgram']);
+    expect(choices).toEqual(['windgram']);
+    expect(clicks).toEqual([]);
   });
 
   it('leaves the height button a plain tap', () => {
@@ -153,7 +152,34 @@ describe('thumbSwitches', () => {
     press('Models').setAttribute('aria-pressed', 'true');
     pointer('pointerdown', press('3 days'), 90);
     pointer('pointerup', press('3 days'), 90);
-    expect(clicks).toEqual(['3 days']);
+    expect(choices).toEqual(['3d']);
+  });
+
+  it('uses the stable day value even when the label changes, and leaves focus and later clicks alone', () => {
+    const next = press('1 day');
+    press('Windgram').focus();
+    pointer('pointerdown', next, 40);
+    next.setAttribute('aria-label', 'One day');
+    pointer('pointerup', next, 40);
+    expect(choices).toEqual(['1d']);
+    expect(document.activeElement).toBe(press('Windgram'));
+    expect(clicks).toEqual([]);
+    const other = button('Next action', 400);
+    document.body.appendChild(other);
+    other.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    press('Sounding').click();
+    pointer('pointerdown', press('Windgram'), 230, 514, 'mouse');
+    press('Windgram').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    expect(clicks).toEqual(['Next action', 'Sounding', 'Windgram']);
+  });
+
+  it('keeps the accepted highlight when the chart refuses a selection', () => {
+    accept = false;
+    pointer('pointerdown', press('Sounding'), 260);
+    pointer('pointerup', press('Sounding'), 260);
+    expect(choices).toEqual(['sounding']);
+    expect(layer.querySelector('[data-current]')?.textContent).toBe('Windgram');
+    expect(clicks).toEqual([]);
   });
 
   it('never commits a disabled segment', () => {
@@ -162,7 +188,7 @@ describe('thumbSwitches', () => {
     pointer('pointermove', document, SOUNDING_X, STRIP_Y);
     expect(layer.querySelector('[data-hot]')?.hasAttribute('data-disabled')).toBe(true);
     pointer('pointerup', document, SOUNDING_X, STRIP_Y);
-    expect(clicks).toEqual([]);
+    expect(choices).toEqual([]);
   });
 
   it('dims on a pull away from the strip, and a lift there changes nothing', () => {
@@ -170,7 +196,7 @@ describe('thumbSwitches', () => {
     pointer('pointermove', document, SOUNDING_X, 200);
     expect(layer.querySelector('.thumb-strip')?.hasAttribute('data-dim')).toBe(true);
     pointer('pointerup', document, SOUNDING_X, 200);
-    expect([clicks, layer.childElementCount]).toEqual([[], 0]);
+    expect([choices, layer.childElementCount]).toEqual([[], 0]);
   });
 
   it('changes nothing on pointercancel or resize', () => {
@@ -180,15 +206,15 @@ describe('thumbSwitches', () => {
     pointer('pointerdown', press('Windgram'), 230);
     window.dispatchEvent(new Event('resize'));
     pointer('pointerup', document, SOUNDING_X, STRIP_Y);
-    expect([clicks, layer.childElementCount]).toEqual([[], 0]);
+    expect([choices, layer.childElementCount]).toEqual([[], 0]);
   });
 
-  it('commits through the live button when the bar is rebuilt mid-gesture', () => {
+  it('commits through the owner when the bar is rebuilt mid-gesture', () => {
     pointer('pointerdown', press('Windgram'), 230);
     pointer('pointermove', document, SOUNDING_X, STRIP_Y);
     bar.querySelector('.wg-views')!.replaceWith(views());
     pointer('pointerup', document, SOUNDING_X, STRIP_Y);
-    expect(clicks).toEqual(['Sounding']);
+    expect(choices).toEqual(['sounding']);
     expect(press('Sounding').isConnected).toBe(true);
   });
 });

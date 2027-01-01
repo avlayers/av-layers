@@ -2,6 +2,8 @@
 import { MINUTE_MS } from '@av/air/math';
 interface RenewalOptions {
   readonly now: () => number;
+  /** A wakeup between network checks can still see another tab’s withdrawals. */
+  readonly checkDevice?: (() => void) | undefined;
   /** Resolves to false if it has to look again soon. */
   readonly renew: () => Promise<boolean>;
 }
@@ -9,7 +11,7 @@ interface RenewalOptions {
 const EVERY_MS = 5 * MINUTE_MS;
 const AGAIN_MS = MINUTE_MS;
 const SOON_MS = 5000;
-export function createRenewal({ now, renew }: RenewalOptions) {
+export function createRenewal({ now, renew, checkDevice }: RenewalOptions) {
   let isLooking = false;
   let stopped = false;
   let last = now();
@@ -23,7 +25,8 @@ export function createRenewal({ now, renew }: RenewalOptions) {
   };
   /** Looks now. Only one request runs at a time. */
   function renewNow(): void {
-    if (stopped || isLooking) return;
+    if (stopped) return;
+    if (isLooking) return checkDevice?.();
     clearTimeout(soon);
     isLooking = true;
     renew().then(
@@ -47,6 +50,7 @@ export function createRenewal({ now, renew }: RenewalOptions) {
       const waited = now() - last;
       /* a negative age means that the clock of the device was changed, so the age is not known */
       if (waited < 0 || waited >= pause) renewNow();
+      else if (!stopped) checkDevice?.();
     },
     stop(): void {
       stopped = true;

@@ -491,7 +491,7 @@ flowchart LR
 | Tap | Screen | Answer | Changes |
 |---|---|---|---|
 | Elfer on the map | Map › Launch | Verdict, wind and gusts at the launch, lift, cloud | place Elfer |
-| Share | Share | A picture and a link with place, hour and limits |  |
+| Share | Share | A link with place, hour and limits in words, and the place in a maps app |  |
 
 2 taps, 2 taps back: Launch, Map.
 
@@ -499,7 +499,7 @@ flowchart LR
 
 | Tap | Screen | Answer | Changes |
 |---|---|---|---|
-| Link in a chat | Shared | Verdict, picture, hours and limits, before the map loads | place Elfer, layer call |
+| Link in a chat | Shared | Verdict, picture, hours and limits, before the map loads, and the launch in a maps app | place Elfer, layer call |
 | Open the map | Map › Launch | The launch on the map |  |
 
 2 taps, 1 tap back: Map.

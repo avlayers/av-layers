@@ -1,7 +1,9 @@
+import { routeOpen, packsOpen } from './exclusive-panels';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { effect } from '@preact/signals';
 import { h, render } from 'preact';
 import { Window } from 'happy-dom';
+import { deferred } from '~tests/client-fetch';
 import { fixtureBuild, rasterFreeBuild } from '~tests/forecast-fixture';
 import { ApiClient, type PreparationBudget } from '@av/client';
 import type { ClockOptions } from '../features/timeline/timeline-types';
@@ -55,10 +57,12 @@ vi.mock('../features/lazy', () => ({
     return session;
   },
 }));
-vi.mock('../features/point/point-marker', () => ({ createPointMarker: () => ({ show() {}, sync() {}, clear() {}, dispose() {} }) }));
+const marker = vi.hoisted(() => ({ show: vi.fn(), sync: vi.fn(), clear: vi.fn(), dispose: vi.fn() }));
+vi.mock('../features/point/point-marker', () => ({ createPointMarker: () => marker }));
+const focusRegion = vi.hoisted(() => vi.fn());
 vi.mock('../features/map/map-controller', () => ({
   createMap: () => { if (mocks.mapError) throw mocks.mapError; return map; }, closeCredits: () => {}, setModelCredit: () => {},
-  createMapCamera: () => ({ home: { lat: 40, lng: -100 }, followsPlace: () => false, sync: () => ({ center: map.getCenter(), changed: false }), offsetMinutes: () => 0, scale: () => ({ width: 1, text: '' }), focusRegion() {} }),
+  createMapCamera: () => ({ home: { lat: 40, lng: -100 }, followsPlace: () => false, sync: () => ({ center: map.getCenter(), changed: false }), offsetMinutes: () => 0, scale: () => ({ width: 1, text: '' }), focusRegion }),
   maplibregl: { GPUInitializationError: class extends Error {} }
 }));
 vi.mock('../features/lift-map/lift-map-overlay', () => ({ LiftMapOverlay: class { constructor(_map: unknown, kinds: { source: unknown }[], onState: (state: OverlayState) => void, options: typeof mocks.liftOptions) { mocks.liftState = onState; mocks.liftKinds = kinds; mocks.liftOptions = options; } get deviceUnavailable() { return mocks.liftDevice; } get retryable() { return mocks.liftRetryable; } draws(layer: string) { return layer.startsWith('usable-lift'); } groupFor(layer: string) { return layer.startsWith('usable-lift') ? 'lift' : null; } unavailable(build: { manifest: { mapData?: unknown } }) { return mocks.liftUnavailable || !build.manifest.mapData; } hold() {} retry() { mocks.liftRetry(); } select(...args: unknown[]) { mocks.liftSelect(...args); } update(view: unknown) { mocks.liftUpdate(view); } isPrepared() { return false; } prepare() {} preferPreviewFrames() {} drawPreview() { return 'pending'; } refresh() {} setOpacity() {} setTheme() {} relievePressure() { return false; } clear() { mocks.liftClear(); } destroy() {} } }));
@@ -112,12 +116,12 @@ vi.mock('../features/sites/site-facing', () => ({ estimateFacing: () => mocks.es
 const refreshHover = vi.fn(), refreshReticle = vi.fn();
 vi.mock('../features/lift-map/map-readout', () => ({ installMapReadout: () => ({ update() {}, refresh: refreshHover, clear() {}, destroy() {} }), lazyHazardLookup: () => () => null }));
 const sampleCentre = vi.fn(() => ({ lat: map.center.lat + 0.1, lon: map.center.lng }));
-vi.mock('../features/lift-map/map-reticle', () => ({ installMapReticle: () => ({ refresh: refreshReticle, hold() {}, hide() {}, destroy() {}, pick: () => mocks.reticleAim }), visibleCentre: () => sampleCentre() }));
+vi.mock('../features/lift-map/map-reticle', () => ({ installMapReticle: () => ({ refresh: refreshReticle, hold() {}, hide() {}, destroy() {}, get at() { return mocks.reticleAim; }, pick: () => mocks.reticleAim }), visibleCentre: () => sampleCentre() }));
 vi.mock('../features/wind/wind-overlay', () => ({ WindOverlay: class { displayMemory = { canvasBytes: 0, glBytes: 0, limited: false }; update(view: unknown) { mocks.windOverlayUpdate(view); } setOptions() {} clear() {} destroy() { mocks.overlayDestroy(); } } }));
 vi.mock('../features/wind/wind-session', () => ({ createWindSession: (options: { publish: { status(status: 'loading' | 'ready' | 'unavailable' | 'below-terrain'): void; displayed(displayed: boolean): void; pointWind(): void } }) => { mocks.windPublish = options.publish; return { ready: new Map(), preparation: { limited: false }, resident: false, get retryable() { return mocks.windRetryable; }, get installed() { return mocks.windInstalled; }, get staged() { return mocks.windStaged; }, get memory() { return mocks.windMemory(); }, get horizonNumericRemaining() { return mocks.windHorizonRemaining(); }, clear() { mocks.windClear(); }, destroy() { mocks.windDestroy(); }, update: mocks.updateWind, reconcile: mocks.reconcileWind, retry: mocks.windRetry, preferFrames: mocks.windPrefer, playbackChanged() {}, heightChanged() {}, showHour: mocks.windShow, canShow: () => mocks.windReady }; } }));
 vi.mock('../features/install/install-offer', () => ({ startInstallOffer: mocks.startInstallOffer }));
 vi.mock('../features/packs/pack-flag', async original => ({ ...await original<typeof import('../features/packs/pack-flag')>(), packsSupported: () => mocks.packsSupported }));
-vi.mock('../features/packs/pack-panel', () => ({ createPackSession: () => { mocks.packSessionCreated(); return { toggle() {}, escape: () => false, sync: mocks.packSync, retitle() {}, retry: async () => {}, resume() {} }; } }));
+vi.mock('../features/packs/pack-panel', () => ({ createPackSession: ({ opened }: PackSessionDeps) => { mocks.packSessionCreated(); return { toggle() { opened(true); }, escape() { opened(false); return true; }, sync: mocks.packSync, retitle() {}, retry: async () => {}, resume() {} }; } }));
 vi.mock('../features/location/location-controller', () => ({ createLocationController: () => ({ locate() {}, prime: mocks.locationPrime, clear() {}, position: async () => null, reset() { mocks.locationReset(); }, dispose() {} }) }));
 vi.mock('../shell/clock', () => ({
   createClock(_host: unknown, options: ClockOptions) {
@@ -128,12 +132,13 @@ vi.mock('../shell/clock', () => ({
 
 import { createPreviewApp } from './create-preview-app';
 import type { OverlayState } from '../channels/overlay-state';
-import { heldAreas, packsProgress } from './pack-wiring';
+import { type PackSessionDeps, heldAreas, packsProgress } from './pack-wiring';
 import { resetSnowglobeState, snowglobeOpen } from './snowglobe-state';
 
 let timelineOptions: ClockOptions;
 let cancelled: { changed: boolean } | null;
 const clockCentre = vi.fn();
+type CameraMove = (camera: { center: [number, number]; zoom: number }, data?: object) => void;
 let map: {
   on(type: string, handler: (...args: never[]) => void): void;
   off(): void;
@@ -153,7 +158,9 @@ let map: {
   getSource(id: string): undefined;
   removeSource(id: string): void;
   getStyle(): object;
-  jumpTo(camera: { center: [number, number]; zoom: number }): void;
+  jumpTo: CameraMove;
+  flyTo?: CameraMove;
+  easeTo?: CameraMove;
   zoom: number;
   remove(): void;
   fire(type: string, event?: unknown): void;
@@ -177,26 +184,27 @@ async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-10
   };
   const location = { pathname: '/', search }, stored = new Map<string, string>(Object.entries(startup?.stored ?? {}));
   const writes: { mode: string; url: string }[] = [];
-  const stack = [search];
+  const stack = [{ search, state: null as unknown }];
   let stackIndex = 0;
-  const setUrl = (mode: 'push' | 'replace', url: string) => {
+  const setUrl = (mode: 'push' | 'replace', url: string, state: unknown) => {
     writes.push({ mode, url });
     const next = new URL(url, 'https://preview.test').search;
-    if (mode === 'push') { stack.splice(stackIndex + 1); stack.push(next); stackIndex = stack.length - 1; }
-    else stack[stackIndex] = next;
+    if (mode === 'push') { stack.splice(stackIndex + 1); stack.push({ search: next, state }); stackIndex = stack.length - 1; }
+    else stack[stackIndex] = { search: next, state };
     location.search = next;
   };
   const localStorage = { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => { stored.set(key, value); }, removeItem: (key: string) => { stored.delete(key); } };
   const win = Object.assign(new EventTarget(), {
     location, localStorage,
     history: {
-      pushState: (_: unknown, __: string, url: string) => setUrl('push', url),
-      replaceState: (_: unknown, __: string, url: string) => setUrl('replace', url),
+      get state() { const entry = stack[stackIndex]!; return entry.search === location.search ? entry.state : null; },
+      pushState: (state: unknown, _: string, url: string) => setUrl('push', url, state),
+      replaceState: (state: unknown, _: string, url: string) => setUrl('replace', url, state),
       go(delta = 0) {
         const next = stackIndex + delta;
         if (next < 0 || next >= stack.length) return;
         stackIndex = next;
-        location.search = stack[stackIndex]!;
+        location.search = stack[stackIndex]!.search;
         win.dispatchEvent(new Event('popstate'));
       },
       back() { this.go(-1); }
@@ -272,6 +280,77 @@ it('refreshes a stationary hover and reticle when storm data arrives after the F
   reportSky({ rain: 'ready' });
   expect(refreshHover).toHaveBeenCalledOnce();
   expect(refreshReticle).toHaveBeenCalledOnce();
+});
+
+describe.each(['route', 'packs'])('opening %s on first use', panel => {
+  it.each(['point', 'Escape', 'Back', 'uninterrupted', 'older Auto site'])('honours the newer choice (%s) while loading', async choice => {
+    const ready = deferred();
+    const { app, requests, build, frames } = await harness(false, '?model=auto&wind=0', false, {
+      routePlanner: async () => {
+        await ready.promise;
+        return { createRouteSession: (_ctx, _ops, { opened }) => ({
+          toggle: () => opened(true), fromPoint() {}, forget: () => true, encoded: () => null, briefing: () => ({}),
+          suspend: () => undefined, restore: () => opened(false), escape: () => false, key: () => false
+        }) };
+      }
+    }, { packsSupported: true });
+    requests[0]!.resolve({ build, frame: frames[0] });
+    await until(() => expect(app.store.view.forecast.value.build).toBe(build));
+    mocks.publishPointOpen = true;
+    if (choice === 'older Auto site') {
+      app.commands.openSite({ name: 'Test launch', lat: 42.5001, lon: -98.2502 });
+      await until(() => expect(requests).toHaveLength(2));
+    }
+    if (panel === 'route') app.commands.toggleRoute(); else app.commands.togglePacks();
+    if (choice === 'older Auto site') {
+      requests[1]!.resolve({ build, frame: frames[0] });
+      await new Promise(resolve => setTimeout(resolve, 0));
+    }
+    if (choice === 'point') map.fire('click', { lngLat: { lat: 40, lng: -100 } });
+    if (choice === 'Escape') document.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key: 'Escape' }));
+    if (choice === 'Back') window.dispatchEvent(new Event('popstate'));
+    ready.resolve();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(app.store.view.point.value.open).toBe(choice === 'point');
+    const opened = choice === 'uninterrupted' || choice === 'older Auto site';
+    expect(routeOpen.peek()).toBe(panel === 'route' && opened);
+    expect(packsOpen.peek()).toBe(panel === 'packs' && opened);
+    if (packsOpen.peek()) document.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key: 'Escape' }));
+  });
+});
+
+it('keeps the open card and its map marker together through a cached navigation', async () => {
+  marker.show.mockClear();
+  const { app } = await harness();
+  mocks.publishPointOpen = true;
+  map.fire('click', { lngLat: { lat: 42, lng: -103 } });
+  await until(() => expect(app.store.view.point.value.open).toBe(true));
+  expect(marker.show).toHaveBeenLastCalledWith(expect.objectContaining({ lat: 42, lon: -103 }));
+  marker.clear.mockClear();
+  marker.sync.mockClear();
+  for (const name of ['pagehide', 'pageshow']) window.dispatchEvent(Object.assign(new Event(name), { persisted: true }));
+  map.fire('move');
+  expect(app.store.view.point.value.open).toBe(true);
+  expect(marker.clear).not.toHaveBeenCalled();
+  expect(marker.sync).toHaveBeenCalled();
+});
+
+it.each([true, false])('keeps the map within the saved hours while selecting the GFS tail (fromDevice=%s)', async fromDevice => {
+  const cycle = '2026-10-30T00:00:00.000Z';
+  const time = (hour: number) => new Date(Date.parse(cycle) + hour * 3_600_000).toISOString();
+  const frames = [71, 72, 75].map(hour => ({ id: 'f0' + hour, validTime: time(hour), intervalStart: time(hour - 1), intervalEnd: time(hour) }));
+  const build = { ...liveBuild({ model: 'gfs', cycle, mapFrameCount: 3, frames }), fromDevice };
+  const { app } = await harness(false, '?model=gfs&wind=0&t=' + time(72), false, {
+    handoff: { model: 'gfs', result: Promise.resolve(build), controller: new AbortController() }
+  });
+  const { view } = app.store;
+  await until(() => expect(view.forecast.value.selectedFrame).toBe('f072'));
+  map.fire('click', { lngLat: { lat: 40, lng: -100 } });
+  await until(() => expect(mocks.point?.current).toBeTruthy());
+  pointSelect('f075');
+  expect(mocks.point?.frameId).toBe('f075');
+  expect(view.forecast.value.selectedFrame).toBe(fromDevice ? 'f072' : 'f075');
+  expect(view.intent.value.requestedTime).toBe(time(fromDevice ? 72 : 75));
 });
 
 it('resumes one freshness timer after a cached navigation and keeps pinned links through failed updates', async () => {
@@ -949,6 +1028,171 @@ describe('shows a model switch as busy, with its name', () => {
     } finally { render(null, host); globalThis.document = prevDoc; void win.happyDOM.close(); }
   };
 
+  it.each(['gfs', 'auto'] as const)('restores an explicit %s history entry while the opposite choice is staged', async model => {
+    const { app, frames, build, requests, location } = model === 'gfs' ? await onGfs() : await harness();
+    const { view } = app.store, selected = frames[1]!;
+    const manual = deferred<ReturnType<typeof liveBuild>>();
+    if (model === 'auto') vi.spyOn(ApiClient.prototype, 'latest').mockReturnValue(manual.promise);
+    else app.commands.selectFrame(0, 'replace');
+    const choosing = app.commands.selectModel(model === 'gfs' ? 'auto' : 'gfs');
+    if (model === 'gfs') await until(() => expect(requests).toHaveLength(1));
+    location.search = `?model=${model}&wind=0&lat=40&lon=-100&z=6&t=${selected.validTime}`;
+    window.dispatchEvent(new Event('popstate'));
+    if (model === 'auto') {
+      await until(() => expect(requests).toHaveLength(2));
+      requests[1]!.resolve({ build, frame: selected });
+    }
+    await until(() => expect(view.forecast.value.selectedFrame).toBe(selected.id));
+    // Deliver the cancelled response after navigation, even when the transport ignores abort.
+    if (model === 'auto') manual.resolve(build);
+    else requests[0]!.resolve({ build, frame: frames[0] });
+    await choosing;
+    expect(view.intent.value).toMatchObject({ model, requestedTime: selected.validTime });
+    expect(view.forecast.value).toMatchObject({ selectedFrame: selected.id, autoSwitching: null, pendingModel: null });
+    expect(new URLSearchParams(location.search).get('t')).toBe(selected.validTime);
+    expect(new URLSearchParams(location.search).get('model')).toBe(model);
+  });
+
+  it.each(['region', 'launch', 'town', 'location'])('honours the latest camera choice when a regional model arrives (%s)', async choice => {
+    const { app, reads, location } = await onGfs();
+    mocks.publishPointOpen = true;
+    focusRegion.mockClear();
+    const choosing = app.commands.selectModel('icon-eu');
+    const at = { lat: 45.8, lon: 6.2 };
+    if (choice === 'location') {
+      // Locate reports both its first usable fix and a more precise one after moving the camera.
+      for (const fix of [{ lat: 45, lon: 7 }, at]) {
+        map.jumpTo({ center: [fix.lon, fix.lat], zoom: 10 });
+        expect(app.commands.autoAfterJump(fix)).toBe(false);
+      }
+    } else if (choice !== 'region') app.commands.openSite({ ...at, name: 'Annecy', ...(choice === 'town' ? { place: true as const } : {}) });
+    reads[0]!.resolve(liveBuild({ model: 'icon-eu' }));
+    await choosing;
+    expect(app.store.view.intent.value.model).toBe('icon-eu');
+    expect(focusRegion).toHaveBeenCalledTimes(choice === 'region' ? 1 : 0);
+    if (choice === 'region') return;
+    if (choice === 'launch') await until(() => expect(mocks.point?.current).toMatchObject({ point: at }));
+    const query = new URLSearchParams(location.search);
+    expect([query.get('lat'), query.get('lon'), query.get('z')]).toEqual(['45.8000', '6.2000', choice === 'location' ? '10' : '11']);
+    expect(query.get('site')).toBe(choice === 'launch' ? '45.80000,6.20000' : null);
+  });
+
+  it.each(['Auto miss', 'RRFS failure', 'RRFS cancellation'])('opens a searched launch on the retained forecast after %s', async outcome => {
+    const model = outcome === 'Auto miss' ? 'auto' : 'rrfs';
+    const { app, requests, build, location } = await onGfs();
+    mocks.publishPointOpen = true;
+    // An animated search resolves Auto at departure. Arrival skips a second probe.
+    map.flyTo = map.easeTo = map.jumpTo = ({ center, zoom }, data) => {
+      map.fire('movestart', data);
+      map.center = { lat: center[1], lng: center[0] };
+      map.zoom = zoom;
+      map.fire('moveend', data);
+    };
+    const manual = deferred<ReturnType<typeof liveBuild>>();
+    vi.spyOn(ApiClient.prototype, 'latest').mockReturnValueOnce(manual.promise);
+    const choosing = app.commands.selectModel(model);
+    if (model === 'auto') await until(() => expect(requests).toHaveLength(1));
+    app.commands.openSite({ name: 'Test launch', lat: 42.5001, lon: -98.2502 });
+    if (model === 'auto') {
+      await until(() => expect(requests).toHaveLength(2));
+      requests[1]!.resolve(null);
+      requests[0]!.resolve(null);
+    } else if (outcome === 'RRFS cancellation') {
+      await app.commands.selectModel('gfs');
+      manual.resolve(liveBuild({ model: 'rrfs' }));
+    } else manual.reject(new TypeError('Failed to fetch'));
+    await choosing;
+    await until(() => expect(app.store.view.point.value.open).toBe(true));
+    expect(mocks.point?.current).toMatchObject({ build, point: { lat: 42.5001, lon: -98.2502 } });
+    expect(new URLSearchParams(location.search).get('site')).toBe('42.50010,-98.25020');
+  });
+
+  const cachedPage = (name: 'pagehide' | 'pageshow') => window.dispatchEvent(Object.assign(new Event(name), { persisted: true }));
+
+  it.each(['auto', 'rrfs'] as const)('keeps a point through a cached navigation while choosing %s', async model => {
+    const { app, requests, reads } = await onGfs();
+    const { view } = app.store;
+    mocks.publishPointOpen = true;
+    map.fire('click', { lngLat: { lat: 40, lng: -100 } });
+    await until(() => expect(view.point.value.open).toBe(true));
+    const choosing = app.commands.selectModel(model);
+    await until(() => expect(model === 'auto' ? requests : reads).toHaveLength(1));
+    cachedPage('pagehide');
+    if (model === 'auto') requests[0]!.resolve(null);
+    else reads[0]!.resolve(liveBuild({ model }));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    cachedPage('pageshow');
+    await until(() => expect(model === 'auto' ? requests : reads).toHaveLength(2));
+    const next = liveBuild({ model: 'rrfs', buildId: '20261030T000000Z-00000000-0000-4000-8000-000000000111' });
+    if (model === 'auto') requests[1]!.resolve({ build: next, frame: next.manifest.frames[0] });
+    else reads[1]!.resolve(next);
+    await choosing;
+    await until(() => expect(view.forecast.value.build).toBe(next));
+    expect(mocks.point?.current).toMatchObject({ build: next, point: { lat: 40, lon: -100 } });
+  });
+
+  it('repaints the retained map on cached navigation even if a restarted switch fails', async () => {
+    const { app, build } = await onGfs();
+    const { view } = app.store;
+    const switching = app.commands.selectModel('rrfs');
+    cachedPage('pagehide');
+    mocks.liftSelect.mockClear();
+    vi.spyOn(ApiClient.prototype, 'latest').mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    cachedPage('pageshow');
+    await until(() => expect(view.forecast.value.pendingModel).toBeNull());
+    expect(view.forecast.value.build).toBe(build);
+    expect(mocks.liftSelect).toHaveBeenCalledWith(build, expect.anything(), view.forecast.value.selectedFrame);
+    await switching;
+  });
+
+  it('does not let a camera move start Auto over an explicit pending model', async () => {
+    const test = await harness();
+    const manual = deferred<ReturnType<typeof liveBuild>>();
+    const latest = vi.spyOn(ApiClient.prototype, 'latest').mockReturnValue(manual.promise);
+    const choosing = test.app.commands.selectModel('gfs');
+    map.center = { lat: 41, lng: -99 };
+    map.fire('movestart');
+    map.fire('moveend');
+    const alternate = liveBuild({ model: 'rrfs', buildId: '20261030T000000Z-00000000-0000-4000-8000-000000000111' });
+    test.requests[1]?.resolve({ build: alternate, frame: alternate.manifest.frames[0] });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const next = liveBuild({ model: 'gfs' });
+    manual.resolve(next);
+    await choosing;
+    expect(test.requests).toHaveLength(1);
+    expect(latest.mock.calls[0]![1]?.signal?.aborted).toBe(false);
+    expect(test.app.store.view.forecast.value.build).toBe(next);
+    expect(test.app.store.view.intent.value.model).toBe('gfs');
+    expect(new URLSearchParams(test.location.search).get('model')).toBe('gfs');
+  });
+
+  it.each(['old first', 'old last'] as const)('retargets a pending Auto switch to the new hour (%s)', async order => {
+    const { app, frames, build, requests, location } = await onGfs();
+    const { view } = app.store, selected = frames[1]!;
+    app.commands.selectFrame(0, 'replace');
+    const choosing = app.commands.selectModel('auto');
+    await until(() => expect(requests).toHaveLength(1));
+    const stale = () => requests[0]!.resolve({ build, frame: frames[0] });
+    const snapshots: (string | null)[][] = [];
+    const stop = effect(() => { snapshots.push([view.forecast.value.selectedFrame, view.intent.value.requestedTime]); });
+    try {
+      app.commands.selectFrame(1, 'replace');
+      if (order === 'old first') stale();
+      await until(() => expect(requests).toHaveLength(2));
+      expect(requests[0]!.signal.aborted).toBe(true);
+      expect(mocks.resolveAutoBuild).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ validTimeMs: Date.parse(selected.validTime) }));
+      requests[1]!.resolve({ build, frame: selected });
+      if (order === 'old last') { await until(() => expect(view.intent.value.model).toBe('auto')); stale(); }
+      await choosing;
+      expect(view.intent.value.model).toBe('auto');
+      expect(view.forecast.value.selectedFrame).toBe(selected.id);
+      expect(view.intent.value.requestedTime).toBe(selected.validTime);
+      expect(new URLSearchParams(location.search).get('t')).toBe(selected.validTime);
+      expect(mocks.liftSelect).toHaveBeenLastCalledWith(build, expect.anything(), selected.id);
+      expect(snapshots.every(([frame, time]) => frames.find(item => item.id === frame)?.validTime === time)).toBe(true);
+    } finally { stop(); }
+  });
+
   it('names the model loading in a busy status toast and keeps the basemap notice', async () => {
     const test = await onGfs();
     test.app.store.writer.notices({ basemapDown: true });
@@ -1024,6 +1268,41 @@ it('marks the default world zoom as a globe and a tight view as local', async ()
   expect(mocks.resolveAutoBuild.mock.calls[1]?.[1]).toMatchObject({ globe: true, lat: 40, lon: -100 });
 });
 
+it('opens the painted reticle point with F and the accessible map command, even during a turn', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  vi.stubGlobal('HTMLElement', class {});
+  vi.stubGlobal('Node', class {});
+  const { app } = await harness();
+  Object.assign(document, { querySelectorAll: () => [] });
+  app.commands.closePoint();
+  const aim = mocks.reticleAim = sampleCentre();
+  map.fire('click', { lngLat: { lat: 40, lng: -100 } });
+  await until(() => expect(mocks.point?.current).toMatchObject({ point: aim }));
+  app.commands.closePoint();
+  map.center.lat += 0.04;
+  document.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key: 'F', code: 'KeyF' }));
+  await until(() => expect(mocks.point?.current).toBeTruthy());
+  expect(mocks.point?.current).toMatchObject({ point: aim });
+  app.commands.closePoint();
+  app.commands.forecastAtCenter();
+  await until(() => expect(mocks.point?.current).toMatchObject({ point: aim }));
+});
+
+it.each(['Escape', 'tap', 'grip'])('closes the card after leaving Windgram by %s without another Auto request', async action => {
+  const { app, requests } = await harness();
+  mocks.pointOptions!.publish.open({ lat: 40, lon: -100 });
+  app.commands.pointAction('windgram');
+  const count = requests.length;
+  if (action === 'Escape') document.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key: 'Escape' }));
+  else if (action === 'tap') map.fire('click', { lngLat: { lat: 41, lng: -99 } });
+  else app.commands.collapsePoint();
+  await until(() => expect(app.store.view.point.value).toMatchObject({ open: true, expanded: false }));
+  expect(requests).toHaveLength(count);
+  app.commands.closePoint();
+  await until(() => expect(mocks.point!.current).toBeNull());
+  expect(window.history.state).toMatchObject({ avView: { kind: 'map' } });
+});
+
 it('moves the card on a map tap, takes an expanded Windgram back to the card, reads the reticle chip\'s point, and ignores a tap that stops the map', async () => {
   const test = await harness();
   expect(mocks.point?.current).toEqual({ build: test.build, point: { lat: 40, lon: -100 } });
@@ -1064,9 +1343,11 @@ it('moves the card on a map tap, takes an expanded Windgram back to the card, re
 
 it('opens a click near a launch at the launch and names it, and keeps the clicked point on Alt-click or below z8', async () => {
   const test = await harness();
-  const reopen = async (event: object) => {
+  const reopen = async (event: object, zoom = 10) => {
     test.app.commands.closePoint();
     await until(() => expect(mocks.point?.current).toBeNull());
+    // Back restores the previous map camera. Set the zoom of the next click after that traversal.
+    map.zoom = zoom;
     map.fire('click', event);
     await until(() => expect(mocks.point?.current).toBeTruthy());
     const { point } = mocks.point!.current as { point: { lat: number; lon: number } };
@@ -1074,14 +1355,12 @@ it('opens a click near a launch at the launch and names it, and keeps the clicke
     mocks.pointOptions!.publish.open(point);
     return point;
   };
-  map.zoom = 10;
   expect(await reopen({ lngLat: { lat: 42.5, lng: -98.25 } })).toEqual({ lat: 42.5001, lon: -98.2502 });
   expect(test.app.store.view.point.value.location).toBe('Test launch');
   await until(() => expect(test.app.store.view.point.value.detailLocation).toBe('Test launch · 42.500°, -98.250° · 1,950 m MSL'));
   expect(await reopen({ lngLat: { lat: 42.500003, lng: -98.249997 }, originalEvent: { altKey: true } })).toEqual({ lat: 42.5, lon: -98.25 });
   expect(test.app.store.view.point.value.location).toBe('42.500°, -98.250°');
-  map.zoom = 7;
-  expect(await reopen({ lngLat: { lat: 42.500016, lng: -98.249994 } })).toEqual({ lat: 42.50002, lon: -98.24999 });
+  expect(await reopen({ lngLat: { lat: 42.500016, lng: -98.249994 } }, 7)).toEqual({ lat: 42.50002, lon: -98.24999 });
   expect(test.location.search).toContain('site=42.50002,-98.24999');
 });
 

@@ -9,6 +9,7 @@ import { GoLine, Row } from '../parts/Line.tsx';
 import { areasNow, areasReading } from './areas.ts';
 import { sidesText, sizeText } from './size.ts';
 import { Thumb } from './Thumb.tsx';
+export { framePane } from './Frame.tsx';
 
 const RING = { width: 34, height: 34, view: [-18, -18, 36, 36] } as const;
 /** A download as a ring: its share, or a pulse while it waits. */

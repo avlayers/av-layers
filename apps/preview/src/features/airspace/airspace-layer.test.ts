@@ -273,6 +273,12 @@ describe('AirspaceChannel', () => {
     expect(heard).toEqual([true, false, true]);
     channel.retry();
     expect(setTiles).toHaveBeenCalledWith(['av-airspace://{z}/{x}/{y}']);
+    // A compatible older file still draws, without clearing the missing coverage warning.
+    const restored = fetch;
+    vi.stubGlobal('fetch', async () => new Response(new Uint8Array([1, 2]), { headers: { 'x-av-device': '1' } }));
+    expect((await tile(66, 45)).data.byteLength).toBe(2);
+    expect(heard.at(-1)).toBe(true);
+    vi.stubGlobal('fetch', restored);
     up = true;
     expect((await tile(66, 45)).data.byteLength).toBe(1);
     expect(heard.at(-1)).toBe(false);

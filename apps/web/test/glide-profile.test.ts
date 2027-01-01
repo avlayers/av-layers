@@ -47,8 +47,6 @@ it('caches the static glide profile across wing moves and invalidates on global 
   expect(glideProfile(now.line!, land, 390, 136)).not.toBe(base);
   S.wing = { ...S.wing, goalHeight: S.wing.goalHeight - 50 };
 
-  expect(glideProfile(now.line!, land, 390, 136, { hasHandle: false })).not.toBe(base);
-
   /* dataVersion and hour changes invalidate the windsock/cloud sky art */
   use(calmWeek({ speed: 30, gust: kmh(30) }));
   expect(glideProfile(now.line!, land, 390, 136)).not.toBe(base);

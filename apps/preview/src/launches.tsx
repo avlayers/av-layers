@@ -77,7 +77,6 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
       if (!ac.signal.aborted) reloadOnDeploy(ac.signal, () => false);
     }, () => {});
     const popovers = createDismissStack(document, ac.signal);
-    document.addEventListener('pointerdown', event => { popovers.pressOutside(event.target); }, { signal: ac.signal });
     document.addEventListener('keydown', event => {
       if (event.key === 'Escape' && popovers.closeTop(event.target)) event.preventDefault();
     }, { signal: ac.signal });

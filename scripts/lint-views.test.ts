@@ -26,7 +26,13 @@ it.each([
   expect(await problems(code, 'apps/web/src/launch/commands.ts')).not.toContain('no-restricted-imports');
 });
 
-it.each(['Object.assign(map, { layer: null });', "Reflect.set(map, 'layer', null);"])('keeps %s out of views', async code => {
+it.each([
+  'Object.assign(map, { layer: null });',
+  "Object['assign'](map, { layer: null });",
+  'const set = Object.assign; set(map, { layer: null });',
+  'const { assign } = Object; assign(map, { layer: null });',
+  "Reflect.set(map, 'layer', null);"
+])('keeps %s out of views', async code => {
   expect(await problems(code)).toEqual(['no-restricted-properties']);
   expect(await problems(code, 'apps/web/src/launch/commands.ts')).toEqual([]);
 });
@@ -44,6 +50,9 @@ it.each(["void fetch('/v1/catalog');", "localStorage.setItem('a', 'b');", "sessi
 it.each([
   "import { isOnline, S } from '@av/state/view'; export const t = isOnline() ? S.t : 0;",
   'export const B = () => <button onClick={() => undefined} />;',
+  'export const copy = (base: object) => ({ ...base, day: 2 });',
+  'export const A = () => <span>Clear the route to start over from this place</span>;',
+  "export const A = () => <span>{'Clear the route to start over from this place'}</span>;",
   'let n = 0; n++; n = 2; export { n };',
   'const next = [0, 1]; next[0] = 2;',
   'last.current = 1;',
@@ -74,4 +83,19 @@ it('keeps writers in v1 wiring and the existing client restrictions in its views
   expect(await problems("import type { PreviewView } from '../../stores/app-store';", leaf)).not.toContain('no-restricted-imports');
   for (const path of ['@av/web', '@av/forecast', '@av/contracts/models'])
     expect(await problems(`import '${path}';`, leaf)).toContain('no-restricted-imports');
+});
+
+it.each([VIEW, 'apps/preview/src/features/point/point-card.tsx'])('allows typed variables in %s and keeps declarations in CSS',async path=>{
+  const code = "const vars = { '--offset': '1px' } satisfies Record<`--${string}`, string>; export const Label=()=> <span style={vars} />;";
+  expect(await problems(code,path)).toEqual([]);
+  for (const attr of ['style="color:red"', 'style={{color: tone}}', "style={{'font-size': size}}"]) {
+    expect(await problems(`export const Label=()=> <span ${attr} />;`, path)).toContain('no-restricted-syntax');
+  }
+});
+
+it('distinguishes an element selector from a hardcoded colour in a view',async()=>{
+  expect(await problems("document.querySelector('#face');")).toEqual([]);
+  for(const colour of ['#face', 'rgb(1 2 3)']) {
+    expect(await problems(`export const Dot=()=> <circle fill="${colour}" />;`)).toContain('no-restricted-syntax');
+  }
 });

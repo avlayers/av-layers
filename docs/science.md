@@ -255,6 +255,11 @@ height so continuous ridges block while isolated corner spires drop out.
   650 m up.
 - **Speed** across country is $V = V_g\,c / (c + s_g)$ for a climb $c$. Glide speed $V_g$ and sink
   $s_g$ rise with the climb, as the pilot pushes more bar. `XC_POLAR_PRESETS` has the wings.
+  A suggested route also drifts with the wind while it climbs from launch and back to the top of
+  the lift, the climbs outside that average. The rest of the leg flies from the drifted point,
+  credited up to 3 km and never more than half of the leg left, because lift, hazards and airspace
+  are read along the turnpoint line. The map leaves this drift out, so a suggestion's Open can
+  differ a little from the map's.
 - **Open** is the farthest of 16 directions before sunset at each cell, on the map and in
   suggestions, and before the last forecast frame where the run ends in daylight. It glides over
   up to 15 km of water. The map starts after the climb from the ground to cloud base and ends its

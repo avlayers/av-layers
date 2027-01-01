@@ -59,7 +59,7 @@ A WRF model [reads the store of an av-wrf run](../apps/batch/src/wrf-zarr/README
 | `pnpm smoke:wind --fixture` | Trails, barbs, heights and units on the map |
 | `pnpm smoke:lift-map` | Lift colours on the GPU and the CPU |
 | `pnpm smoke:packs` | Offline areas, an update of the app, and the kill switch of the service worker |
-| `pnpm smoke:resume` | An hour that failed offline loads when the phone is back online |
+| `pnpm smoke:resume` | v1 touch targets, chart actions and recovering a failed hour when the phone reconnects |
 | `pnpm smoke:web` | [Both web apps](swap.md) in one site, the swap, and the way back |
 | `pnpm smoke:screens` | Every screen of v2 at four sizes: errors, buttons out of reach |
 | `pnpm live:web` | v2 on the API that [`build:site`](swap.md#comparing) was given, in several regions: missing launches, verdicts or data |
@@ -80,7 +80,7 @@ the v2 [web workflow](../.github/workflows/web.yml).
 The `smoke` check waits for the Python tests and both `smoke:packs` groups.
 Use `--group shell` for install and updates or `--group area` for downloads and
 offline recovery. Without a group the command runs both.
-`pnpm smoke:resume --wind --scrub` uses one forecast for wind, recovery and
+`pnpm smoke:resume --wind --scrub` uses one forecast for wind, touch, recovery and
 the full-quality [scrub benchmark](preview-performance.md) in a fresh page.
 
 [Live checks](../.github/workflows/web-live.yml)

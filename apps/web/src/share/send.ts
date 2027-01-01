@@ -1,15 +1,26 @@
-/** Sends pictures and links: with the share sheet of the device, or else by saving the picture and copying the link. */
-import { act, clockNow, routeRun, S, toast } from '@av/state';
-import { writeLink, type Sending } from '@av/state/link';
-import '../dom/clipboard.ts';
-import { saveFile } from '../dom/files.ts';
-import type { Shot } from './shot/card.ts';
-import { pngOf } from './shot/png.ts';
+/** Sends a link with the share sheet of the device or copies it to the clipboard. */
+import { act, clockNow, routeRun, S } from '@av/state';
+import { prepareLink, planExport, stampLink, type Sending } from '@av/state/link/write';
+import { beginCopy } from '../dom/clipboard.ts';
 
-/** A link to the current view. */
-export const linkTo = (how: Sending): string =>
-  `${location.origin}${location.pathname}${writeLink(S, clockNow(), { run: routeRun(), ...how })}`;
-export const copyLink = (url: string): void => act(`copy-link:${url}`);
+export const pendingLabel = () => (S.pane === 'glide' ? 'Checking launch' : 'Checking XC schedule');
+export const exportStatus = () => planExport(S, clockNow(), routeRun()).kind;
+export function viewLink(how: Omit<Sending, 'run'>) {
+  const { kind, query } = prepareLink(S, clockNow(), { run: routeRun(), ...how });
+  const url = query === null ? null : `${location.origin}${location.pathname}${query}`;
+  return { kind, url, query };
+}
+/** Only Share offers a labelled choice to send an unverified route without its schedule. */
+export function linkTo(how: Omit<Sending, 'run'>): string | null {
+  const { kind, url } = viewLink(how);
+  return kind === 'unavailable' ? null : url;
+}
+const copyLink = (url: string): void => act(`copy-link:${url}`);
+export function shareForecast(preview: string, action: 'copy' | 'send', text?: string): void {
+  const url = stampLink(preview, Date.now());
+  if (action === 'copy') copyLink(url);
+  else void sendLink(url, text);
+}
 export const hasShareSheet = (): boolean => typeof navigator.share === 'function';
 /** False if there is no share sheet, or if it does not open. Closing it counts as shared. */
 async function offer(data: ShareData): Promise<boolean> {
@@ -24,20 +35,6 @@ async function offer(data: ShareData): Promise<boolean> {
 const TITLE = 'Windmark';
 /** The link can be sent even while the forecast loads. */
 export async function sendLink(url: string, text = TITLE): Promise<void> {
-  if (!(await offer({ title: TITLE, text, url }))) copyLink(url);
-}
-export async function sendPicture(shot: Shot | null | undefined): Promise<void> {
-  if (!shot) {
-    toast('camera', shot === null ? 'Image unavailable' : 'Image not ready yet');
-    return;
-  }
-  try {
-    const picture = await pngOf(shot);
-    const file = new File([picture], 'windmark.png', { type: picture.type });
-    if (navigator.canShare?.({ files: [file] }) && (await offer({ files: [file] }))) return;
-    saveFile(file, file.name);
-    toast('camera', 'Download requested');
-  } catch {
-    toast('camera', 'Image could not be saved');
-  }
+  const current = beginCopy();
+  if (!(await offer({ title: TITLE, text, url })) && current()) copyLink(url);
 }

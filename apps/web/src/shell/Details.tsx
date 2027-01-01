@@ -1,6 +1,6 @@
 /** A status may suggest changing the hour or model. Always explain it first and let the pilot keep the current selection. */
 import { useLayoutEffect, useRef } from 'preact/hooks';
-import type { Status } from './status.ts';
+import type { Status } from '../parts/forecast-status.ts';
 
 interface Props {
   readonly problems: readonly Status[];

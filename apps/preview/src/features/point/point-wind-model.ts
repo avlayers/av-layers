@@ -1,6 +1,7 @@
 import { HOUR_MS } from '@av/contracts/time';
 import {
   baseUnitSystem,
+  drawableFrames,
   frameStepMs,
   pointCardValues,
   sampleFrameWindAtMsl,
@@ -12,7 +13,6 @@ import {
   type PointFrame,
   type PointSeries
 } from '@av/client';
-import { renderedFrames } from '@av/contracts/publication';
 import {
   KPH_PER_MPS,
   classifyParagliderWind,
@@ -269,7 +269,7 @@ function surfaceHazards(
 }
 
 function selectDayFrames(build: PinnedBuild, dayKey: string, timeZone: string, day: ReturnType<typeof siteDay> | null) {
-  const sameDay = renderedFrames(build.manifest).flatMap(frame => {
+  const sameDay = drawableFrames(build).flatMap(frame => {
     const validMs = Date.parse(frame.validTime);
     const local = Number.isFinite(validMs) ? localTimeFromMs(validMs, timeZone) : null;
     return local && local.day === dayKey ? [{ frame, validMs, local }] : [];

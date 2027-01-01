@@ -6,6 +6,7 @@ import type { WindgramTheme } from '@av/windgram';
 import type { RouteAirspace } from '@av/windgram/route-section';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { importWithStyles } from '../../platform/import-with-styles';
+import { onRouteRecovery } from './route-recovery';
 import { online } from '../../platform/network';
 import type { ParentReading } from '@av/client/route/parent';
 import { etaAt, flightMs, pointAlong, type SpeedSpan } from '@av/client/route/model';
@@ -118,31 +119,21 @@ export function RouteProfileChart({ profile, units, timeZone, theme, airspace, l
     if (!node || typeof ResizeObserver !== 'function') return;
     const observer = new ResizeObserver(() => setSize(old => old.width === node.clientWidth && old.height === node.clientHeight ? old : { width: node.clientWidth, height: node.clientHeight }));
     observer.observe(node);
-    let live = true, timer = 0, stopOnline = () => {};
-    const clearRetry = () => {
-      clearTimeout(timer);
-      timer = 0;
-      stopOnline();
-      stopOnline = () => {};
-      document.removeEventListener('visibilitychange', onVisible);
-    };
-    const onVisible = () => { if (live && document.visibilityState === 'visible' && online.peek()) load(); };
+    let live = true, stopRetry: (() => void) | undefined;
     const load = () => {
-      clearRetry();
-      let was = online.peek();
+      stopRetry?.();
+      const was = online.peek();
       void loadSection().then(
         module => { if (live) setSection(module); },
         () => {
           if (!live) return;
-          if (!was && online.peek()) { load(); return; }
-          timer = window.setTimeout(() => { if (live) load(); }, 30_000);
-          stopOnline = online.subscribe(on => { if (on && !was) load(); was = on; });
-          document.addEventListener('visibilitychange', onVisible);
+          if (!was && online.peek()) load();
+          else stopRetry = onRouteRecovery(load, 30_000);
         }
       );
     };
     load();
-    return () => { live = false; clearRetry(); observer.disconnect(); };
+    return () => { live = false; stopRetry?.(); observer.disconnect(); };
   }, []);
 
   // A read with tiles that failed shows them as unknown and tries again after 30 s, or when the network is back.
@@ -153,23 +144,15 @@ export function RouteProfileChart({ profile, units, timeZone, theme, airspace, l
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     if (!airspace || waitTerrain) return;
-    let live = true, timer = 0, stopOnline = () => {};
-    const again = () => { if (live) setRetry(n => n + 1); };
-    const shown = () => { if (document.visibilityState === 'visible' && online.peek()) again(); };
-    const later = () => {
-      if (!live) return;
-      timer = window.setTimeout(again, 30_000);
-      let was = online.peek();
-      stopOnline = online.subscribe(on => { if (on && !was) again(); was = on; });
-      document.addEventListener('visibilitychange', shown);
-    };
+    let live = true, stopRetry: (() => void) | undefined;
+    const later = () => { if (live) stopRetry = onRouteRecovery(() => setRetry(n => n + 1), 30_000); };
     void import('../airspace/airspace-query').then(module => module.airspaceAlong(terrain, terrain))
       .then(({ zones: list, unknown }) => {
         if (!live) return;
         setZones({ terrain, list, unknown });
         if (unknown.length) later();
       }, later);
-    return () => { live = false; clearTimeout(timer); stopOnline(); document.removeEventListener('visibilitychange', shown); };
+    return () => { live = false; stopRetry?.(); };
   }, [airspace, terrain, waitTerrain, retry]);
   const shownZones = airspace && zones?.terrain === terrain ? zones : null;
 

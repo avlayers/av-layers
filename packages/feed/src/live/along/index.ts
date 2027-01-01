@@ -1,7 +1,7 @@
 /** Forecast along a route: full profiles at up to ten points, and the surface weather of every grid cell on the current day. */
 import { distance, latLon, lengthOf, stopsOn, xNear, type LatLon, type Pos } from '@av/pilot';
-import type { Hour } from '@av/air';
-import { Cache } from '@av/air/cache';
+import { atTime, weatherOf, type Hour } from '@av/air';
+import { Cache, perObject } from '@av/air/cache';
 import { minBy } from '@av/air/math';
 import { midnightOf, type Clock } from '../../clock.ts';
 import type { Along, Choice } from '../../feed.ts';
@@ -21,27 +21,38 @@ interface Stop {
   readonly at: Pos;
   readonly week: LiveWeek | null;
 }
+/** All points without a surface reading use the same nearby column. */
+const nearby = perObject((hour: Hour): Hour => (hour.rough ? hour : { ...hour, rough: 'nearby' }));
 /** The weather at any point: the nearest profile, with the surface weather of the cell of the point. */
 function readerOf(stops: readonly Stop[], cells: ReadonlyMap<LiveRun, Cells>): Along['at'] {
-  const made = new Map<string, Hour | null | undefined>();
-  const read = (stop: Stop, place: LatLon, ms: number): Hour | null | undefined => {
-    if (!stop.week) return null;
-    const hour = stop.week.at(ms);
-    const run = stop.week.run(ms);
-    if (!hour || !run) return hour;
+  // Keep a few hundred kilometres of recent samples as departure times and speeds change.
+  const made = new Cache<string, Hour>(256);
+  // Keep nearby samples with their profile. Reading the next departure must not evict earlier hours.
+  const surfaces = perObject((_profile: Hour) => new Cache<string, Hour>(16));
+  const withSurface = (stop: Stop, place: LatLon, ms: number, hour: Hour): Hour => {
+    const run = stop.week!.run(ms);
+    if (!run) return hour;
     if (cellOf(run.build, place) === cellOf(run.build, latLon(stop.at))) return hour;
     const cell = cells.get(run)?.at(place, ms);
-    if (!cell) return { ...hour, rough: hour.rough ?? 'nearby' };
+    if (!cell) return nearby(hour);
     const { cover, ...surface } = surfaceFrom(cell, run.build, groundIn(cell.now, run.build) ?? hour.ground, ms);
     return { ...hour, ...surface, cover: { ...hour.cover, ...cover } };
   };
+  const sample = perObject((at: Pos) => ({
+    key: at.join(),
+    place: latLon(at),
+    stop: minBy(stops, one => distance(one.at, [xNear(at[0], one.at[0]), at[1]]))!
+  }));
   return (at, ms) => {
-    const key = `${at.join()}|${ms}`;
-    if (!made.has(key)) {
-      const stop = minBy(stops, one => distance(one.at, [xNear(at[0], one.at[0]), at[1]]))!;
-      made.set(key, read(stop, latLon(at), ms));
-    }
-    return made.get(key);
+    const { key, place, stop } = sample(at);
+    return made.of(`${key}|${ms}`, () => {
+      const hour = stop.week && stop.week.at(ms);
+      if (!hour) return hour;
+      const profile = weatherOf(hour);
+      const make = () => withSurface(stop, place, ms, profile);
+      const base = surfaces(profile).of(key, make);
+      return base === profile ? hour : atTime(base, ms, hour.hour);
+    });
   };
 }
 

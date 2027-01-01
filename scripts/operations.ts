@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { manifestV5Schema, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, parseBoundedJson } from '@av/contracts';
 import { getProduct, type Environment } from '@av/contracts/models';
@@ -597,12 +598,40 @@ function plainTextBinding(version: z.infer<typeof workerVersionSchema>, name: st
   return bindings.length === 1 && bindings[0]!.type === 'plain_text' ? bindings[0]!.text : undefined;
 }
 
+/**
+ * `AV_API_CODE`: the digest of what `wrangler deploy --outdir` wrote to `bundleDir`, with the Worker's config, Wrangler's
+ * version and the airspace binding. Source maps and the README name their build's paths, so they stay out.
+ */
+export async function apiCode(bundleDir: string, config: string, wranglerVersion: string, airspaceUrl = ''): Promise<string> {
+  const hash = createHash('sha256').update(JSON.stringify([config, wranglerVersion, airspaceUrl]));
+  const files = (await readdir(bundleDir, { recursive: true, withFileTypes: true }))
+    .filter(entry => entry.isFile() && !entry.name.endsWith('.map') && entry.name !== 'README.md')
+    .map(entry => join(entry.parentPath, entry.name)).sort();
+  for (const file of files) hash.update(`\0${file.slice(bundleDir.length)}\0`).update(readFileSync(file));
+  return hash.digest('hex');
+}
+
+/** The newest version in `wrangler versions list --json` output, which prints an array after its banner. */
+export function newestVersion(output: string): string | undefined {
+  const start = output.search(/^\[/m);
+  const versions = z.array(z.object({ id: z.string(), metadata: z.object({ created_on: z.string() }) })).parse(JSON.parse(output.slice(start)));
+  return versions.reduce<(typeof versions)[number] | undefined>((newest, version) =>
+    !newest || version.metadata.created_on > newest.metadata.created_on ? version : newest, undefined)?.id;
+}
+
 type Pages = Awaited<ReturnType<typeof verifyPagesProduction>>;
 
 interface PairSteps extends Omit<ApiDeploySteps, 'deploy'> {
   /** Skip pre-deploy checks against the live API and app (manual repair deploy). */
   repair?: boolean;
   deploy(airspaceUrl?: string): Promise<string>;
+  /**
+   * The digest of what the Worker would deploy with `airspaceUrl` (`AV_API_CODE`). A live version with the same one is kept,
+   * so its Workers Cache partition stays warm (#2529).
+   */
+  code?(airspaceUrl?: string): Promise<string>;
+  /** The newest uploaded Worker version. */
+  latestVersion?(): Promise<string | undefined>;
   /** Target `AV_AIRSPACE_URL` for this release; deferred until Pages serves it live. */
   airspaceUrl?: string;
   /** Checks whether `${url}/tiles.json` is already live on Pages. */
@@ -729,7 +758,7 @@ export async function deployPair(environment: Environment, revision: string, ste
       }, steps.retry);
       if (old) await steps.verifyPages(old);
     }
-    if (typeof worker === 'object') await rollback(worker.version);
+    if (typeof worker === 'object' && candidate !== worker.version) await rollback(worker.version);
   };
   try {
     if (!repair && typeof worker === 'object') {
@@ -757,7 +786,19 @@ export async function deployPair(environment: Environment, revision: string, ste
       }
     }
     const needsAirspaceCutover = Boolean(targetAirspace && !airspaceLiveBefore && initialAirspace !== targetAirspace);
-    await deployApi(environment, {
+    const liveCode = async (version: string) => {
+      // A Worker rolled back past a newer upload is replaced, so that `wrangler secret put` (the cache flush) works again.
+      if (await steps.latestVersion?.() !== version) return undefined;
+      const live = parseWorkerVersion(await steps.workerVersion(version), version);
+      return live ? plainTextBinding(live, 'AV_API_CODE') : undefined;
+    };
+    const kept = !repair && typeof worker === 'object' && steps.code !== undefined
+      && await liveCode(worker.version).catch((error: unknown) => { console.warn(`Deployment: live Worker code unread (${String(error)}); deploying`); }) === await steps.code(initialAirspace);
+    if (kept) {
+      await owned(prior.id, worker);
+      candidate = worker.version;
+      console.log(`::notice::Worker ${worker.version} already serves this code; kept`);
+    } else await deployApi(environment, {
       ...steps,
       available: repair ? async () => new Map() : steps.available,
       live: async () => worker,
@@ -894,20 +935,31 @@ async function pnpm(args: string[], env: NodeJS.ProcessEnv = process.env, captur
  * A push deploy of production that main has moved past still releases unless production already serves this commit or
  * a later one; then it ends green. deploy.yml's concurrency runs one deploy at a time and the newest push after it, so
  * a newer commit that fails its checks no longer strands this one, and production never moves back. A manual or
- * staging deploy of an old commit still fails.
+ * staging deploy of an old commit still fails. Production serves the later of the API's commit and the site's, which a
+ * release that leaves the API as it was moves alone.
  */
 async function superseded(): Promise<boolean> {
   if (await isCurrentMain()) return false;
   if (process.env.GITHUB_EVENT_NAME !== 'push' || process.env.TARGET_ENV !== 'production') throw new Error(SUPERSEDED);
-  const health = await apiHealth(new URL(validateCiEnvironment(process.env).apiBaseUrl), { retries: 2 });
-  const served = /^([a-f0-9]{40})-/.exec(health.deploymentId ?? '')?.[1];
-  if (!served) throw new Error('Deployment: /healthz names no served commit, so a deploy that main moved past cannot tell if it is still needed');
-  if (!await servesRevision(served)) return false;
+  const cloud = validateCiEnvironment(process.env);
+  const health = await apiHealth(new URL(cloud.apiBaseUrl), { retries: 2 });
+  const api = commitOf(health.deploymentId);
+  if (!api) throw new Error('Deployment: /healthz names no served commit, so a deploy that main moved past cannot tell if it is still needed');
+  let served: string | undefined = await servesRevision(api) ? api : undefined;
+  if (!served) {
+    const site = commitOf(await readPriorPage(pagesOrigin(cloud.pagesProjectName), cloud.apiBaseUrl).then(page => page.revision, () => undefined));
+    if (site && site !== api && await servesRevision(site)) served = site;
+  }
+  if (!served) return false;
   const note = `Deploy skipped: production already serves ${served}, which includes this commit`;
   console.log(`::notice::${note}`);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${note}\n`);
   return true;
 }
+/** The commit of a deployment ID (`{sha}-{run}-{attempt}`). */
+const commitOf = (deploymentId?: string): string | undefined => /^([a-f0-9]{40})-/.exec(deploymentId ?? '')?.[1];
+/** The site's canonical origin, which carries the release marker of every environment. */
+const pagesOrigin = (project: string): string => `https://${project}.pages.dev`;
 
 function rollbackCheck(store: ObjectStorage, authority: PublicationAuthority) {
   const { model, environment } = authority;
@@ -1080,6 +1132,22 @@ export async function runOperation(command: string): Promise<void> {
     ? new URL(`/airspace/${process.env.VITE_AIRSPACE}`, pagesUrls.at(-1) ?? pages.url).href
     : undefined;
   let priorApiBaseUrl = cloud.apiBaseUrl;
+  const codes = new Map<string, Promise<string>>();
+  const code = (airspaceUrl = '') => {
+    let digest = codes.get(airspaceUrl);
+    if (!digest) {
+      digest = (async () => {
+        const out = mkdtempSync(join(tmpdir(), 'av-api-bundle-'));
+        try {
+          await wrangler(['deploy', '--dry-run', '--outdir', out]);
+          const { version } = z.object({ version: z.string() }).parse(JSON.parse(readFileSync('apps/api/node_modules/wrangler/package.json', 'utf8')));
+          return await apiCode(out, readFileSync('apps/api/wrangler.json', 'utf8'), version, airspaceUrl);
+        } finally { rmSync(out, { recursive: true, force: true }); }
+      })();
+      codes.set(airspaceUrl, digest);
+    }
+    return digest;
+  };
   const deployed = await deployPair(cloud.targetEnv, deploymentId, {
     repair,
     airspaceUrl: targetAirspaceUrl,
@@ -1092,6 +1160,8 @@ export async function runOperation(command: string): Promise<void> {
       return prior.revision;
     },
     superseded,
+    code,
+    latestVersion: async () => newestVersion(await wrangler(['versions', 'list', '--json'], true)),
     compatible: async (revision, local) => {
       const { checkShell } = await import('./check-shell.js');
       await checkShell(pages.url, local ? cloud.apiBaseUrl : priorApiBaseUrl, revision, local);
@@ -1149,7 +1219,7 @@ export async function runOperation(command: string): Promise<void> {
     available: required => availableModels({ baseUrl: cloud.apiBaseUrl, required }),
     deploy: async airspaceUrl => {
       const output = await wrangler([
-        'deploy', '--var', `AV_DEPLOYMENT_ID:${deploymentId}`,
+        'deploy', '--var', `AV_DEPLOYMENT_ID:${deploymentId}`, '--var', `AV_API_CODE:${await code(airspaceUrl)}`,
         ...(airspaceUrl ? ['--var', `AV_AIRSPACE_URL:${airspaceUrl}`] : [])
       ], true);
       const id = /Current Version ID:\s*([a-f\d-]{36})/i.exec(output)?.[1];

@@ -41,6 +41,12 @@
   @media (max-width: 760px) {
     .toasts { top: calc(max(12px, env(safe-area-inset-top)) + 58px); left: calc(max(var(--av-edge), env(safe-area-inset-left)) + 52px); transform: none; width: calc(100% - max(var(--av-edge), env(safe-area-inset-left)) - 108px - var(--rail-inset)); align-items: flex-start; }
   }
+  /* A backlog scrolls above the Field dock. Keep the map draggable through a lone passive notice. */
+  .app:has(.sh-bottom:not([data-place])) .toasts:has(.toast:not([hidden]) ~ .toast:not([hidden])) {
+    max-height: max(48px, 100dvh - var(--dock-clearance, 0px) - max(12px, env(safe-area-inset-top)) - 66px);
+    overflow: auto;
+  }
+  .app:has(.sh-bottom:not([data-place])) .toasts:has(.toast:not([hidden]) ~ .toast:not([hidden])) .toast { flex: none; pointer-events: auto; }
   /* A notice shows over the credits while they are open. */
   .app:has(.maplibregl-compact-show) .toasts { z-index: calc(var(--av-z-open) + 1); }
   /* Map credits: under the model chip and the route button (44 px + 8 px gaps), opening rightwards, clear of both thumbs' controls. */

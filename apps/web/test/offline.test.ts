@@ -5,8 +5,11 @@ import { createSampleFeed } from '@av/sample';
 import type { Box } from '@av/pilot';
 import { act, clockNow, S } from '@av/state';
 import { mapStyle } from '@av/tokens';
-import { PACKS_KEY } from '@av/versions';
-import { drawShade } from '../src/map/shade.ts';
+import { PACKS_KEY, POLICY_KEY } from '@av/versions';
+import { createLiveAreas } from '../../../packages/feed/src/live/areas/index.ts';
+import { NOW, session } from '../../../packages/feed/test/areas.ts';
+import { host } from '../src/shell/offline.ts';
+import { drawShade, mask } from '../src/map/shade.ts';
 import {
   assets,
   changed,
@@ -110,6 +113,32 @@ describe('the offline page', () => {
     await open('show:offline');
     expect(chosen().map(([name, on]) => on === 'true' && name)).toContain('Wi-Fi');
   });
+  it('applies Auto update in this tab through the visible control', async () => {
+    const { calls, packs } = session();
+    const areas = createLiveAreas({
+      api: 'https://api.test',
+      airspaceTag: '',
+      host,
+      foreground: () => false,
+      isOnline: () => true,
+      onChange: () => {},
+      shown: new Promise(() => {}),
+      now: () => NOW,
+      packs
+    });
+    try {
+      use(changed({ savesAreas: true, areas: () => ready(areas.read()) }));
+      await open('show:offline');
+      await tap('[data-act="area-policy:any"]');
+      expect(calls.sync).toHaveBeenCalledTimes(1);
+      await tap('[data-act="area-policy:manual"]');
+      expect(find('[data-act="area-policy:manual"]').getAttribute('aria-checked')).toBe('true');
+      expect(calls.cancel.mock.calls).toEqual([[true]]);
+    } finally {
+      areas.dispose();
+      localStorage.removeItem(POLICY_KEY);
+    }
+  });
   it('says why it has no areas', async () => {
     const page = async (reading: Reading<Areas>) => {
       use(changed({ savesAreas: true, areas: () => reading }, fullFeed));
@@ -181,16 +210,31 @@ describe('the map without a signal', () => {
     const { stage, c } = sheetOf(47);
     const at = vi.spyOn(stage, 'at');
     const drawImage = vi.fn();
-    Object.assign(c, { drawImage });
+    const fillRect = vi.fn();
+    Object.assign(c, { drawImage, fillRect });
     use(feed);
     S.t = t;
     drawShade(stage, mapStyle.light);
-    return [drawImage.mock.calls.length > 0, at.mock.calls.length > 0];
+    return [drawImage.mock.calls.length + fillRect.mock.calls.length > 0, at.mock.calls.length > 0];
   }
   const list = [byId('stubai')];
+  it('keeps the whole map shaded while the offline renderer is loading', async () => {
+    await open();
+    localStorage.setItem(PACKS_KEY, '1');
+    const loading = vi.spyOn(mask, 'prepare').mockReturnValue(null);
+    try {
+      expect(shade(withAreas({ list }, { online: false }))).toEqual([true, false]);
+      expect(loading).toHaveBeenLastCalledWith(true);
+      expect(shade(withAreas({ list }, { online: true }))).toEqual([false, false]);
+      expect(loading).toHaveBeenLastCalledWith(false);
+    } finally {
+      loading.mockRestore();
+    }
+  });
   it('is shaded outside what the device holds for the hour, once it saved areas', async () => {
     await open();
     localStorage.setItem(PACKS_KEY, '1');
+    await mask.load();
     expect([
       shade(withAreas({ list }, { savesAreas: false, online: false })),
       shade(withAreas({ list }, { online: true })),
@@ -211,6 +255,7 @@ describe('the map without a signal', () => {
     await open();
     localStorage.setItem(PACKS_KEY, '1');
     S.model = 'icon-eu';
+    await mask.load();
     expect(shade(withAreas({ list: [byId('achensee')] }, { online: false }))).toEqual([true, false]);
   });
 });

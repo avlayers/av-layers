@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { decodeLine, distance, encodeLine, encodePoints, IMPERIAL, latLon, lengthOf, METRIC, xy } from '@av/pilot';
 import { taskFile, waypoints, xctrackCode, xctrackLink } from '@av/client/route/tasks';
+import { ROUTE_CONTROLLED_KEY, ROUTE_KEY, storedRoute } from '@av/versions';
 import { firstPlace, reset, S } from '@av/state';
 import { restore, save, syncWindows } from '@av/state/store';
 import { waypoints as before } from '../../../preview/src/features/route/route-export';
@@ -249,6 +250,42 @@ describe('stored data', () => {
       zoom: expect.closeTo(Math.log2(1.5 * 720), 1)
     });
     expect(readSavedUnitPreferences(store)).toMatchObject({ system: 'imperial' });
-    expect(decodeRoute(own.get('av.route.v1')!)).toHaveLength(2);
+    const bare = own.get(ROUTE_KEY)!;
+    expect(decodeRoute(bare)).toHaveLength(2);
+    expect(decodeLine(bare)).toHaveLength(2);
+  });
+  it('preserves the warning across both readers, including a legacy write with the same line', () => {
+    restore(store, HOME);
+    const points = [xy(47.1, 11.3), xy(47.2, 11.4)];
+    const line = encodePoints(points);
+    S.route.points = points;
+    S.route.controlled = 'include';
+    save(store);
+    const warned = own.get(ROUTE_KEY)!;
+    expect(storedRoute(warned, store)).toEqual({ line, controlled: true });
+    // The unchanged decoders used in older builds cannot mistake a marked record for a plain route.
+    expect(decodeRoute(warned)).toBeNull();
+    expect(decodeLine(warned)).toBeNull();
+    // Another tab writes the legacy pair. Disabling the warning must work even if that pair's cleanup fails.
+    store.setItem(ROUTE_KEY, line);
+    store.setItem(ROUTE_CONTROLLED_KEY, line);
+    S.route.controlled = undefined;
+    save({
+      ...store,
+      removeItem: () => {
+        throw new Error('blocked');
+      }
+    });
+    const cleared = own.get(ROUTE_KEY)!;
+    expect(decodeRoute(cleared)).toBeNull();
+    expect(decodeLine(cleared)).toBeNull();
+    expect(storedRoute(cleared, store)).toEqual({ line, controlled: false });
+    // A later edit in the older tab remains intact through an unrelated save in this one.
+    store.setItem(ROUTE_KEY, line);
+    S.units = IMPERIAL;
+    save(store);
+    expect(own.get(ROUTE_KEY)).toBe(line);
+    restore(store, HOME);
+    expect(S.route.controlled).toBe('include');
   });
 });

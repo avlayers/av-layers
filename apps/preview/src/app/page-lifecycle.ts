@@ -64,8 +64,7 @@ export function createPageLifecycle(ctx: PreviewContext, ops: PreviewOps) {
         () => ctx.forecastSession.suspend(), () => live.clock?.cancel(),
         () => live.wind?.session.clear(), services.clearCaches, () => live.locationController?.reset(),
         () => {
-          live.point?.marker.clear();
-          live.point?.clearAnchor?.();
+          // A persisted page keeps the card, its marker and the camera anchor together.
           if (!pointInterrupted) return;
           try { live.point?.feature.suspend(); }
           finally { writer.point({ open: true, busy: false, status: 'Point failed: click again', card: null, failed: true }); }

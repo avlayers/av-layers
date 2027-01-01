@@ -70,8 +70,10 @@ both apps, so the lazy caps track the rest. Its `3d-` chunks stay out of the she
 the first opening or a pack stores them ([ADR 0006](decisions/0006-service-worker.md)).
 [#2246](https://github.com/avlayers/av-layers/pull/2246) moved these caps when it added the
 view: v1 Glide 16,100 to 16,800 B, the Snowglobe cap of 58,500 B became '3D view' at
-250,000 B, and v2's `experimentalMinChunkSize` fell from 820 to 700. At 820, v2's entry is
-341 B larger (over its cap) and its first forecast loads 8 JS files instead of 9.
+250,000 B, and v2's `experimentalMinChunkSize` fell from 820 to 700.
+[#2503](https://github.com/avlayers/av-layers/pull/2503) raised it to 1200, which folds a few
+lazy-only modules into the first forecast. Back at 700, that gains 382 B there for 1.6 KB more lazy
+JS in 10 more files, so it stays at 1200 ([#2575](https://github.com/avlayers/av-layers/issues/2575)).
 
 The map, Launches and v2 builds [inline fixed numeric design tokens](../scripts/fixed-metrics.ts)
 from each app’s token sheet, including in lazy CSS. The v1 builds also inline the

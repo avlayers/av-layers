@@ -6,6 +6,7 @@ import { renderedFrames } from '@av/contracts/publication';
 import { deferred } from '~tests/client-fetch';
 import { fixtureBuild, mockDiscovery } from '~tests/forecast-fixture';
 import type { PreviewIntent } from '../../stores/app-store';
+import type { ForecastSelection } from './forecast-model';
 import { createForecastSession } from './forecast-session';
 
 const mocks = vi.hoisted(() => ({ resolveAutoBuild: vi.fn(), deviceWithdrawals: vi.fn<() => Promise<Decision[]> | undefined>() }));
@@ -48,10 +49,12 @@ function harness(handoff?: Parameters<typeof createForecastSession>[0]['handoff'
     handoff.result.then(observe, () => undefined);
     for (const result of handoff.latest?.values() ?? []) result.then(observe, () => undefined);
   }
+  let forecast: ForecastSelection = { build: null, expired: false, selectedFrame: null, pendingModel: null };
   const session = createForecastSession({
+    forecast: () => forecast,
     api: { ...discovery, run, sample } as unknown as ApiClient, handoff,
     writer: {
-      forecast: update => { calls.push(`forecast:${JSON.stringify(update)}`); },
+      forecast: update => { forecast = { ...forecast, ...update }; calls.push(`forecast:${JSON.stringify(update)}`); },
       intent: update => { current = { ...current, ...update, units: update.units ? (typeof update.units === 'string' ? { system: update.units } : update.units) : current.units }; calls.push(`intent:${JSON.stringify(update)}`); },
       notices: update => { calls.push(`notices:${JSON.stringify(update)}`); }
     },
@@ -854,6 +857,46 @@ it('consumes discovery only when its exact run matches the briefing', async () =
 });
 
 describe('staged model switches', () => {
+  it.each(['success', 'failure', 'back'])('keeps the staged choice while panning and changing the Field (%s)', async outcome => {
+    const test = harness(), build = test.builds[0]!, frame = build.manifest.frames[0]!;
+    await test.session.load('gfs');
+    const stale = deferred<unknown>(), current = deferred<unknown>();
+    mocks.resolveAutoBuild.mockReset().mockReturnValueOnce(stale.promise).mockReturnValueOnce(current.promise);
+    const chosen = test.session.load('auto', undefined, true);
+    await waitFor(() => expect(mocks.resolveAutoBuild).toHaveBeenCalledOnce());
+    test.session.cancelAuto('camera');
+    stale.resolve({ build, frame });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    test.setCenter({ lat: 41, lon: -99 });
+    test.setLayer('precip-rate');
+    const refreshed = test.session.loadAuto();
+    await waitFor(() => expect(mocks.resolveAutoBuild).toHaveBeenCalledTimes(2));
+    expect(mocks.resolveAutoBuild).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ lat: 41, lon: -99, field: 'precip-rate' }));
+    if (outcome === 'back') await test.session.load('gfs', undefined, true);
+    current.resolve(outcome === 'failure' ? null : { build, frame });
+    await refreshed;
+    expect(await chosen).toBe(outcome === 'success');
+    expect(test.current().model).toBe(outcome === 'success' ? 'auto' : 'gfs');
+    expect(test.session.build).toBe(build);
+    expect(test.latest).toHaveBeenCalledOnce();
+    test.session.dispose();
+  });
+
+  it('cancels Auto between pan probes without refetching the manual build on screen', async () => {
+    const test = harness(), stale = deferred<unknown>();
+    await test.session.load('gfs');
+    mocks.resolveAutoBuild.mockReset().mockReturnValueOnce(stale.promise);
+    const chosen = test.session.load('auto', undefined, true);
+    await waitFor(() => expect(mocks.resolveAutoBuild).toHaveBeenCalledOnce());
+    test.session.cancelAuto('camera');
+    stale.resolve(null);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    await test.session.load('gfs', undefined, true);
+    expect(await chosen).toBe(false);
+    expect(test.latest).toHaveBeenCalledOnce();
+    test.session.dispose();
+  });
+
   it('keeps a switch to Auto when the pinned run expires during discovery', async () => {
     const test = harness(), next = test.builds[1]!;
     test.setRun(test.builds[0]!.manifest.buildId);

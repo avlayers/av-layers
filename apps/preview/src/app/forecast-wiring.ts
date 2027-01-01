@@ -21,7 +21,7 @@ export function createForecastWiring(ctx: PreviewContext, ops: PreviewOps, hando
   let expiryTimer: number | null = null;
   let intentBuild: PinnedBuild | null = null;
   return createForecastSession({
-    api: ctx.services.api, handoff, writer, intent: ctx.intent,
+    api: ctx.services.api, handoff, writer, intent: ctx.intent, forecast: ctx.forecast,
     center: () => {
       const center = spotCameraTarget(live.map)?.center ?? live.map!.getCenter();
       return normalizePoint(center.lat, center.lng);

@@ -1,4 +1,5 @@
 /** The time bar: what it shows of an hour and of a day, its days in other seasons and time zones, and the trend since the last run. */
+import { pull } from '../src/route/commands.ts';
 import { describe, expect, it, vi } from 'vitest';
 import { blank, clockAt, LOADING, ready, valueOf, type Feed } from '@av/feed';
 import { isInBox, type Spot } from '@av/pilot';
@@ -25,7 +26,8 @@ import {
   tick,
   trendOf,
   type Bar,
-  type Bars
+  type Bars,
+  cancelRouteDrag
 } from '@av/state';
 import { writeLink } from '@av/state/link';
 import { icons, type IconName } from '@av/tokens/icons';
@@ -269,11 +271,10 @@ describe('a launch in another time zone than the centre of the map', () => {
     }
     if (isRoute) {
       const points = S.route.points;
-      const dragged = { history: [{ ...S.route, points }], points: [[x + 100, y], points[1]!], isDragged: true };
-      Object.assign(S.route, dragged);
+      pull([[x + 100, y], points[1]!]);
       await settle();
       expect(msOf(S.t)).toBe(startMs);
-      Object.assign(S.route, { points, isDragged: false });
+      cancelRouteDrag();
     }
     const param = isRoute ? 'routeAt' : 't';
     const query = () => writeLink(S, clockNow());

@@ -834,9 +834,9 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
       expect(named.origin.name).toBe('LaunchOne');
       expect([...named.routes, ...named.alternatives!].every(r => r.turnpoints[0]!.name === 'LaunchOne')).toBe(true);
       expect(memCache.puts).toBe(1);
-      const [v26Key] = memCache.entries.keys();
-      expect(v26Key).toBeDefined();
-      expect(new URL(v26Key!).searchParams.get('__representation')).toMatch(/^route-estimate-v26-none:map-v1:/);
+      const [v27Key] = memCache.entries.keys();
+      expect(v27Key).toBeDefined();
+      expect(new URL(v27Key!).searchParams.get('__representation')).toMatch(/^route-estimate-v27-none:map-v1:/);
       expect([...memCache.internal.keys()].some(url => decodeURIComponent(url).includes('/wind:'))).toBe(false);
       const readsAfterFirst = r2Gets;
       const c2 = await fetchApi(f.app, `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=9&lon=0&speed=39&name=LaunchTwo`, cachedEnv);
@@ -844,11 +844,11 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
       expect((await c2.json() as { origin: { name?: string } }).origin.name).toBe('LaunchTwo');
       expect(r2Gets).toBe(readsAfterFirst);
 
-      // A stale pre-bump route-estimate-v25 Cache API entry never satisfies v26 requests.
-      const v26Entry = memCache.entries.get(v26Key!)!;
+      // A stale pre-bump route-estimate-v26 Cache API entry never satisfies v27 requests.
+      const v27Entry = memCache.entries.get(v27Key!)!;
       memCache.entries.clear();
-      memCache.entries.set(v26Key!.replace('route-estimate-v26-', 'route-estimate-v25-'), {
-        ...v26Entry,
+      memCache.entries.set(v27Key!.replace('route-estimate-v27-', 'route-estimate-v26-'), {
+        ...v27Entry,
         bytes: encJson({ poisoned: true })
       });
       const c3 = await fetchApi(f.app, `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=9&lon=0`, cachedEnv);
@@ -856,7 +856,7 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
       expect(c3.headers.get('x-av-response-cache')).toBe('miss');
       expect(await c3.json()).not.toHaveProperty('poisoned');
       expect(memCache.puts).toBe(2);
-      expect(memCache.entries.has(v26Key!)).toBe(true);
+      expect(memCache.entries.has(v27Key!)).toBe(true);
     } finally {
       vi.unstubAllGlobals();
     }

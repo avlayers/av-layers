@@ -1,10 +1,12 @@
 /** The hours of the map that load in advance (map/ahead.ts). */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { blank, LOADING, type Feed } from '@av/feed';
 import { scaleOf } from '@av/pilot';
 import { clockNow, endScrub, S, scrubTo, startScrub, viewScale } from '@av/state';
 import { FREE_REACH, hoursAround, SETTLE_MS } from '../src/map/ahead.ts';
+import { mapStage } from '../src/map/stage.ts';
 import { changed, DESKTOP, feed, find, NOON, open, pass, resize, settle, use } from './app.ts';
+import { finger } from './hand.ts';
 
 /** The hours at which the field of the layer is read, in the clock of the app, while `loads` holds each hour it returns loading for. */
 async function asked(
@@ -55,6 +57,35 @@ describe('the hours ahead', () => {
     await pass(SETTLE_MS);
     await settle();
     expect(hours()).toEqual([NOON + 1, NOON + 24]);
+  });
+  it.each(['pan', 'scrub'])('retire pending hours once during a held %s without a page update', async gesture => {
+    resize(DESKTOP);
+    const reads = vi.fn(() => true);
+    await asked(t => t > NOON && reads());
+    if (gesture === 'pan') await pass(SETTLE_MS + 100);
+    expect(reads).toHaveBeenCalled();
+    reads.mockClear();
+    const begin = vi.spyOn(feed, 'beginDraw');
+    const end = vi.spyOn(feed, 'endDraw');
+    const draws = () => [begin.mock.calls.length, end.mock.calls.length];
+    const hand = finger(mapStage()!.el);
+    if (gesture === 'pan') hand.down(400, 300).to(430, 300);
+    else {
+      startScrub();
+      scrubTo(0, NOON + 0.1);
+    }
+    await pass(100);
+    const first = draws();
+    if (gesture === 'pan') hand.to(450, 300);
+    else scrubTo(0, NOON + 0.2);
+    await pass(SETTLE_MS);
+    if (gesture === 'pan') hand.up();
+    else endScrub();
+    expect(first).toEqual([1, 1]);
+    expect(draws()).toEqual(first);
+    expect(reads).not.toHaveBeenCalled();
+    await pass(SETTLE_MS + 200);
+    expect(reads).toHaveBeenCalled();
   });
   it('leave a drag to the selected wind and resume in the direction of release', async () => {
     resize(DESKTOP);

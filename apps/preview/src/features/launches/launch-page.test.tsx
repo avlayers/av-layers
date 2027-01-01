@@ -1,3 +1,6 @@
+import 'fake-indexeddb/auto';
+import { createLaunchPacks } from '@av/packs/session';
+import { signal } from '@preact/signals';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'preact';
 import { Window } from 'happy-dom';
@@ -8,6 +11,7 @@ import { STAR_CHECK_BOUNDARY_INCOMPLETE, STAR_FLAG_STORM } from '@av/soaring';
 import type { ChartAirspace } from '@av/windgram/airspace';
 import { fixtureBuild, mockDiscovery } from '~tests/forecast-fixture';
 import { deferred } from '~tests/client-fetch';
+import { cacheStorage } from '~tests/pack-download-fixture';
 import { starHour } from '~tests/hour-fixture';
 import { createStartup } from '../../app/startup';
 import { createPreviewStore } from '../../stores/app-store';
@@ -19,6 +23,7 @@ import type { Site } from '../sites/site-catalog';
 import { LaunchCatalog } from '../sites/launch-catalog';
 import { slugFile, type SlugRow } from '../sites/site-slug';
 import { siteTileAt } from '@av/client/sites';
+import { savedLaunch as readSaved } from '../packs/launch-offline';
 import { LaunchDirectory } from './launch-directory';
 import { LaunchPage, type LaunchPageProps } from './launch-page';
 import { parseLaunchRoute, type LaunchRoute } from './launch-route';
@@ -27,6 +32,7 @@ import { searchSites } from '../sites/site-search';
 const mocks = vi.hoisted(() => ({
   catalog: vi.fn(),
   hasPacks: vi.fn(() => false),
+  launchPacks: vi.fn(),
   savedLaunch: vi.fn<(slug: string) => Promise<Site | null>>(),
   deviceWithdrawals: vi.fn(),
   latest: vi.fn(),
@@ -51,7 +57,11 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('../packs/pack-flag', () => ({ hasPacks: mocks.hasPacks, packsSupported: () => true, deviceWithdrawals: mocks.deviceWithdrawals }));
-vi.mock('../packs/launch-offline', () => ({ savedLaunch: mocks.savedLaunch }));
+vi.mock('../packs/browser-packs', () => ({ launchPacks: mocks.launchPacks }));
+vi.mock('../packs/launch-offline', async original => ({
+  ...await original<typeof import('../packs/launch-offline')>(),
+  savedLaunch: mocks.savedLaunch
+}));
 
 vi.mock('@av/client', async importOriginal => {
   const actual = await importOriginal<typeof import('@av/client')>();
@@ -2171,6 +2181,19 @@ describe('LaunchPage shared horizon timestamps (#687)', () => {
     expect(hours()).toEqual(['23:00']);
   });
 
+  it.each([true, false])('keeps the GFS chart tail but only offers a live map link (fromDevice=%s)', async fromDevice => {
+    const build = { ...makeOutlookBuild('gfs', GFS_HOURS, GFS_HOURS.length), fromDevice };
+    const frame = build.manifest.frames.find(item => item.id === 'f132')!;
+    mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
+    mocks.latest.mockResolvedValue(build);
+    openHorizon(makeRoute({ model: 'gfs', validTime: frame.validTime, span: '3d' }));
+    await flushEffects(6);
+    expect(mocks.seriesLoad.mock.calls[0]![1]).toBe(frame.id);
+    const link = host.querySelector('.launch-map-btn');
+    expect(link).not.toBeNull();
+    expect(link?.hasAttribute('href')).toBe(!fromDevice);
+  });
+
   it('selects f132 beyond mapFrameCount = 40 for concrete ?model=gfs&t=<day-6-iso>, loads forecast horizon once, and keeps ?t= after 300 ms URL sync', async () => {
     const gfsBuild = makeOutlookBuild('gfs', GFS_HOURS, 40);
     const day6Frame = gfsBuild.manifest.frames.find(f => f.id === 'f132')!;
@@ -2436,7 +2459,7 @@ describe('LaunchPage site lookup', () => {
     if (outcome === 'offline') Object.defineProperty(win.navigator, 'onLine', { value: false });
     mountPage({ catalog });
     await flushEffects();
-    expect(mocks.savedLaunch).toHaveBeenCalledWith('annecy');
+    expect(readSaved).toHaveBeenCalledWith('annecy');
     expect(host.querySelector('h1')?.textContent).toBe(stored.name);
     expect(mocks.seriesLoad).toHaveBeenCalledOnce();
     if (outcome === 'offline') {
@@ -2808,6 +2831,28 @@ describe('LaunchPage Copy link canonical URL (#694)', () => {
     await flushMicrotasks();
     expect(document.activeElement).toBe(copyButton());
     expect(host.querySelector('.launch-copy')).toBeNull();
+  });
+
+  it('ignores a late clipboard denial for a previous hour and keeps the deck mounted', async () => {
+    const build = makeBuild();
+    const [before, after] = build.manifest.frames;
+    const copy = deferred<void>();
+    clipboardWrite.mockReturnValueOnce(copy.promise);
+    mocks.latest.mockResolvedValue(build);
+    mountPage({ route: makeRoute({ model: 'gfs', span: '1d', validTime: before!.validTime }) });
+    await flushEffects(6);
+    copyButton().click();
+    expect(clipboardWrite).toHaveBeenCalledOnce();
+    latestOnFrame()(after!.id);
+    await flushMicrotasks();
+    copy.reject(new Error('Denied'));
+    await flushMicrotasks();
+    expect(host.querySelector('.launch-copy')).toBeNull();
+    expect(mocks.deckMount).toHaveBeenCalledOnce();
+    expect(mocks.deckDispose).not.toHaveBeenCalled();
+    render(null, host);
+    await flushEffects();
+    expect(mocks.deckDispose).toHaveBeenCalledOnce();
   });
 
   it('copies the newly displayed hour canonical URL matching mapHref at 0 ms and 100 ms before the 300 ms debounce fires, and flushes replaceState', async () => {
@@ -3609,8 +3654,8 @@ describe('LaunchPage missing launch directions (#1936)', () => {
       frames: build.manifest.frames.map(frame => ({
         ...starHour(3, 'climb', 0, {
           'wind-10m-u': 0,
-          'wind-10m-v': -8,
-          'wind-gust-10m': 9.7
+          'wind-10m-v': -4.8,
+          'wind-gust-10m': 5.6, 'precip-rate': 0, 'cape-jkg': 100, 'storm-level': 0
         }),
         profile: {
           status: 'valid',
@@ -3637,6 +3682,132 @@ describe('LaunchPage missing launch directions (#1936)', () => {
     });
     return build;
   }
+
+  it('recovers the hazard ring and every Day wind row after an interrupted launch download from the directory', async () => {
+    // IndexedDB delivers events on the real setImmediate queue.
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    vi.setSystemTime(BASE_TIME_MS);
+    setupForecast();
+    mocks.useRealSlugIndex = true;
+    Object.defineProperty(win.navigator, 'serviceWorker', { value: new EventTarget() });
+    const { savedLaunch } = await vi.importActual<typeof import('../packs/launch-offline')>('../packs/launch-offline');
+    const settings = new Map<string, string | null>();
+    const packs = createLaunchPacks({
+      api: 'https://api.test', origin: win.location.origin, airspaceTag: '',
+      settings: { read: key => settings.get(key) ?? null, write: (key, value) => { settings.set(key, value); } },
+      caches: cacheStorage(),
+      fetch: async () => { throw new TypeError('interrupted'); }
+    });
+    const launch = vi.fn(packs.launch);
+    mocks.launchPacks.mockReturnValue({ ...packs, launch, state: signal(packs.state()) });
+    mocks.savedLaunch.mockImplementation(savedLaunch);
+    mocks.hasPacks.mockImplementation(() => settings.get('av.packs') === '1');
+    const slug = 'col-de-la-forclaz', route = makeRoute({ slug });
+    const fromDirectory = async (tile: boolean, saved: boolean) => {
+      const catalog = new LaunchCatalog(async url => {
+        if (url.endsWith('index.json') || (tile && url.endsWith(`/${TILE_KEY}.json`))) return TILE_BODY;
+        throw new Error('missing tile');
+      });
+      await catalog.loadWorld();
+      expect((await catalog.resolveSlug(slug))?.wind).toBeUndefined();
+      mountPage({ catalog, route, saved: () => saved });
+      await flushEffects(8);
+      await vi.dynamicImportSettled();
+      await flushEffects(4);
+    };
+    await fromDirectory(false, true);
+    expect(host.querySelector('.rose-unknown')?.textContent).toBe('?');
+    host.querySelector<HTMLButtonElement>('.launch-primary-controls .launch-btn')!.click();
+    expect(launch).toHaveBeenCalledOnce();
+    await launch.mock.results[0]!.value;
+    expect(await savedLaunch(slug)).toMatchObject({ name: SITE.name });
+    expect((await savedLaunch(slug))?.wind).toBeUndefined();
+    render(null, host);
+    await fromDirectory(true, false);
+    expect(mocks.savedLaunch).toHaveBeenCalledWith(slug);
+    expect(host.querySelector('.rose-lee')?.textContent).toBe('LEE');
+    expect(host.querySelector('.rose-ring')?.hasAttribute('data-hazard')).toBe(true);
+    host.querySelector<HTMLButtonElement>('#point-rose')!.click();
+    await flushEffects();
+    const rows = [...host.querySelectorAll('.launch-wind-hours tbody tr')];
+    expect(rows).toHaveLength(3);
+    for (const row of rows) expect(row.textContent).toContain('LEE');
+  });
+
+  it.each(['', ' (no PG)'])('drops downloaded wind on a current zero-direction record%s', async suffix => {
+    setupForecast();
+    mocks.hasPacks.mockReturnValue(true);
+    mocks.savedLaunch.mockResolvedValue({ ...SITE, wind: 2, windEstimated: true });
+    const current = { [SLUG]: [Math.round(SITE.lat * 1e5), Math.round(SITE.lon * 1e5), 1260, SITE.name + suffix, '', '', '', '', 0] };
+    const catalog = new LaunchCatalog(async url => url.endsWith(slugFile(SLUG)) ? current : null);
+    mountPage({ catalog, route: makeRoute({ slug: SLUG }) });
+    await flushEffects();
+    expect(host.querySelector('h1')?.textContent).toBe(SITE.name + suffix);
+    expect(host.querySelector('#point-rose')?.getAttribute('aria-label')).not.toContain('Good wind');
+    expect(host.querySelector('.rose-unknown')).toBeNull();
+  });
+
+  it('shows a preloaded directory restriction over a saved coordinate and its old translation offline', async () => {
+    setupForecast();
+    mocks.hasPacks.mockReturnValue(true);
+    mocks.savedLaunch.mockResolvedValue({ ...SITE, english: 'Old English name', wind: 2 });
+    const name = SITE.name + ' (no PG)';
+    const { lat, lon } = TILE_BODY.pge;
+    const fetch = vi.fn(async () => ({ pge: { lat, lon, name: [name] } }));
+    const catalog = new LaunchCatalog(fetch);
+    await catalog.loadWorld();
+    Object.defineProperty(win.navigator, 'onLine', { value: false, configurable: true });
+    const spot = { lat: SITE.lat, lon: SITE.lon };
+    mountPage({ catalog, route: makeRoute({ slug: '@45.80600,6.24600', spot }) });
+    await flushEffects();
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(catalog.hasLoadedTile(TILE_KEY)).toBe(false);
+    expect(host.querySelector('#point-rose')?.getAttribute('aria-label')).not.toContain('Good wind');
+    expect(host.querySelector('.rose-unknown')).toBeNull();
+    expect(host.querySelector('h1')?.textContent).toBe(name);
+    expect(document.title).toContain(name);
+  });
+
+  it('honors the saved exclusion while offline even when an old pack still carries sectors', async () => {
+    setupForecast();
+    mocks.hasPacks.mockReturnValue(true);
+    const name = SITE.name + ' (no PG)';
+    mocks.savedLaunch.mockResolvedValue({ ...SITE, name, english: 'Old English name', wind: 2, windEstimated: true });
+    Object.defineProperty(win.navigator, 'onLine', { value: false, configurable: true });
+    mountPage({ catalog: new LaunchCatalog(async () => null), route: makeRoute({ slug: SLUG }) });
+    await flushEffects();
+    expect(host.querySelector('h1')?.textContent).toBe(name);
+    expect(host.querySelector('#point-rose')?.getAttribute('aria-label')).not.toContain('Good wind');
+    expect(host.querySelector('.rose-unknown')).toBeNull();
+  });
+
+  it('uses a known tile while offline instead of the incomplete saved launch', async () => {
+    setupForecast();
+    mocks.hasPacks.mockReturnValue(true);
+    mocks.savedLaunch.mockResolvedValue(SITE);
+    const catalog = new LaunchCatalog(async () => TILE_BODY);
+    await catalog.loadTile(TILE_KEY);
+    Object.defineProperty(win.navigator, 'onLine', { value: false, configurable: true });
+    mountPage({ catalog, route: makeRoute({ slug: SLUG }) });
+    await flushEffects();
+    expect(host.querySelector('.rose-lee')?.textContent).toBe('LEE');
+  });
+
+  it('shows unknown directions offline and retries a saved launch on reconnect', async () => {
+    setupForecast();
+    mocks.hasPacks.mockReturnValue(true);
+    mocks.savedLaunch.mockResolvedValue(SITE);
+    Object.defineProperty(win.navigator, 'onLine', { value: false, configurable: true });
+    const catalog = new LaunchCatalog(async url => url.endsWith(slugFile(SLUG)) ? LEGACY_SHARD : TILE_BODY);
+    mountPage({ catalog, route: makeRoute({ slug: SLUG }) });
+    await flushEffects();
+    expect(host.querySelector('.rose-unknown')?.textContent).toBe('?');
+    Object.defineProperty(win.navigator, 'onLine', { value: true });
+    win.dispatchEvent(new win.Event('online'));
+    await flushEffects();
+    expect(host.querySelector('.rose-lee')?.textContent).toBe('LEE');
+    expect(mocks.seriesLoad).toHaveBeenCalledOnce();
+  });
 
   it('shows the unknown mark when a site tile fails and recovers tailwind/lee on resume', async () => {
     setupForecast();
@@ -3737,6 +3908,33 @@ describe('LaunchPage missing launch directions (#1936)', () => {
     expect(rose?.hasAttribute('data-lee')).toBe(true);
     expect(label).toContain('Tailwind');
     expect(label).toContain('Lee aloft');
+  });
+
+  it.each(['failed', 'preloaded'])('replaces a starred coordinate’s estimated sectors when a stalled tile reports a restriction (%s directory)', async directory => {
+    setupForecast();
+    const spot = { lat: SITE.lat, lon: SITE.lon };
+    const stalled = deferred<unknown>();
+    const catalog = new LaunchCatalog(async url => {
+      if (url.endsWith(`/${TILE_KEY}.json`)) return stalled.promise;
+      if (directory === 'preloaded' && url.endsWith('index.json')) return {};
+      throw new Error('Directory unavailable');
+    });
+    if (directory === 'preloaded') await catalog.loadWorld();
+    catalog.setSaved([{ ...spot, name: 'Hill', own: true, wind: 2 }]);
+    mountPage({ catalog, route: makeRoute({ slug: '@45.80600,6.24600', spot }) });
+    await flushEffects(2);
+    await vi.advanceTimersByTimeAsync(8_000);
+    await flushEffects();
+    const label = () => host.querySelector('#point-rose')?.getAttribute('aria-label');
+    expect(label()).toContain('Good wind N (from terrain)');
+
+    const name = 'Hill (no PG)';
+    stalled.resolve({ pge: { ...TILE_BODY.pge, name: [name] } });
+    await flushEffects();
+    expect(host.querySelector('h1')?.textContent).toBe(name);
+    expect(label()).not.toContain('Good wind');
+    expect(host.querySelector('.rose-unknown')).toBeNull();
+    expect(mocks.seriesLoad).toHaveBeenCalledOnce();
   });
 
   it('reaches the forecast within 8 s on a coordinate link with a stalled tile, shows "?", and recovers when the tile arrives', async () => {

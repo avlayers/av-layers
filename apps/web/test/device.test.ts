@@ -1,5 +1,5 @@
 /** What the device stores: places and settings, and that all of it can be deleted. */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LOADING } from '@av/feed';
 import { act, S } from '@av/state';
 import { normalizePlace } from '@av/packs/places';
@@ -21,7 +21,7 @@ const store: Store = {
   },
   removeItem: key => localStorage.removeItem(key)
 };
-writeBack(root, store);
+beforeAll(() => writeBack(root, store));
 /** Longer than the delay before data are stored, ms. */
 const REST_MS = 300;
 const PLACES = 'av.places.v1';
@@ -97,7 +97,13 @@ describe('the storage', () => {
     expect(places()).toContain('47.0986');
     blocked.mockRestore();
   });
-  it.each(['pointercancel', 'pagehide'])('never stores a pending slider edit before %s', async end => {
+  it.each([
+    ['pointercancel', false],
+    ['pagehide', false],
+    ['owner first', true],
+    ['other first', true],
+    ['pagehide', true]
+  ] as const)('rolls back the slider after %s, second finger=%s', async (end, two) => {
     await go('show:settings');
     const el = find('[data-slide="limit:wind"]');
     vi.spyOn(el, 'clientWidth', 'get').mockReturnValue(360);
@@ -106,11 +112,15 @@ describe('the storage', () => {
     const initial = saved();
     pointer(el, 'pointerdown', 18, 120);
     pointer(el, 'pointermove', 68, 121);
-    await pass(REST_MS);
     expect(S.limits.wind).not.toBe(before);
+    const other = { pointerId: 2, pointerType: 'touch' };
+    if (two) pointer(root, 'pointerdown', 10, 445, other);
+    await pass(REST_MS);
     const during = saved();
-    if (end === 'pagehide') dispatchEvent(new Event(end));
-    else pointer(el, end, 68, 121);
+    if (end === 'other first') pointer(root, 'pointercancel', 10, 445, other);
+    if (end === 'pagehide') dispatchEvent(new Event('pagehide'));
+    else pointer(el, 'pointercancel', 68, 121);
+    if (end === 'owner first') pointer(root, 'pointercancel', 10, 445, other);
     await pass(REST_MS);
     expect(S.limits.wind).toBe(before);
     expect([during, saved()]).toEqual([initial, initial]);
@@ -190,6 +200,24 @@ describe('the storage', () => {
     await settle();
     await pass(REST_MS);
     expect(location.search).toContain('routeSchedule=');
+  });
+  it('keeps the sender’s link while reading Symbols and its child pages', async () => {
+    const url = '?site=47.09860,11.32430&sent=2026-08-12T18:00Z&limits=15,20';
+    history.replaceState(null, '', url);
+    S.hasLimits = true;
+    await go(url);
+    await tap('[data-act="guide:symbols"]');
+    await pass(REST_MS);
+    await go('show:sources');
+    await pass(REST_MS);
+    await go('back', 'back');
+    await pass(REST_MS);
+    expect([S.full, location.search]).toEqual(['shared', url]);
+    await open(location.search);
+    expect([S.full, S.senderLimits?.wind]).toEqual(['shared', 15 / 3.6]);
+    await go('shared-open');
+    await pass(REST_MS);
+    expect(location.search).not.toContain('sent=');
   });
   it('leaves the address of an opened link as it is', async () => {
     const addressAfter = async (full: typeof S.full): Promise<string> => {
@@ -323,6 +351,7 @@ describe('deleting all data', () => {
       });
       vi.stubGlobal('navigator', { ...navigator, serviceWorker: { getRegistrations: async () => [{ unregister }] } });
       localStorage.setItem('av.install', 'from v1');
+      localStorage.setItem('av.packs.paused:launch', '1');
       await open('open:elfer', 'save', 'close', 'wipe');
       await pass(REST_MS);
       expect([deleted, localStorage.getItem('av.install')]).toEqual([[], 'from v1']);

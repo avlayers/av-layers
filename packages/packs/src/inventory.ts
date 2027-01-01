@@ -1,13 +1,65 @@
 import { latestManifestPath } from '@av/contracts/paths';
 import { distanceM } from '@av/contracts/geometry';
 import { launchPack } from './ids';
-import { buildCache, hasPoint, keptUntil, matchApiCache, withPackStore, pointKey, readPacks, servedBuilds, type Pack, type PackBuild, type PackPoint, type PackStore } from './store';
+import { buildCache, hasPoint, heldPointKeys, keptUntil, matchApiCache, packWhole, withdrawn, withPackStore, pointKey, readPacks, servedBuilds, type ListedPack, type PointIndex, type Pack, type PackBuild, type PackPoint, type PackStore } from './store';
 
 export const MAX_EXTRA_POINTS = 12;
 
-export function servedRuns(pack: Pack, packs: readonly Pack[], now: number) {
-  const served = servedBuilds(packs, now);
-  return pack.builds.filter(build => build.held && keptUntil(build) > now && served.get(build.model) === build.buildId);
+const runsOf = (pack: Pack, served: ReadonlyMap<string, string>, now: number) =>
+  pack.builds.filter(build => build.held && keptUntil(build) > now && served.get(build.model) === build.buildId);
+
+export const servedRuns = (pack: Pack, packs: readonly Pack[], now: number) => runsOf(pack, servedBuilds(packs, now), now);
+
+export type { ListedPack } from './store';
+
+export function heldWindgrams(pack: ListedPack, now: number, served: ReadonlyMap<string, string>): number {
+  const count = pack.points?.length ?? 0;
+  if (!pack.pointGaps) return count;
+  const runs = runsOf(pack, served, now);
+  if (!runs.length) return 0;
+  if (!pack.pointGaps.size) return count;
+  return count - new Set(runs.flatMap(run => pack.pointGaps?.get(run.buildId) ?? [])).size;
+}
+
+/** Read only completion keys, once per live build when the list changes. Expiry needs no more reads. */
+export async function withPointCoverage(points: PointIndex, packs: readonly Pack[], now: number): Promise<readonly ListedPack[]> {
+  const live = (run: PackBuild) => run.held && keptUntil(run) > now;
+  const runs = new Set(packs.flatMap(pack => pack.points?.length ? pack.builds.filter(live).map(run => run.buildId) : []));
+  const held = new Map(await Promise.all([...runs].map(async id => [id, await heldPointKeys(points, id)] as const)));
+  return packs.map(pack => {
+    if (!pack.points?.length) return pack;
+    const keys = pack.points.map(pointKey), pointGaps = new Map<string, string[]>();
+    for (const { buildId } of pack.builds.filter(live)) {
+      const missing = keys.filter(key => !held.get(buildId)?.has(key));
+      if (missing.length) pointGaps.set(buildId, missing);
+    }
+    return { ...pack, pointGaps };
+  });
+}
+
+// A point retry can finish a checked transfer. Never promote an unfinished download or rewrite another tab's plan.
+export async function finishPointRepair(db: PackStore, pack: Pack, airspaceTag: string, now: number, signal: AbortSignal) {
+  if (!pack.pointTopUp && !pack.builds.some(run => run.held && keptUntil(run) > now && run.missing?.points?.length)) return;
+  const tx = db.transaction(['packs', 'meta', 'points'], 'readwrite'), store = tx.objectStore('packs');
+  const [current, blocked, [listed]] = await Promise.all([
+    store.get(pack.id), tx.objectStore('meta').get('withdrawn').then(withdrawn),
+    withPointCoverage(tx.objectStore('points'), [pack], now)
+  ]);
+  if (signal.aborted || !listed?.pointGaps || JSON.stringify(current) !== JSON.stringify(pack)
+    || pack.builds.some(run => blocked.has(run.buildId))) return;
+  const gaps = listed.pointGaps;
+  const builds = pack.builds.map(run => {
+    if (!run.held || keptUntil(run) <= now || !run.missing?.points?.length) return run;
+    const { missing: { points: _points, ...rest }, ...held } = run, points = gaps.get(run.buildId);
+    if (points) return { ...held, missing: { ...rest, points } };
+    return Object.keys(rest).length ? { ...held, missing: rest } : held;
+  });
+  const checked = pack.checkedAt;
+  const complete = pack.map && !pack.moved && checked !== undefined
+    && builds.every(run => run.held && keptUntil(run) > now && (run.heldAt ?? 0) <= checked)
+    && packWhole({ ...listed, builds, whole: true }, airspaceTag, now);
+  await store.put({ ...pack, builds, ...(complete ? { whole: true, pointTopUp: undefined } : {}) });
+  await tx.done;
 }
 
 export async function heldFrames(storage: CacheStorage, api: string, build: PackBuild) {

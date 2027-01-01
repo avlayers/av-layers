@@ -4,6 +4,7 @@
  * `data-hold` without a command shows the name at once.
  */
 import {
+  act,
   actText,
   beforeDraw,
   drawNow,
@@ -13,6 +14,8 @@ import {
   type Command,
   type CommandName
 } from '@av/state';
+import type { Part } from '../../parts/lazy.ts';
+import type { shortcutFor } from '../keys.ts';
 import { sliderOf } from '../../dom/touch.ts';
 import { isOnMap, isStray, rememberTap } from './doubletap.ts';
 import type { Gesture } from './gesture.ts';
@@ -164,7 +167,25 @@ function beginPress(event: PointerEvent): void {
   if (isFromMap && isIgnored) event.stopPropagation();
 }
 
-export function listen(root: HTMLElement): void {
+/** Submission and dismissal work before the optional shortcuts load. */
+function basicKey(event: KeyboardEvent, target: Element): Command | undefined {
+  if (event.key === 'Escape' && !event.metaKey && !event.ctrlKey && !event.altKey) return 'back';
+  if (event.key !== 'Enter') return;
+  if (target.matches('[data-type=search]')) return 'go-first';
+  if (target.matches('[data-type=name]')) return 'named';
+}
+export function listen(root: HTMLElement, keys: Part<typeof shortcutFor>): void {
+  document.addEventListener('keydown', event => {
+    const { target } = event;
+    if (event.isComposing || event.defaultPrevented || !(target instanceof Element)) return;
+    if ((target !== document.body && !root.contains(target)) || target.closest('[inert]')) return;
+    const action = basicKey(event, target) ?? keys.value?.(event, target);
+    if (!action) return;
+    event.preventDefault();
+    if (typeof action === 'string') act(action);
+    else action();
+    drawNow();
+  });
   root.addEventListener('pointerdown', beginPress, true);
   root.addEventListener('pointerdown', down);
   root.addEventListener('pointerover', hover);
@@ -176,10 +197,7 @@ export function listen(root: HTMLElement): void {
   addEventListener(
     'pagehide',
     () => {
-      if (gesture instanceof SlideGesture) {
-        gesture.cancel();
-        finish(null);
-      }
+      if (isSliding()) finish(null);
     },
     true
   );

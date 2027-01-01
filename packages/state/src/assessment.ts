@@ -1,5 +1,5 @@
 /** The assessment of a launch: the values of one hour, and the call for the limits of the pilot. */
-import { choiceKey, known, lackOf, LOADING, type Choice, type Reading, type Week } from '@av/feed';
+import { known, lackOf, LOADING, type Choice, type Reading, type Week } from '@av/feed';
 import {
   airCall,
   airOver,
@@ -17,8 +17,7 @@ import {
   type Pos,
   type Settled,
   type Spot,
-  type Verdict,
-  isBare
+  type Verdict
 } from '@av/pilot';
 import type { Hour } from '@av/air';
 import { Cache } from '@av/air/cache';
@@ -55,8 +54,6 @@ export const bestFirst = by<{ readonly assessment: Assessment }>(
 );
 
 const assessments = new Cache<string, Assessment>(4000);
-/** A launch whose ground has loaded is another one than before. */
-const idOf = (spot: Spot): string => [spot.id, spot.alt, spot.aloft ?? '', isBare(spot) ? 'bare' : ''].join('|');
 function assessmentOf(spot: Spot, hour: Hour): Assessment {
   const values = facts(hour, spot);
   const zones = zonesOver(spot.at);
@@ -77,15 +74,9 @@ function withoutHour(spot: Spot, hour: null | undefined, hasSignal: boolean): As
 /** The assessment from the forecast of the launch. */
 export function assessAt(spot: Spot, ms: number, choice: Choice = chosen()): Assessment {
   if (isOnlyNamed(spot)) return isClosed(spot) ? CLOSED : NO_LAUNCH;
-  const key = [idOf(spot), ms, choiceKey(choice), limitsKey(), dataVersion()].join('|');
-  const cached = assessments.get(key);
-  if (cached) {
-    cached.keepPending?.();
-    return cached;
-  }
   const hour = hourAtMs(spot, ms, choice);
   if (!hour) return withoutHour(spot, hour, !isOffline(weekOf(spot, choice, ms)));
-  return assessments.put(key, assessmentOf(spot, hour));
+  return withHour(spot, hour);
 }
 export const assess = (spot: Spot, t: number, choice: Choice = chosen()): Assessment =>
   assessAt(spot, fullHour(t), choice);
@@ -93,8 +84,13 @@ export const assess = (spot: Spot, t: number, choice: Choice = chosen()): Assess
 export function assessHour(spot: Spot, hour: Hour | null | undefined): Assessment {
   if (isOnlyNamed(spot)) return isClosed(spot) ? CLOSED : NO_LAUNCH;
   if (!hour) return withoutHour(spot, hour, isOnline());
-  const key = ['map', idOf(spot), hour.at, limitsKey()].join('|');
-  const result = assessments.of(key, () => assessmentOf(spot, hour), [hour, dataVersion()]);
+  return withHour(spot, hour);
+}
+/** Keep requests outside the calculation cache. A ready hour can still have other days or finer runs on the way. */
+function withHour(spot: Spot, hour: Hour): Assessment {
+  const key = [spot.id, spot.alt, spot.aloft, hour.at, limitsKey()].join('|');
+  // A saved launch and its current listing can disagree about closures and wind sectors.
+  const result = assessments.of(key, () => assessmentOf(spot, hour), [hour, dataVersion(), spot]);
   result.keepPending?.();
   return result;
 }

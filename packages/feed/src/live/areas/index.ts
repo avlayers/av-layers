@@ -1,24 +1,20 @@
 /**
  * Offline areas of the live feed, from `@av/packs`: the engine that v1 runs too, over the same database and service worker. Its own chunk,
- * which only a page that reads the areas loads.
+ * loaded when a page reads areas or the withdrawals recorded by its packs.
  */
+import type { ApiClient } from '@av/client';
 import type { GeographicBounds } from '@av/contracts/geometry';
 import { browserEnvironment, packFetch } from '@av/packs/browser';
+import { readWithdrawals } from '@av/packs/parent';
 import { iosBrowserTab } from '@av/packs/keep';
 import { readPolicy } from '@av/packs/policy';
+import { heldWindgrams, type ListedPack } from '@av/packs/inventory';
 import { ROUTE_PACK } from '@av/packs/ids';
 import { packRouteDays } from '@av/packs/route';
-import {
-  createPacks as createAreaPacks,
-  followsSaved,
-  type Packs,
-  type PacksState,
-  type SavedPlaces
-} from '@av/packs/session';
+import { createAreaPacks, followsSaved, type AreaPacks, type PacksState, type SavedPlaces } from '@av/packs/session';
 import { hasRoom } from '@av/packs/sizing';
 import { covering, fallbackCycle, listOrder, MAX_TIMER_MS, nextExpiry, packStatus, type Kept } from '@av/packs/status';
 import { keptUntil, packAsOf, packCoverage, packMap, packRetained, servedBuilds, type Pack } from '@av/packs/store';
-import { POLICY_KEY } from '@av/versions';
 import { MINUTE_MS } from '@av/air/math';
 import { xy, type Box, type Pos } from '@av/pilot';
 import type { Areas, Extent, SavedArea, Weight } from '../../areas.ts';
@@ -62,7 +58,7 @@ interface AreaOptions {
   readonly shown: Promise<void>;
   readonly now?: () => number;
   /** The session to read, for tests. */
-  readonly packs?: Packs;
+  readonly packs?: AreaPacks;
 }
 /** Longest wait for an estimate, ms. */
 const ESTIMATE_MS = 60_000;
@@ -99,7 +95,7 @@ interface Moment {
 }
 const statusIn = (pack: Pack, m: Moment) =>
   pack === m.pending ? 'waiting' : packStatus(pack, m.state, m.at, m.served, m.serving, m.airspaceTag);
-function areaOf(pack: Pack, m: Moment): SavedArea {
+function areaOf(pack: ListedPack, m: Moment): SavedArea {
   const { at, served, serving } = m;
   const status = statusIn(pack, m);
   const held = pack.builds.filter(build => build.held);
@@ -120,7 +116,7 @@ function areaOf(pack: Pack, m: Moment): SavedArea {
     cycle: fallbackCycle(pack, m.state.packs, at, served),
     retained: packRetained(pack),
     map: packMap(pack),
-    windgrams: pack.points?.length ?? 0,
+    windgrams: heldWindgrams(pack, at, served),
     routeDays: pack.line ? { held: days?.held ?? 0, total: days?.total ?? 0 } : null,
     follows: followOf(pack)
   };
@@ -163,11 +159,21 @@ const until = <T>(work: Promise<T>, signal: AbortSignal): Promise<T> =>
     new Promise<never>((_, fail) => signal.addEventListener('abort', () => fail(signal.reason), { once: true }))
   ]);
 
+// Retry a transient failure once. A stalled database can still invalidate a run after the page stops waiting.
+export async function mergeWithdrawals(api: ApiClient, now: () => number, signal: AbortSignal) {
+  const read = () => {
+    signal.throwIfAborted();
+    return readWithdrawals();
+  };
+  const decisions = await read().catch(read);
+  if (!signal.aborted) api.rollbacks.merge(decisions, now());
+}
+
 /**
  * The size of the last frame, until the list or the storage changes, or the link comes back after a failure. A new
  * frame stops the estimate of the one before.
  */
-function createWeights(packs: Packs, host: OfflineHost, isOnline: () => boolean, changed: () => void) {
+function createWeights(packs: AreaPacks, host: OfflineHost, isOnline: () => boolean, changed: () => void) {
   let last: { key: string; size: Reading<Weight>; online: boolean; stop: AbortController } | null = null;
   /* a download reports its storage every 2 s */
   const facts = ({ packs: list, usage, quota, busy }: PacksState): readonly unknown[] =>
@@ -213,7 +219,7 @@ function createWeights(packs: Packs, host: OfflineHost, isOnline: () => boolean,
 }
 
 /** A kept frame, listed as waiting from the press until its area lists, and what covers it after. */
-function createKeeping(packs: Packs, now: () => number, changed: () => void) {
+function createKeeping(packs: AreaPacks, now: () => number, changed: () => void) {
   let pending: Pack | null = null;
   let kept: Kept | null = null;
   /** Deleted before they listed: removed once they list. */
@@ -272,7 +278,7 @@ function createKeeping(packs: Packs, now: () => number, changed: () => void) {
 }
 
 /** Reads the areas again when a run they hold ends, which turns them old. */
-function watchExpiry(packs: Packs, now: () => number, changed: () => void) {
+function watchExpiry(packs: AreaPacks, now: () => number, changed: () => void) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let timed: PacksState['packs'] | null = null;
   const seen = (list: PacksState['packs']): void => {
@@ -295,7 +301,7 @@ function watchExpiry(packs: Packs, now: () => number, changed: () => void) {
 }
 
 /** Stops every download, waits for the running one to end, and closes the database. */
-async function stopAll(packs: Packs): Promise<void> {
+async function stopAll(packs: AreaPacks): Promise<void> {
   packs.cancel();
   const idle = new Promise<void>(done => packs.subscribe(state => !state.busy && done()));
   if (packs.state().busy) await Promise.race([idle, new Promise(done => setTimeout(done, STOP_MS))]);
@@ -304,10 +310,10 @@ async function stopAll(packs: Packs): Promise<void> {
 
 /** What a pilot does to the areas. */
 function commandsOf(
-  packs: Packs,
+  packs: AreaPacks,
   keeping: ReturnType<typeof createKeeping>,
   host: OfflineHost,
-  { asked, changed }: { readonly asked: () => void; readonly changed: () => void }
+  { asked, choose }: ReturnType<typeof follow>
 ): Commands {
   return {
     keep(name, extent) {
@@ -320,10 +326,7 @@ function commandsOf(
     drop(id) {
       if (!followsSaved({ id })) keeping.drop(id);
     },
-    choose(policy) {
-      host.settings.write(POLICY_KEY, policy);
-      changed();
-    }
+    choose
   };
 }
 
@@ -367,8 +370,8 @@ export function createLiveAreas({
     expiry.seen(state.packs);
     changed();
   });
-  const follower = follow({ packs, host, airspaceTag, shown, now });
-  const commands = commandsOf(packs, keeping, host, { asked: follower.asked, changed });
+  const follower = follow({ packs, host, airspaceTag, shown, now, changed });
+  const commands = commandsOf(packs, keeping, host, follower);
   function read(): Areas {
     const at = now();
     if (made && Math.floor(at / MINUTE_MS) === madeIn) return made;

@@ -21,7 +21,7 @@ import {
 import { flyTo, inSight } from '../map/camera.ts';
 import { nameAround } from '../map/near.ts';
 import { mapHour } from '../map/tools.ts';
-import { isSaved, launchNear, register } from './known.ts';
+import { isSaved, launchNear, selectPlace } from './known.ts';
 import { endNaming } from './naming.ts';
 
 /** Scale of the map at an opened place, and the scale below which the map zooms in, px per unit. */
@@ -29,14 +29,15 @@ export const PLACE_SCALE = 1.3;
 const FAR = 0.6;
 
 /** Opens the pane of a place on the open page. Over a route it has its own time, the hour of the map, and the route keeps its start. */
-function openLaunch({ page = launchPage(S), t }: Opening): void {
+function openLaunch({ page = launchPage(S), t, arrival }: Opening): void {
   const isOverRoute = S.pane === 'route';
   const tall = S.tall && page !== null;
   /* the next launch is read at the height that was touched in the charts of this one */
   const probe = S.pane === 'launch' ? S.probe : null;
   endNaming();
   if (t !== undefined && !isOverRoute) S.t = t;
-  openPane('launch', isOverRoute ? { page, t: t ?? mapHour() } : { page });
+  if (arrival) openPane('launch', { page, arrival });
+  else openPane('launch', isOverRoute ? { page, t: t ?? mapHour() } : { page });
   assign(S, { tall, probe });
 }
 export function openSpot(spot: Spot, opening: Opening = {}): void {
@@ -47,7 +48,7 @@ export function openSpot(spot: Spot, opening: Opening = {}): void {
   const isFar = S.full !== null || S.pane === 'board' || S.map.k < FAR;
   const isAside = isIn3d() && !isInView(spot.at);
   openLaunch(opening);
-  S.site = register(spot);
+  selectPlace(spot);
   if (isAside) act('relief-aim');
   if (isFar) flyTo(spot.at, Math.max(S.map.k, PLACE_SCALE));
   else if (!inSight(spot.at)) flyTo(spot.at, S.map.k);
@@ -60,8 +61,8 @@ interface Request extends Opening {
 /** Opens a place by its position. The pane shows it once the feed has loaded it. */
 export function requestPlace({ lat, lon }: LatLon, { name, aloft, ...opening }: Request = {}): void {
   openLaunch(opening);
-  S.requested = { lat, lon, ...(name ? { name } : {}), ...(aloft === undefined ? {} : { aloft }) };
-  assign(S, { site: null, probe: aloft ?? null });
+  selectPlace({ lat, lon, ...(name ? { name } : {}), ...(aloft === undefined ? {} : { aloft }) });
+  S.probe = aloft ?? null;
   const at = xy(lat, lon);
   if (!inSight(at)) flyTo(at, S.map.k);
   updatePlace();
@@ -76,17 +77,15 @@ export function openAt(at: Pos, opening?: Request): void {
 function openRequested(place: RequestedPlace): void {
   const found = valueOf(requestedPlace(place));
   if (!found) return;
-  S.requested = null;
   const { aloft } = place;
   const name = found.name || nameAround(found.at);
-  S.site = register({ ...found, name, ...(aloft === undefined ? {} : { aloft }) });
+  selectPlace({ ...found, name, ...(aloft === undefined ? {} : { aloft }) });
 }
 /** Fills in the terrain of a listed launch, including a saved one, or adopts a launch at an opened pin. */
 function findLaunch(site: Spot): void {
   if (!isBare(site) && (site.kind !== 'pin' || isSaved(site))) return;
   const launch = valueOf(launchAt(site.at));
-  if (launch && !isBare(launch))
-    S.site = register(site.aloft === undefined ? launch : { ...launch, aloft: site.aloft });
+  if (launch && !isBare(launch)) selectPlace(site.aloft === undefined ? launch : { ...launch, aloft: site.aloft });
 }
 /** Updates the open place with new data. Called before every draw. */
 export function updatePlace(): void {

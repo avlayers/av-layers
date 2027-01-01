@@ -1,12 +1,11 @@
 /**
- * Keyboard shortcuts, loaded alongside the shell. `docs/swap.md` names those that v1 uses for something else, `pages/more/Keys.tsx` lists all.
+ * Keyboard shortcuts, loaded beside the forecast. `docs/swap.md` names those that v1 uses for something else, `pages/more/Keys.tsx` lists all.
  */
 import {
   act,
   actText,
   assign,
   define,
-  drawNow,
   inPane,
   isIn3d,
   isPaneFull,
@@ -17,6 +16,7 @@ import {
   type Command
 } from '@av/state';
 import { sliderOf } from '../dom/touch.ts';
+import { pickerCoversTool, tapFor } from '../map/tools.ts';
 import { mapStage } from '../map/stage.ts';
 import { paneView } from '../parts/panes.ts';
 
@@ -44,7 +44,7 @@ const STEPS: Commands = {
 const KEYS: Commands = {
   n: 'now',
   '/': 'show:search',
-  f: () => (isIn3d() ? 'relief-tap' : `tap:${S.map.x},${S.map.y}`),
+  f: () => tapFor(isIn3d() ? 'relief-tap' : `tap:${S.map.x},${S.map.y}`),
   b: 'board',
   g: 'glide',
   x: 'route',
@@ -105,22 +105,13 @@ function peek(on: boolean): void {
 }
 
 /** Null leaves the key to the browser. */
-type Action = (() => void) | null;
-const command = (text: Command) => (): void => {
-  act(text);
-};
+type Action = Command | (() => void) | null;
 const isPress = (key: string): boolean => key === 'Enter' || key === ' ';
-function whileTyping({ key }: KeyboardEvent): Action {
-  if (key === 'Escape') return command('back');
-  if (key !== 'Enter') return null;
-  if (S.naming) return command('named');
-  return S.full === 'search' ? command('go-first') : null;
-}
 /** In the search the arrow keys move between the field and the results. */
 function amongResults(key: string, focus: Element): Action {
   const by = { ArrowDown: 1, ArrowUp: -1 }[key];
   if (S.full !== 'search' || !by) return null;
-  const stops = [...document.querySelectorAll<HTMLElement>('.page :is([data-type=search], .line)')];
+  const stops = [...document.querySelectorAll<HTMLElement>('.page:not([data-leaving]) :is([data-type=search], .line)')];
   const next = stops[stops.indexOf(focus as HTMLElement) + by];
   return next ? () => next.focus() : null;
 }
@@ -157,7 +148,7 @@ function shortcut(key: string, isRepeat: boolean): Action {
   const does = STEPS[key] ?? KEYS[key] ?? KEYS[key.toLowerCase()];
   if (does === undefined) return null;
   if (isRepeat && !(key in STEPS)) return nothing;
-  return command(typeof does === 'string' ? does : does());
+  return typeof does === 'string' ? does : does();
 }
 /** Buttons and links handle Enter and Space themselves; a slider ignores them. */
 const isPressed = (key: string, focus: Element): boolean => isPress(key) && focus.matches('button,a,[role=slider]');
@@ -167,7 +158,7 @@ function onDrawing(key: string, focus: Element): Action {
   return isPress(key) && focus.matches('[role=button]') && text ? () => actText(text) : null;
 }
 /** Only `?` works on a full page. Letters can be turned off in the settings. */
-const isShortcut = (key: string): boolean => (S.full ? key === '?' : key.length > 1 || !S.hasNoLetterKeys);
+const isShortcut = (key: string): boolean => (!S.full || key === '?') && (key.length > 1 || !S.hasNoLetterKeys);
 /** The key as in `KEYS`: the Latin letter on a Cyrillic or Greek keyboard, and `Shift` before an arrow. */
 function nameOf({ key, code, shiftKey }: KeyboardEvent): string {
   if (key.length === 1 && key > '\u036f' && code.startsWith('Key')) return code.slice(3).toLowerCase();
@@ -175,34 +166,22 @@ function nameOf({ key, code, shiftKey }: KeyboardEvent): string {
 }
 /** Undo. With Shift it means redo, which there is not. */
 function withControl({ key, shiftKey }: KeyboardEvent): Action {
-  const undo = S.full ? undefined : paneView(S.pane)?.undo;
-  return key === 'z' && !shiftKey && undo ? command(undo) : null;
+  const undo = S.full || pickerCoversTool() ? undefined : paneView(S.pane)?.undo;
+  return key === 'z' && !shiftKey && undo ? undo : null;
 }
-function actionOf(event: KeyboardEvent, root: HTMLElement): Action {
-  if (event.isComposing || event.defaultPrevented) return null;
-  const { repeat, altKey, metaKey, ctrlKey } = event;
+function onControl(key: string, target: Element): Action {
+  return amongResults(key, target) ?? onChoice(key, target) ?? onSlider(key, target) ?? onDrawing(key, target);
+}
+export function shortcutFor(event: KeyboardEvent, target: Element): Action {
   const key = nameOf(event);
-  const { target } = event;
-  if (!(target instanceof Element)) return null;
-  if (target.matches('input,textarea')) return amongResults(key, target) ?? whileTyping(event);
-  if (metaKey || ctrlKey) return withControl(event);
-  const isInside = root.contains(target);
-  if (altKey || (!isInside && target !== document.body)) return null;
-  if (key === 'Escape') return command('back');
-  const own = isInside
-    ? (amongResults(key, target) ?? onChoice(key, target) ?? onSlider(key, target) ?? onDrawing(key, target))
-    : null;
-  if (own || (isInside && isPressed(key, target))) return own;
-  return isShortcut(key) ? shortcut(key, repeat) : null;
+  if (target.matches('input,textarea')) return amongResults(key, target);
+  if (event.metaKey || event.ctrlKey) return withControl(event);
+  if (event.altKey) return null;
+  const own = onControl(key, target);
+  if (own || isPressed(key, target)) return own;
+  return isShortcut(key) ? shortcut(key, event.repeat) : null;
 }
-export function listenKeys(root: HTMLElement): void {
-  document.addEventListener('keydown', event => {
-    const does = actionOf(event, root);
-    if (!does) return;
-    event.preventDefault();
-    does();
-    drawNow();
-  });
+export function listenForRelease(): void {
   document.addEventListener('keyup', ({ key }) => {
     if (key === ' ') peek(false);
   });

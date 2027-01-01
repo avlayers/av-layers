@@ -69,13 +69,14 @@ export interface Reach {
 
 /** A heap of cells, highest first. */
 class HighestFirst {
-  private readonly h: number[] = [];
-  private readonly k: number[] = [];
+  readonly #h: number[] = [];
+  readonly #k: number[] = [];
   get size(): number {
-    return this.h.length;
+    return this.#h.length;
   }
   push(v: number, cell: number): void {
-    const { h, k } = this;
+    const h = this.#h;
+    const k = this.#k;
     let i = h.length;
     h.push(v);
     k.push(cell);
@@ -90,7 +91,8 @@ class HighestFirst {
     k[i] = cell;
   }
   pop(): [number, number] {
-    const { h, k } = this;
+    const h = this.#h;
+    const k = this.#k;
     const top: [number, number] = [h[0], k[0]];
     const v = h.pop()!;
     const cell = k.pop()!;
@@ -133,110 +135,114 @@ const BELOW_WING = 120;
  * them. Unknown wind counts as still air here; the flight along a path tells that it is not known.
  */
 class Search {
-  private readonly ground: Ground;
-  private readonly setup: GlideSetup;
-  private readonly mid: number;
-  private readonly start: number;
+  readonly #ground: Ground;
+  readonly #setup: GlideSetup;
+  readonly #mid: number;
+  readonly #start: number;
   /** The least height far from the start, m. */
-  private readonly enough: number;
-  private readonly height: Float32Array;
-  private readonly from: Int32Array;
-  private readonly winds: (readonly [number, number])[] = [];
-  private readonly queue = new HighestFirst();
+  readonly #enough: number;
+  readonly #height: Float32Array;
+  readonly #from: Int32Array;
+  readonly #winds: (readonly [number, number])[] = [];
+  readonly #queue = new HighestFirst();
 
   constructor(ground: Ground, setup: GlideSetup) {
     const { n } = ground;
-    this.ground = ground;
-    this.setup = setup;
-    this.mid = n >> 1;
-    this.start = this.mid * n + this.mid;
-    this.enough = Math.max(CLEARANCE, setup.goalHeight) + (setup.room ?? 0);
-    this.height = new Float32Array(n * n).fill(OUT_OF_RANGE);
-    this.from = new Int32Array(n * n).fill(-1);
+    this.#ground = ground;
+    this.#setup = setup;
+    this.#mid = n >> 1;
+    this.#start = this.#mid * n + this.#mid;
+    this.#enough = Math.max(CLEARANCE, setup.goalHeight) + (setup.room ?? 0);
+    this.#height = new Float32Array(n * n).fill(OUT_OF_RANGE);
+    this.#from = new Int32Array(n * n).fill(-1);
   }
   run(): Reach {
-    const { ground, height, from, start, queue } = this;
+    const ground = this.#ground;
+    const height = this.#height;
+    const from = this.#from;
+    const start = this.#start;
+    const queue = this.#queue;
     const { n } = ground;
     const steps = [-1, 1, -n, n, -n - 1, -n + 1, n - 1, n + 1];
-    this.settle(start, this.setup.alt, start);
+    this.#settle(start, this.#setup.alt, start);
     while (queue.size) {
       const [h, c] = queue.pop();
-      if (h < height[c] - SAME_M || this.isAtEdge(c)) continue;
-      const corner = this.distance(c, from[c]) > STRAIGHT ? c : from[c];
-      for (const step of steps) this.visit(c + step, c, corner);
+      if (h < height[c] - SAME_M || this.#isAtEdge(c)) continue;
+      const corner = this.#distance(c, from[c]) > STRAIGHT ? c : from[c];
+      for (const step of steps) this.#visit(c + step, c, corner);
     }
     return { ground, height, from };
   }
-  private settle(k: number, h: number, from: number): void {
-    this.height[k] = h;
-    this.from[k] = from;
-    this.queue.push(h, k);
+  #settle(k: number, h: number, from: number): void {
+    this.#height[k] = h;
+    this.#from[k] = from;
+    this.#queue.push(h, k);
   }
   /** Reaches `q` from its neighbour `c`: straight from the last corner if nothing is in the way, else with a corner at `c`. */
-  private visit(q: number, c: number, corner: number): void {
-    const least = this.height[q] + BETTER_M;
-    const straight = this.arrival(corner, q);
-    if (straight > least && this.clears(q, straight) && this.isFree(corner, q, straight)) {
-      this.settle(q, straight, corner);
+  #visit(q: number, c: number, corner: number): void {
+    const least = this.#height[q] + BETTER_M;
+    const straight = this.#arrival(corner, q);
+    if (straight > least && this.#clears(q, straight) && this.#isFree(corner, q, straight)) {
+      this.#settle(q, straight, corner);
       return;
     }
     if (corner === c) return;
-    const h = this.arrival(c, q);
-    if (h > least && this.clears(q, h)) this.settle(q, h, c);
+    const h = this.#arrival(c, q);
+    if (h > least && this.#clears(q, h)) this.#settle(q, h, c);
   }
-  private column(k: number): number {
-    return k % this.ground.n;
+  #column(k: number): number {
+    return k % this.#ground.n;
   }
-  private row(k: number): number {
-    return (k / this.ground.n) | 0;
+  #row(k: number): number {
+    return (k / this.#ground.n) | 0;
   }
-  private isAtEdge(k: number): boolean {
-    const last = this.ground.n - 1;
-    const [i, j] = [this.column(k), this.row(k)];
+  #isAtEdge(k: number): boolean {
+    const last = this.#ground.n - 1;
+    const [i, j] = [this.#column(k), this.#row(k)];
     return !i || !j || i === last || j === last;
   }
   /** Cells between two cells. */
-  private distance(p: number, q: number): number {
-    return lengthOf(this.column(p) - this.column(q), this.row(p) - this.row(q));
+  #distance(p: number, q: number): number {
+    return lengthOf(this.#column(p) - this.#column(q), this.#row(p) - this.#row(q));
   }
-  private windOver(k: number): readonly [number, number] {
-    const { cell, z } = this.ground;
-    this.winds[k] ??=
-      this.setup.wind(
-        (this.column(k) - this.mid) * cell,
-        (this.mid - this.row(k)) * cell,
-        Math.max(z[k] + OVER_GROUND, this.height[k] - BELOW_WING)
+  #windOver(k: number): readonly [number, number] {
+    const { cell, z } = this.#ground;
+    this.#winds[k] ??=
+      this.#setup.wind(
+        (this.#column(k) - this.#mid) * cell,
+        (this.#mid - this.#row(k)) * cell,
+        Math.max(z[k] + OVER_GROUND, this.#height[k] - BELOW_WING)
       ) ?? STILL_AIR;
-    return this.winds[k];
+    return this.#winds[k];
   }
-  private clears(k: number, h: number): boolean {
-    const over = h - this.ground.z[k];
-    return over >= this.enough || over >= this.least(k, h);
+  #clears(k: number, h: number): boolean {
+    const over = h - this.#ground.z[k];
+    return over >= this.#enough || over >= this.#least(k, h);
   }
   /** The least height over a cell, m. */
-  private least(k: number, h: number): number {
-    const { z, cell } = this.ground;
-    const { alt, room = 0 } = this.setup;
-    if (isLeaving(this.distance(k, this.start) * cell, z[k], z[this.start])) return -LAUNCH_BELOW;
-    return clearanceAfter(alt - h, this.enough - room) + room;
+  #least(k: number, h: number): number {
+    const { z, cell } = this.#ground;
+    const { alt, room = 0 } = this.#setup;
+    if (isLeaving(this.#distance(k, this.#start) * cell, z[k], z[this.#start])) return -LAUNCH_BELOW;
+    return clearanceAfter(alt - h, this.#enough - room) + room;
   }
   /** Height at `q` on the straight line from `p`. */
-  private arrival(p: number, q: number): number {
-    const dx = this.column(q) - this.column(p);
-    const dy = this.row(p) - this.row(q);
+  #arrival(p: number, q: number): number {
+    const dx = this.#column(q) - this.#column(p);
+    const dy = this.#row(p) - this.#row(q);
     const d = lengthOf(dx, dy);
-    const [u, v] = this.windOver(p);
-    return this.height[p] - d * this.ground.cell * loss(this.setup.wing, u, v, dx / d, dy / d);
+    const [u, v] = this.#windOver(p);
+    return this.#height[p] - d * this.#ground.cell * loss(this.#setup.wing, u, v, dx / d, dy / d);
   }
   /** Nothing is in the way on the straight line from `p` to `q`. */
-  private isFree(p: number, q: number, h: number): boolean {
-    const { n } = this.ground;
-    const [i, j] = [this.column(p), this.row(p)];
-    const [dx, dy] = [this.column(q) - i, this.row(q) - j];
+  #isFree(p: number, q: number, h: number): boolean {
+    const { n } = this.#ground;
+    const [i, j] = [this.#column(p), this.#row(p)];
+    const [dx, dy] = [this.#column(q) - i, this.#row(q) - j];
     const steps = Math.max(Math.abs(dx), Math.abs(dy));
     for (let s = 1; s < steps; s++) {
       const k = Math.round(j + (dy * s) / steps) * n + Math.round(i + (dx * s) / steps);
-      if (!this.clears(k, this.height[p] + ((h - this.height[p]) * s) / steps)) return false;
+      if (!this.#clears(k, this.#height[p] + ((h - this.#height[p]) * s) / steps)) return false;
     }
     return true;
   }

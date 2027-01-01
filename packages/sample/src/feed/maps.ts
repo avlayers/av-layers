@@ -192,7 +192,7 @@ export function createMaps(outside: Outside, runs: Runs, weather: (version: Vers
 }
 export type Maps = ReturnType<typeof createMaps>;
 
-/** The convergence line. */
+/** The convergence lines, the first one strong. */
 const MEETING: Lines['lines'] = (
   [
     [
@@ -216,7 +216,7 @@ const MEETING: Lines['lines'] = (
       [47.2, 11.76]
     ]
   ] as const
-).map(line => ({ value: null, points: line.map(([lat, lon]) => xy(lat, lon)) }));
+).map((line, i) => ({ value: i ? 0 : 1, points: line.map(([lat, lon]) => xy(lat, lon)) }));
 /** Three isobars, 2 hPa apart, across the region. */
 function isobars(middle: number): Lines['lines'] {
   return [-2, 0, 2].map(step => ({

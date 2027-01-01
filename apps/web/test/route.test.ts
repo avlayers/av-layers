@@ -1,4 +1,5 @@
 /** Routes: the weather at every place on the way at the hour it is reached. */
+import { pull } from '../src/route/commands.ts';
 import { describe, expect, it, vi } from 'vitest';
 import { blank, LOADING, mapReading, ready, type Feed } from '@av/feed';
 import {
@@ -22,7 +23,7 @@ import * as files from '../src/dom/files.ts';
 import { mapStage } from '../src/map/stage.ts';
 import { briefCall } from '../src/route/brief.ts';
 import { flight, landsAt, reasonAt, routeNow, selectedPlace, timeAt, verdictAlong } from '../src/route/flight.ts';
-import { routeShot } from '../src/share/shot/route.ts';
+import { routeText } from '../src/share/text/route.ts';
 import {
   barNow,
   changed,
@@ -107,14 +108,15 @@ describe('the verdict', () => {
     const { points } = S.route;
     const [start, ...rest] = points;
     const moved: Pos = [start![0] + 9, start![1]];
-    Object.assign(S.route, { isDragged: true, history: [{ points, name: '' }], points: [moved, ...rest] });
+    pull([moved, ...rest]);
     await settle();
     expect(routeNow()).toMatchObject(UNCHECKED);
   });
   it('has the weather and the light of the minute that each place is flown', async () => {
     /* rain from 13:00 to 14:00, the value of 14:00 */
     const rainAt = (t: number): number => (t % 24 > 13 && t % 24 <= 14 ? 3 : 0);
-    const { stretches } = await fly(eachHour((hour, t) => calm(hour, { rain: rainAt(t) })));
+    // Two moments in the same sample quarter-hour can have different precipitation frames.
+    const { stretches } = await fly(withHours((hour, { t }) => hour && calm(hour, { rain: rainAt(t) })));
     expect(stretches.map(({ reason }) => reason === 'rain')).toEqual(stretches.map(({ t }) => rainAt(t) > 0));
     const starts = [12.25, 13, 13.5, 14.25].map(start => flight(line(), start)!.reason);
     expect(starts).toEqual([null, 'rain', 'rain', null]);
@@ -170,7 +172,7 @@ describe('the verdict', () => {
     };
     expect([
       await markWith(() => false),
-      await markWith((at, t) => isFarther(at) && t === NOON),
+      await markWith((at, t) => isFarther(at) && Math.round(t) === NOON),
       await markWith((_, t) => t > NOON)
     ]).toEqual(['ok', 'no', 'no']);
   });
@@ -357,7 +359,7 @@ it('withholds landing and post-stall times when headwind stops the wing', async 
     render();
     await settle();
     const [head, legs, goal] = [textOf('.head small')!, textsOf('.leg time'), textOf('[data-id="turn-3"] span')];
-    const [warns, shot] = [textsOf('.values button span'), routeShot()!.text];
+    const [warns, shot] = [textsOf('.values button span'), routeText()!];
     await go(`route-at:${Math.round(routeNow()!.metres * 0.6)}`);
     const slider = find('.route-side[role=slider]').getAttribute('aria-valuetext');
     const wing = [textOf('.values b'), slider, nameOf('[data-id=wing]'), selectedPlace()?.t];

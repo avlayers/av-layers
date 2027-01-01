@@ -1,13 +1,13 @@
+import { routeOpen } from '../app/exclusive-panels';
 import { loadVersions, type AppVersion } from '@av/versions';
-import { render, type ComponentChildren, type ComponentProps } from 'preact';
+import { createRef, render, type RefObject, type ComponentChildren, type ComponentProps } from 'preact';
 import { effect, useComputed } from '@preact/signals';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { PreviewApp } from '../app/create-preview-app';
 import { packsFailed, packsProgress } from '../app/pack-wiring';
 import type { PreviewCommands } from '../app/preview-commands';
 import { offlineFixture } from '../app/services';
 import { closeSnowglobe, openSnowglobe, snowglobeOpen } from '../app/snowglobe-state';
-import { routeOpen } from '../app/route-wiring';
 import { PeekButton } from '../features/controls/peek-button';
 import { DayViewSwitch } from '../features/point/day-view-switch';
 import { ModelPicker } from '../features/controls/model-picker';
@@ -41,8 +41,13 @@ import './shell.css';
 
 /** Mount the first view once its code and styles are ready. */
 export function mountApp(app: PreviewApp, root: HTMLElement) {
-  render(<App view={app.store.view} commands={app.commands} services={app.services} Example={app.Example} />, root);
-  return () => render(null, root);
+  const shortcuts = { help: createRef<() => void>(), search: createRef<() => void>() };
+  render(<App view={app.store.view} commands={app.commands} services={app.services} Example={app.Example} shortcuts={shortcuts} />, root);
+  return {
+    openHelp: () => shortcuts.help.current?.(),
+    openSearch: () => shortcuts.search.current?.(),
+    unmount: () => render(null, root)
+  };
 }
 
 /** The run's freshness for screen readers; its own component, so a notices change re-renders only this line. */
@@ -78,14 +83,15 @@ type OpenSheet = SheetId | { guideFrom: 'settings' | 'help' } | null;
 const WARM_MS = 1500;
 
 /**
- * Top right: north-up when the map is turned, launch search, where am I, Settings; with a mouse, zoom and Help. The `?` key presses
- * `#help-open` (shortcuts.ts). `loading` names the sheet whose code is still on its way.
+ * Top-right controls. Keyboard shortcuts and buttons share the same actions.
  */
-function TopRight({ view, commands, help, loading, onSettings, onHelp }: {
+function TopRight({ view, commands, help, loading, onSettings, onHelp, shortcuts }: {
+  shortcuts?: AppProps['shortcuts'];
   view: Pick<PreviewView, 'intent' | 'forecast' | 'location'>;
   commands: Pick<PreviewCommands, 'prepareSiteSearch' | 'findSites' | 'searchMarks' | 'locateForSearch' | 'openSite' | 'locate' | 'zoomIn' | 'zoomOut'>;
   help: boolean; loading: SheetId | null; onSettings: () => void; onHelp: () => void;
 }) {
+  useImperativeHandle(shortcuts?.help ?? null, () => onHelp, [onHelp]);
   const units = useComputed(() => view.intent.value.units).value;
   const mapReady = useComputed(() => view.forecast.value.mapReady).value;
   const mapFailed = useComputed(() => view.forecast.value.mapFailed).value;
@@ -104,7 +110,7 @@ function TopRight({ view, commands, help, loading, onSettings, onHelp }: {
           <Glyph id="orbit" width={23} height={23} />
         </button>
       </>}
-      <SiteSearch units={units} disabled={mapFailed} onPrepare={commands.prepareSiteSearch} onFind={commands.findSites} onMarks={commands.searchMarks} onLocate={commands.locateForSearch} onOpen={commands.openSite} />
+      <SiteSearch openRef={shortcuts?.search} units={units} disabled={mapFailed} onPrepare={commands.prepareSiteSearch} onFind={commands.findSites} onMarks={commands.searchMarks} onLocate={commands.locateForSearch} onOpen={commands.openSite} />
       <button class="locate rail-button glass" type="button" aria-label="Go to current location" aria-busy={busy} disabled={busy || mapFailed} onClick={commands.locate}>
         <Glyph id="locate" width={21} height={21} />
       </button>
@@ -159,7 +165,7 @@ const loadRibbon = () => importWithStyles(async () => (await import('../features
 const loadLoupe = () => importWithStyles(async () => (await import('./hour-loupe')).HourLoupe, 'hour-loupe');
 
 type PlaceCommands = ComponentProps<typeof PointCard>['commands'] & ComponentProps<typeof PointPanel>['commands']
-  & Pick<PreviewCommands, 'setPointViewMode' | 'selectFrameId' | 'setWind'>;
+  & Pick<PreviewCommands, 'setPointViewMode' | 'selectPointPanel' | 'selectFrameId' | 'setWind'>;
 
 /** The Place sheet: the point card as the glance and its Windgram, Sounding, Meteogram and Models as the charts, on one surface above the Clock. */
 function PlaceSheet({ view, commands, onLayers, onSnowglobe }: {
@@ -213,7 +219,12 @@ function PlaceSheet({ view, commands, onLayers, onSnowglobe }: {
   useEffect(() => {
     let undoThumb: (() => void) | undefined, undoDrag: (() => void) | undefined, live = true;
     void import('./thumb-switch').then(({ thumbSwitches }) => {
-      if (live && bar.current && thumbLayer.current) undoThumb = thumbSwitches(bar.current, thumbLayer.current);
+      if (live && bar.current && thumbLayer.current) undoThumb = thumbSwitches(bar.current, thumbLayer.current, choice => {
+        if (!view.point.peek().expanded) return false;
+        if (choice !== '1d' && choice !== '3d') return commands.selectPointPanel(choice);
+        commands.setPointViewMode?.(choice);
+        return view.intent.peek().pointViewMode === choice;
+      });
     }).catch(() => { /* no strip: the pills stay plain taps */ });
     void import('./sheet-drag').then(({ attachSheetDrag }) => {
       if (!live || !sheetRef.current) return;
@@ -237,7 +248,7 @@ function PlaceSheet({ view, commands, onLayers, onSnowglobe }: {
       });
     }).catch(() => { /* grip stays a tap fallback */ });
     return () => { live = false; undoThumb?.(); undoDrag?.(); };
-  }, [commands, view.point]);
+  }, [commands, view.point, view.intent]);
   return (
     <section ref={sheetRef} class="sh-place" aria-label="Place" hidden={!open} data-full={full ? '' : undefined}>
       <button type="button" class="sh-grip" aria-label={expanded ? 'Back to the summary' : 'Open the Windgram'} aria-expanded={expanded} onClick={toggle}>
@@ -292,6 +303,7 @@ function useSheets(view: Pick<PreviewView, 'overlay' | 'wind'>, wanted: boolean,
 }
 
 interface AppProps {
+  readonly shortcuts?: { help: RefObject<() => void>; search: RefObject<() => void> };
   readonly view: PreviewView;
   readonly commands: PreviewCommands;
   readonly services?: Pick<NonNullable<PreviewApp['services']>, 'sites'>;
@@ -303,7 +315,7 @@ interface AppProps {
  * right, peek at the left thumb, the wind column at the right thumb, and one bottom stack of Field dock, Place
  * sheet and Clock. The controllers find their hosts by the ids given here.
  */
-export function App({ view, commands, services, Example }: AppProps) {
+export function App({ view, commands, services, Example, shortcuts }: AppProps) {
   const [sheet, setSheet] = useState<OpenSheet>(null);
   const [versions, setVersions] = useState<readonly AppVersion[]>([]);
   const rootOpener = useRef<HTMLElement | null>(null);
@@ -350,7 +362,7 @@ export function App({ view, commands, services, Example }: AppProps) {
       <button type="button" id="forecast-here" class="sr-only-focusable" aria-keyshortcuts="F" onClick={() => commands.forecastAtCenter()}>Forecast at map centre</button>
       <div id="map" class="map" />
       <header id="topbar" class="topbar"><div class="topbar-row"><ModelPicker view={view} commands={commands} /></div><RouteButton forecast={view.forecast} onToggle={commands.toggleRoute} /></header>
-      <TopRight view={view} commands={commands} help={helpOpen} loading={loading} onSettings={() => openSheet('settings')} onHelp={helpOpen ? close : () => openSheet('help')} />
+      <TopRight shortcuts={shortcuts} view={view} commands={commands} help={helpOpen} loading={loading} onSettings={() => openSheet('settings')} onHelp={helpOpen ? close : () => openSheet('help')} />
       {snowglobe && Route3DV1 ? <Route3DV1 view={view} commands={commands} services={services} onClose={closeViewer} /> : null}
       <Bottom point={view.point}>
         <div class="sh-float">

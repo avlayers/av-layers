@@ -1,7 +1,7 @@
 import type { LayerId, XcPolarId, XcShapeMode, XcWindowMode } from '@av/contracts/layers';
 import type { ModelId } from '@av/contracts/publication';
 import type { DisplayUnits, GeoPoint, PointHorizon } from '@av/client';
-import type { PointViewMode, WindgramTheme } from '@av/windgram';
+import type { PointPanelView, PointViewMode, WindgramTheme } from '@av/windgram';
 import type { Site } from '../features/sites/site-catalog';
 import type { SearchMarks, SiteResultGroup } from '../features/sites/site-search';
 import type { WeatherChannelKey } from '../layers/channels';
@@ -78,6 +78,8 @@ export interface PreviewCommands {
   /** Resolves once the open point's series has loaded on `horizon`. */
   setPointHorizon(horizon: PointHorizon): Promise<void>;
   setPointViewMode?(mode: PointViewMode): void;
+  /** Switches an already open chart, returning whether it accepted the selection. */
+  selectPointPanel(view: PointPanelView): boolean;
   selectFrame(index: number, history: 'none' | 'push' | 'replace'): void;
   /** Selects the map's frame `id`; a frame off the map's timeline does nothing. */
   selectFrameId(id: string, history: 'none' | 'push' | 'replace'): void;
@@ -110,9 +112,11 @@ export interface PreviewCommands {
   togglePacks(): void;
   /** Retries offline downloads that stopped short. */
   retryPacks(): void;
+  /** Escape leaves one level, from full screen down to the map. */
+  backPoint(): void;
   closePoint(): void;
   /** Returns from the Windgram panel to its point card. */
-  collapsePoint?(): void;
+  collapsePoint(): void;
   /** Fills the screen with the open Windgram, or returns it to its card. */
   togglePointFull(): void;
   /** Opens or closes the day-wind ribbon for the active point. */

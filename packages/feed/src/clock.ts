@@ -11,6 +11,7 @@ export interface Clock {
   /** The state of an unknown time zone. The clock then has the one of the device. */
   readonly lack?: Reading<never>;
   readonly now: number;
+  /** Preserve sub-minute arrivals when sampling weather. Only the display clock rounds down to minutes. */
   ms(t: number): number;
   t(ms: number): number;
   /** The date of a day, counted from today, as `YYYY-MM-DD`. */
@@ -34,7 +35,7 @@ export function clockAt(zone: string, nowMs: number): Clock {
     now: t(nowMs),
     t,
     ms(at) {
-      const wall = first + Math.round((at * HOUR_MS) / MINUTE_MS) * MINUTE_MS;
+      const wall = first + Math.round(at * HOUR_MS);
       const guess = wall - nowOffset;
       const a = wall - aheadOf(guess, zone);
       const b = a === guess ? a : wall - aheadOf(a, zone);

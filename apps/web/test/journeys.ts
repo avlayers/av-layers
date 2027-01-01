@@ -230,12 +230,15 @@ export const JOURNEYS: Readonly<Record<string, Gate>> = {
     ]
   },
   'Reality, share and fly': {
-    'How does the group get it?': [ELFER, press('Share', 'A picture and a link with place, hour and limits', /^Link$/)],
+    'How does the group get it?': [
+      ELFER,
+      press('Share', 'A link with place, hour and limits in words, and the place in a maps app', /^Link$/)
+    ],
     'What does somebody see who gets my link?': [
       move(
         'Link in a chat',
         '?site=47.09860,11.32430&sent=2026-08-13T06:00:00Z',
-        'Verdict, picture, hours and limits, before the map loads',
+        'Verdict, picture, hours and limits, before the map loads, and the launch in a maps app',
         /^Elfer/
       ),
       press('Open the map', 'The launch on the map', /^Elfer: In limits/)
@@ -253,7 +256,7 @@ export const JOURNEYS: Readonly<Record<string, Gate>> = {
     'Where does the driver meet me?': [
       ...DRAW,
       press('Share'),
-      press('Pickup', 'Landing, time and directions', /^Directions$/)
+      press('Pickup', 'Landing, time and directions', /^Directions in /)
     ]
   }
 };

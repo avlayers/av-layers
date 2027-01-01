@@ -1,5 +1,4 @@
 /** Commands of the route pane. */
-import { valueOf } from '@av/feed';
 import {
   between,
   distance,
@@ -10,10 +9,8 @@ import {
   metresTo,
   placeOn,
   ROUTE_SPEEDS,
-  routeLine,
   withoutRepeats,
   xNear,
-  xy,
   type Pos,
   type Spot
 } from '@av/pilot';
@@ -22,16 +19,19 @@ import {
   act,
   assign,
   beforeDraw,
+  cancelRouteDrag,
   closeRelief,
   define,
+  showSection,
   format,
   hasRouteBelow,
+  inPane,
   isSameLine,
   isSamePlace,
   isWide,
   keepRoute,
   keptRoute,
-  middle,
+  flightOrigin,
   named,
   NO_SCHEDULE,
   openRoute,
@@ -43,26 +43,23 @@ import {
   S,
   selectTurn,
   showLine,
-  timeOf,
+  stopPlay,
   toast,
   type Extent,
-  type RouteStep,
   type SavedRoute
 } from '@av/state';
 import { DIAL_PX, inSteps, rollback, slider } from '../dom/touch.ts';
-import { flyTo, inSight, isFlying } from '../map/camera.ts';
+import { inSight, isFlying } from '../map/camera.ts';
 import { launchesInView } from '../map/launches.ts';
 import { nameOfLine } from '../map/near.ts';
 import { hidesMap } from '../parts/pane/index.ts';
 import { requestPlace } from '../places/open.ts';
 import { hasSelection, inViewRoute, isOnScreenLine } from './selection.ts';
 import { forgetDays } from './days.ts';
-import { remember, restore, UNDO } from './history.ts';
-import { reliefOf, routeSpeedNow, selectedPlace, wingNow } from './flight.ts';
+import { lineNow, rememberLine, rememberTiming, removeSaved, restore, UNDO } from './history.ts';
+import { flightKey, routeSpeedNow, selectedTools, wingNow } from './flight.ts';
 import { moveWing } from './wing.ts';
 
-/** Scale of the map at the start of a glide, px per unit. */
-const AT_GLIDE = 1.5;
 type View = { readonly x: number; readonly y: number; readonly k: number };
 let settledExtent: Extent | null = null;
 let routeUnder: {
@@ -82,6 +79,7 @@ const isSameUnder = (u: NonNullable<typeof routeUnder>): boolean =>
   S.requested === null &&
   S.paneHistory.length === u.depth;
 beforeDraw(() => {
+  if (S.route.beforeDrag && inPane() !== 'route') cancelRouteDrag();
   if (S.pane === 'route') {
     const top = S.paneHistory.at(-1);
     routeUnder = top
@@ -110,7 +108,7 @@ beforeDraw(() => {
 
 /* ---- the line ---- */
 /** Replaces the line `from`. The wing goes to the nearest place on the new one. */
-function lay(points: readonly Pos[], { points: prev, along }: Pick<RouteStep, 'points' | 'along'>): void {
+function lay(points: readonly Pos[], { points: prev, along }: Pick<typeof S.route, 'points' | 'along'>): void {
   const wing =
     along !== null && points.length > 1 ? metresTo(points, placeOn(prev, along), { metres: along, within: 0 }) : null;
   assign(S.route, { points, controlled: undefined, along: wing, given: S.route.given && points.length === 1 });
@@ -122,7 +120,8 @@ function checkSendable(line: readonly Pos[]): boolean {
 }
 export function beginTask(points: readonly Pos[]): boolean {
   if (!checkSendable(points)) return false;
-  remember({ t: S.t });
+  cancelRouteDrag();
+  rememberLine('task');
   forgetDays();
   return true;
 }
@@ -130,7 +129,7 @@ const hasLinked = (): boolean => !!(S.route.legSpeeds || S.route.suggestedMode);
 function detachNow() {
   const { speed, overGround } = routeSpeedNow();
   if (hasLinked()) {
-    remember();
+    rememberTiming();
     assign(S.route, { speed, overGround, ...NO_SCHEDULE });
   }
   return { speed, overGround };
@@ -139,11 +138,12 @@ const worldShift = (a: readonly Pos[], b: readonly Pos[]): number =>
   a[0] && b[0] ? xNear(b[0][0], a[0][0]) - b[0][0] : 0;
 function applyLine(points: readonly Pos[], clear?: boolean, controlled?: SavedRoute['controlled']): 0 | 1 | 2 {
   const line = withoutRepeats(points);
+  cancelRouteDrag();
   if (!checkSendable(line)) return 0;
   const diff = (clear && controlled !== S.route.controlled) || !isSameLine(line, S.route.points);
   const dirty = S.route.own !== null || hasLinked();
   if (diff || (clear && dirty)) {
-    remember();
+    rememberLine(dirty ? 'plan' : 'line');
     if (clear || dirty) assign(S.route, { ...ownSpeed(S), own: null, ...NO_SCHEDULE });
     S.map.x += worldShift(line, points);
     lay(line, S.route);
@@ -154,13 +154,13 @@ function applyLine(points: readonly Pos[], clear?: boolean, controlled?: SavedRo
 /** Shows a line while it is dragged, keeping it in the drag's world copy until `settle`. */
 export function pull(points: readonly Pos[]): void {
   const line = withoutRepeats(points);
+  S.route.beforeDrag ??= lineNow();
   const shift = worldShift(points, line);
-  lay(shift ? line.map(([x, y]): Pos => [x + shift, y]) : line, S.route.history.at(-1) ?? S.route);
+  lay(shift ? line.map(([x, y]): Pos => [x + shift, y]) : line, S.route.beforeDrag);
 }
-/** Ends a drag that began with `remember`: one step for undo. */
+/** Reapply the final line to the committed route as one ordinary edit. */
 export function settle(points: readonly Pos[]): void {
-  restore();
-  applyLine(points);
+  if (applyLine(points)) S.route.selected = null;
 }
 /** A tap this close to a launch selects the launch, m; less on a closer map. */
 const SNAP_M = 700;
@@ -230,20 +230,18 @@ define({
     }
   },
   'route-from'() {
-    /* the open place, also while its forecast is loading */
-    const { lat, lon } = middle();
-    const start = xy(lat, lon);
+    const start = flightOrigin();
     if (S.route.points.length > 1 && isSamePlace(S.route.points[0]!, start)) openRoute();
     else {
       replaceRoute([start], true);
       S.route.given = true;
-      S.page = 'xc';
+      showSection('xc');
     }
   },
   'route-page'(id) {
     const next = !id || S.page === id ? null : named(ROUTE_PAGES, id);
     if (next === 'xc' && S.page !== 'xc') resetOffScreenRoute();
-    S.page = next;
+    showSection(next);
   },
   'route-set': line =>
     replaceRoute(
@@ -259,18 +257,14 @@ define({
     const { page } = S;
     replaceRoute(route.points, true, route.controlled);
     /* the wide layout has room for the list too, so the next one is a click away */
-    if (isWide()) S.page = page;
+    if (isWide()) showSection(page);
   },
   'route-keep'() {
     const { points } = S.route;
     if (points.length > 1) keepRoute(points, nameOfLine(points));
   },
   'route-forget'(id) {
-    const route = savedById(id);
-    if (!route) return;
-    remember({ removed: route });
-    S.routes = S.routes.filter(one => one !== route);
-    toast('trash', 'Route removed', UNDO);
+    if (removeSaved(id)) toast('trash', 'Route removed', UNDO);
   },
   /** The pencil needs the flat map. */
   'route-draw'() {
@@ -278,15 +272,7 @@ define({
     if (S.route.drawing) closeRelief();
   },
   'route-undo'() {
-    if (S.route.isDragged) return;
-    if (S.message?.undo === UNDO) S.message = null;
-    const { removed } = restore() ?? {};
-    if (removed) {
-      const exists = S.routes.some(
-        r => r.id === removed.id || (r.controlled === removed.controlled && isSameLine(r.points, removed.points))
-      );
-      if (!exists) S.routes = [removed, ...S.routes];
-    } else if (!S.route.points.every(inSight)) showLine();
+    if (restore() === 'line' && !S.route.points.every(inSight)) showLine();
   },
   'route-loop'() {
     const { points } = S.route;
@@ -296,7 +282,7 @@ define({
   'route-clear'() {
     applyLine([], true);
     selectTurn(null);
-    S.page = null;
+    showSection(null);
   },
   'route-ground'() {
     S.route.overGround = !detachNow().overGround;
@@ -305,7 +291,7 @@ define({
   'route-pick'(index) {
     const isSame = index === '' || S.route.selected === Number(index);
     selectTurn(isSame ? null : Number(index));
-    if (!isSame) S.page = null;
+    if (!isSame) showSection(null);
   },
   /** Adds a turnpoint in the middle of a leg. */
   'route-bend'(leg) {
@@ -324,25 +310,27 @@ define({
     selectTurn(null);
   },
   'route-glide'() {
-    const place = selectedPlace();
-    if (!place) return;
-    const { at, z } = place;
-    const t = place.t ?? timeOf('route');
-    const base = routeLine([at])[0]!;
-    const ground = valueOf(reliefOf(S.route.points))?.at(...at) ?? null;
-    const h = z === null || ground === null ? UNKNOWN_HEIGHT : Math.max(0, Math.round(z - ground));
-    act(`glide-from:${placeText(base)};${h};${t}`);
-    flyTo(base, AT_GLIDE);
+    const { glide } = selectedTools();
+    if (!glide) return;
+    stopPlay();
+    const { t, route } = S;
+    const { along } = route;
+    const flight = flightKey(route.points);
+    act(
+      `glide-from:${placeText(glide.at)};${glide.height ?? UNKNOWN_HEIGHT};${glide.ms}`,
+      () => S.t === t && S.route.along === along && flightKey(S.route.points) === flight
+    );
   },
   /** Moves the wing to a distance from the start, m. */
   'route-at': metres => moveWing(Number(metres)),
   /** The windgram at the selected place, at the hour and the height of the wing there. */
   'route-here'() {
-    const place = selectedPlace();
-    if (!place) return;
-    const { at, z } = place;
-    const t = place.t ?? timeOf('route');
-    requestPlace(latLon(at), { t, page: 'windgram', ...(z !== null && { aloft: z }) });
+    const { forecast } = selectedTools();
+    if (!forecast) return;
+    const { at, z, ms } = forecast;
+    const place = latLon(at);
+    const arrival = { place, ms };
+    requestPlace(place, { arrival, page: 'windgram', ...(z !== null && { aloft: z }) });
   }
 });
 /** A tap changes the kind of the speed, a drag sideways the speed. */

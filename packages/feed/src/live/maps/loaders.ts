@@ -40,6 +40,7 @@ interface WindHeights extends WindUse {
 export function createLoaders({ baseUrl, cache, budget, fetchImpl, request, coalesceSpans }: TileServer) {
   const server = {
     cache,
+    packRows: true,
     ...(budget && { budget }),
     ...(fetchImpl && { fetchImpl }),
     ...(request && { request }),

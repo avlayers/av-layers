@@ -12,7 +12,7 @@ import { Safe } from '../parts/Safe.tsx';
 import { Waiting } from '../parts/Waiting.tsx';
 import { TimeBar } from '../timebar/TimeBar.tsx';
 import { Credit } from '../map/Credit.tsx';
-import { centreView } from '../map/middle.ts';
+import { useCentre } from '../map/middle.ts';
 import { Signal } from './Signal.tsx';
 import { SettingsButton } from './SettingsButton.tsx';
 
@@ -115,7 +115,7 @@ function Panel(layout: Layout) {
 export function Phone() {
   const pane = inPane();
   const layout = { pane, view: paneView(pane), rows: buttonRows(), in3d: isIn3d() };
-  const Centre = centreView();
+  const Centre = useCentre();
   return (
     <>
       <Signal />

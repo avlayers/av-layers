@@ -1,5 +1,7 @@
 /** The air over a place: `Hour` → `read` (the air of one hour) → `readDay` (layers and events). Without network, DOM and design. */
 export {
+  atTime,
+  weatherOf,
   NO_DATA,
   NO_GUSTS,
   topOf,

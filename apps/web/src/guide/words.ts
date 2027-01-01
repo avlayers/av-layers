@@ -232,7 +232,7 @@ export const LAYER: Readonly<Record<Colour, Entry>> = {
 };
 export const HATCHED: Entry = ['No data'];
 export const XC_HAZARD: Entry = ['XC hazard: strong wind, gusts, rain, storm or low cloud'];
-export const MEETING: Entry = ['Winds meet near the ground: rising air', 'Not with GFS'];
+export const MEETING: Entry = ['Winds meet near the ground: rising air', 'Bold: strong. Not with GFS'];
 export const WIND = {
   speeds: 'Wind speed at each barb',
   numbers: 'Value at that point',

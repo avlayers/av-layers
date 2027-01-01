@@ -5,12 +5,15 @@ import {
   heldTo,
   hourAtOffset as hourAt,
   hourOf,
+  isInDay,
+  lightHours,
   nearestHour,
   offsetOf as offsetIn,
   wholeHour as wholeIn,
   type Clock
 } from '@av/feed';
-import { clamp } from '@av/air/math';
+import type { LatLon } from '@av/pilot';
+import { clamp, HOUR_MS } from '@av/air/math';
 
 const hoursFrom = (first: number, last: number): readonly number[] =>
   Array.from({ length: last - first + 1 }, (_, i) => first + i);
@@ -37,22 +40,22 @@ export function isOnBar(t: number): boolean {
   return day >= 0 && day < DAYS;
 }
 export const heldToDay = (hour: number): number => heldTo(hours, hour);
-/**
- * A time with the same weather as `t`. Between two full hours the rain is that of the later one, and the air that of the nearest one, so the
- * weather changes only at full and at half hours.
- */
-export const weatherTime = (t: number): number => {
-  const hour = Math.floor(t);
-  if (t === hour) return t;
-  return t - hour < 0.5 ? hour + 0.25 : hour + 1;
-};
 /** A time, limited to the days and the daytime of the time bar. */
 const heldToBar = (t: number): number => clamp(dayOf(t), 0, DAYS - 1) * 24 + heldToDay(hourOf(t));
+/** UTC forecast represented by a local hour, with the later UTC hour at half past. */
+export const forecastHourMs = (clock: Clock, t: number): number =>
+  Math.round(clock.ms(nearestHour(t)) / HOUR_MS) * HOUR_MS;
+const forecastTime = (clock: Clock, ms: number): number => Math.ceil(clock.t(ms) - 0.5);
+/** Arrival forecasts must fit the destination time bar without changing the forecast hour. */
+export function canShowForecast(place: LatLon, clock: Clock, ms: number): boolean {
+  const t = forecastTime(clock, ms);
+  return isOnBar(t) && isInDay(lightHours(place, clock), hourOf(t)) && forecastHourMs(clock, t) === ms;
+}
 /**
  * The time on the time bar for a moment: the hour with its forecast, or exact. Forecasts have full UTC hours, which are at half past in some
  * zones. The hour before has the forecast of half past.
  */
-export const roundedHour = (clock: Clock, ms: number): number => heldToBar(Math.ceil(clock.t(ms) - 0.5));
+export const roundedHour = (clock: Clock, ms: number): number => heldToBar(forecastTime(clock, ms));
 export const exactHour = (clock: Clock, ms: number): number => heldToBar(clock.t(ms));
 /** The nearest hour on the time bar, as an hour of its day. */
 export const barHour = (t: number): number => heldToDay(nearestHour(hourOf(t)));

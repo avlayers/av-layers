@@ -1,14 +1,12 @@
-/** Airspace and convergence lines. */
+/** Airspace fills and borders. */
 import { bordersOf, valueOf, type Airspace } from '@av/feed';
-import { strokeOn, trace, type Stage } from '@av/map';
+import { trace, type Stage } from '@av/map';
 import type { Pos } from '@av/pilot';
 import { perObject } from '@av/air/cache';
-import { S, shownLayer, viewBox, viewFeed } from '@av/state';
+import { shownLayer, viewBox, viewFeed } from '@av/state';
 import { drawn, mapStyle, type MapStyle } from '@av/tokens';
-import { linesReading } from './fields.ts';
 import { isDarkMap } from '../paint/look.ts';
 
-type Screen = readonly [x: number, y: number];
 interface Shape {
   readonly area: Path2D;
   readonly border: Path2D;
@@ -30,7 +28,7 @@ export const airspaceInks = (): MapStyle['airspace'] =>
 const LOW_M = 1000;
 const lookOf = ({ floor }: Airspace) => (floor.metres < LOW_M ? drawn.zone.low : drawn.zone.high);
 export function drawAirspace(stage: Stage): void {
-  const zones = S.map.airspace ? (valueOf(viewFeed().airspace(viewBox())) ?? []) : [];
+  const zones = valueOf(viewFeed().airspace(viewBox())) ?? [];
   if (!zones.length) return;
   const inks = airspaceInks();
   const { edge } = drawn.zone;
@@ -57,31 +55,4 @@ export function drawAirspace(stage: Stage): void {
       stroke(zone, color, width);
     }
   });
-}
-
-/** A smooth line with the points as its control points. */
-function traceSmooth(c: CanvasRenderingContext2D, line: readonly Screen[]): void {
-  c.beginPath();
-  line.forEach(([x, y], i) => {
-    const before = line[i - 1];
-    if (before) c.quadraticCurveTo(...before, (before[0] + x) / 2, (before[1] + y) / 2);
-    else c.moveTo(x, y);
-  });
-  c.lineTo(...line.at(-1)!);
-}
-export function drawConvergence(stage: Stage): void {
-  const lines = (S.map.meeting && valueOf(linesReading('meeting'))?.lines) || [];
-  if (!lines.length) return;
-  const c = stage.sheet('lines');
-  c.save();
-  c.lineCap = 'round';
-  for (const { points } of lines) {
-    if (!points.length) continue;
-    traceSmooth(
-      c,
-      points.map(at => stage.at(...at))
-    );
-    strokeOn(c, drawn.convergence);
-  }
-  c.restore();
 }

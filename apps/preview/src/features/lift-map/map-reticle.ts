@@ -34,6 +34,8 @@ interface ReticleOptions {
 }
 
 export interface MapReticle {
+  /** The painted sample while the ring is visible, including a turn about its anchor. */
+  readonly at: { lat: number; lon: number } | null;
   /** Repaints with the picture under the reticle, which may have changed. */
   refresh(): void;
   /** The pilot changed the hour: shows the reticle as a pan does, so its arrow follows the scrub. */
@@ -176,6 +178,7 @@ export function installMapReticle(map: Map, options: ReticleOptions): MapReticle
   map.on('move', onMove);
   map.on('moveend', onMoveEnd);
   return {
+    get at() { return at; },
     refresh() {
       if (!root.hidden) schedule();
       else if (wanted && options.enabled()) show();
