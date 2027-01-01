@@ -8,7 +8,8 @@ import { changed, feed, NOON, open, pass, settle, use } from './app.ts';
 /** The hours at which the field of the layer is read, in the clock of the app, while `loads` holds each hour it returns loading for. */
 async function asked(
   loads: (t: number) => boolean,
-  fails: (t: number) => boolean = () => false
+  fails: (t: number) => boolean = () => false,
+  doors: Partial<Feed> = {}
 ): Promise<() => number[]> {
   const hours = new Set<number>();
   const field: Feed['field'] = (id, ms, ...how) => {
@@ -19,7 +20,7 @@ async function asked(
     return loads(t) && t !== NOON && t !== NOON - 1 ? LOADING : feed.field(id, ms, ...how);
   };
   await open('layer:climb');
-  use(changed({ field }));
+  use(changed({ field, ...doors }));
   S.t = NOON;
   await settle();
   S.t = NOON - 1;
@@ -30,28 +31,28 @@ async function asked(
   return () => [...hours].toSorted((a, b) => a - b);
 }
 describe('the hours ahead', () => {
-  it('take turns nearest first: forward, back, the same hour on another day', async () => {
+  it('take turns nearest first: forward, the same hour on another day, back from the second turn', async () => {
     await open();
-    const order = hoursAround(NOON, 1, FREE_REACH.days);
-    expect(order.slice(0, 6)).toEqual([
+    const order = hoursAround(NOON, 1, 1, FREE_REACH.days);
+    expect(order.slice(0, 7)).toEqual([
       ['forward', NOON + 1],
-      ['back', NOON - 1],
       ['days', NOON + 24],
       ['forward', NOON + 2],
-      ['back', NOON - 2],
-      ['days', NOON + 48]
+      ['days', NOON + 48],
+      ['back', NOON - 1],
+      ['forward', NOON + 3],
+      ['days', NOON + 72]
     ]);
-    expect(hoursAround(NOON + 24, -1, 2).filter(([queue]) => queue === 'days')).toEqual([
-      ['days', NOON],
-      ['days', NOON + 48]
-    ]);
+    const days = (step: 1 | -1, dayStep: 1 | -1, count: number) =>
+      hoursAround(NOON + 24, step, dayStep, count).flatMap(([queue, h]) => (queue === 'days' ? [h] : []));
+    expect([days(-1, -1, 2), days(-1, 1, 1)]).toEqual([[NOON, NOON + 48], [NOON + 48]]);
   });
   it('load only the next hour until time and the map are still, then two at a time', async () => {
     const hours = await asked(() => true);
     expect(hours()).toEqual([NOON + 1]);
     await pass(SETTLE_MS);
     await settle();
-    expect(hours()).toEqual([NOON - 1, NOON + 1, NOON + 24]);
+    expect(hours()).toEqual([NOON + 1, NOON + 24]);
   });
   it('count only hours that have to load', async () => {
     const hours = await asked(t => t === NOON + 1);
@@ -70,9 +71,19 @@ describe('the hours ahead', () => {
   });
   it('are one at a time on a mobile link', async () => {
     Object.assign(navigator, { connection: { type: 'cellular' } });
-    const hours = await asked(() => true);
+    try {
+      const hours = await asked(() => true);
+      await pass(SETTLE_MS);
+      await settle();
+      expect(hours()).toEqual([NOON + 1]);
+    } finally {
+      Reflect.deleteProperty(navigator, 'connection');
+    }
+  });
+  it('do not load offline', async () => {
+    const hours = await asked(() => true, undefined, { online: false });
     await pass(SETTLE_MS);
     await settle();
-    expect(hours()).toEqual([NOON + 1]);
+    expect(hours()).toEqual([]);
   });
 });

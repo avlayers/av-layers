@@ -3,7 +3,7 @@
  * request is repeated while the answer is read, with longer and longer pauses. Answers that are not read for a while are removed, and
  * their requests are cancelled.
  */
-import { blank, isBlank, LOADING, ready, type Blank, type Reading } from '../reading.ts';
+import { blank, isBlank, lackOf, LOADING, ready, type Blank, type Reading } from '../reading.ts';
 import { waitMs as pause } from '../retry.ts';
 import {
   beginLoad,
@@ -31,8 +31,6 @@ const PAUSES = [2000, 5000, 15_000, 30_000, 60_000] as const;
 const PREPARING_RETRY_MS = 30_000;
 /** Pause before a request for which the client had no room, ms. */
 const FULL_MS = 200;
-/** Answers loaded ahead redraw the screen at most this often, ms: they are not on it. */
-const AHEAD_NOTIFY_MS = 250;
 
 /** A programming error, as opposed to a failed request. */
 const isProgrammingError = (error: unknown): boolean =>
@@ -74,7 +72,6 @@ export class RequestCache {
   #aheadPass: number | null = null;
   /** The latest pass of `ahead`. */
   #pass = NaN;
-  #aheadTimer: ReturnType<typeof setTimeout> | undefined;
   readonly #lost = { any: 0, room: 0 };
   /** `clock` counts ms and never goes back, also if the clock of the device is changed. */
   constructor(isOnline = (): boolean => true, clock = (): number => performance.now()) {
@@ -100,7 +97,7 @@ export class RequestCache {
   /**
    * Reads answers ahead of the screen for a `pass` of loading ahead. They are hidden: a prefetch does not repeat them, and they make no room for
    * themselves. Their loads come after those of the screen, and a new pass cancels them. Once loaded they are kept for 30 s after their last pass,
-   * and during the pass. A failed one is not started again here: the screen starts it when it shows it.
+   * and during the pass. A failed one is tried again in the next pass, or at once when the screen shows it.
    */
   ahead<T>(read: () => T, pass: number): T {
     const before = this.#aheadPass;
@@ -115,13 +112,6 @@ export class RequestCache {
   /** Answers loaded ahead that were removed once complete: all of them, and those removed to make room. */
   get aheadLost(): { readonly any: number; readonly room: number } {
     return { ...this.#lost };
-  }
-  #notifyAhead(): void {
-    if (this.#disposed || this.#aheadTimer) return;
-    this.#aheadTimer = setTimeout(() => {
-      this.#aheadTimer = undefined;
-      this.notify();
-    }, AHEAD_NOTIFY_MS);
   }
 
   /**
@@ -180,14 +170,14 @@ export class RequestCache {
     const found = entries.get(key);
     /* all launches of a wide view read the same runs in one draw */
     if (found?.lastRead === now && !found.failures && !this.#prefetched && !isAhead) return found.reading as Reading<T>;
-    const held = found && !isAhead ? inFront(found) : found;
+    const held = found && !isAhead && !this.#prefetched ? inFront(found) : found;
     /* the reads of `prefetch` and `ahead` do not count, because their answers are not visible */
     const entry: Entry = Object.assign(held ?? unread(), {
       load: load as Load<unknown>,
       options: options as ReadOptions<unknown>
     });
     if (isAhead) [entry.keptAt, entry.keptPass] = [this.#clock(), pass];
-    else if (!this.#prefetched) entry.lastRead = now;
+    else if (!this.#prefetched) [entry.lastRead, entry.keptAt] = [now, -Infinity];
     entries.delete(key);
     entries.set(key, entry);
     this.#prefetched?.add(entry);
@@ -195,10 +185,11 @@ export class RequestCache {
     return entry.reading as Reading<T>;
   }
 
-  /** Starts a load that is due. A failure is not tried again ahead: the screen does that when it shows it. */
+  /** Starts a load that is due. Ahead, a failure on the screen waits for its pause, and one ahead for the next pass. */
   #start(kind: Kind, key: string, entry: Entry, due: boolean): void {
     const isAhead = this.#aheadPass !== null;
-    if (entry.running || this.#disposed || (isAhead && entry.failures) || !due) return;
+    const isHeld = isAhead && entry.failures > 0 && (!entry.isAhead || entry.failedPass === this.#aheadPass);
+    if (entry.running || this.#disposed || isHeld || !due) return;
     beginLoad(entry, isAhead);
     entry.running = this.#load(kind, key, entry).finally(() => {
       entry.running = null;
@@ -269,7 +260,7 @@ export class RequestCache {
   retry(): void {
     for (const entry of this.#allEntries()) {
       if (!entry.failures) continue;
-      entry.retryAt = 0;
+      [entry.retryAt, entry.failedPass] = [0, NaN];
       entry.reading = entry.reading.state === 'ready' ? ready(entry.reading.value, LOADING) : LOADING;
     }
     this.notify();
@@ -327,8 +318,6 @@ export class RequestCache {
     this.#notifyTimer = undefined;
     clearTimeout(this.#retryTimer);
     this.#retryTimer = undefined;
-    clearTimeout(this.#aheadTimer);
-    this.#aheadTimer = undefined;
     this.#listeners.clear();
     for (const { controller, reading, options } of this.#allEntries()) {
       controller.abort();
@@ -385,8 +374,8 @@ export class RequestCache {
           return;
         }
         entry.reading = reading;
-        if (this.#isNeeded(entry)) this.notify();
-        else this.#notifyAhead();
+        /* parts of answers off the screen draw nothing */
+        if (this.#isNeeded(entry) || lackOf(reading)?.state !== 'loading') this.notify();
       };
       releaseSlot = await kind.limiter?.take(signal, () => entry.lastRead);
       const value = await onceSent(signal, () => {
@@ -422,8 +411,8 @@ export class RequestCache {
     entry.reading = entry.reading.state === 'ready' ? ready(entry.reading.value, problem) : problem;
     /* a failure off the screen waits for nothing: the screen starts it again when it shows it */
     if (entry.isAhead && !this.#isNeeded(entry)) {
-      entry.retryAt = 0;
-      this.#notifyAhead();
+      [entry.retryAt, entry.failedPass] = [0, entry.keptPass];
+      this.notify();
       return;
     }
     const waitMs = problem.preparing ? PREPARING_RETRY_MS : PAUSES[Math.min(entry.failures - 1, PAUSES.length - 1)]!;

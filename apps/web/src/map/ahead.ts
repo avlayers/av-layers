@@ -49,8 +49,11 @@ const AT_ONCE = { free: 2, metered: 1 };
 export const SETTLE_MS = 300;
 type Queue = keyof Reach;
 
-/** The hours to load, nearest first, taking turns: forward, back, the same hour on another day. */
-export function hoursAround(t: number, step: Step, days: number): readonly (readonly [Queue, number])[] {
+/**
+ * The hours to load, nearest first, taking turns: forward, the same hour on another day, back. Pilots step back least, so back starts after the
+ * first turn. Days follow the side of the last change of day.
+ */
+export function hoursAround(t: number, step: Step, dayStep: Step, days: number): readonly (readonly [Queue, number])[] {
   const chain = (to: Step): number[] => {
     const hours: number[] = [];
     for (let h = nextHour(t, to); h !== null && hours.length < 24; h = nextHour(h, to)) hours.push(h);
@@ -58,7 +61,7 @@ export function hoursAround(t: number, step: Step, days: number): readonly (read
   };
   const day = dayOf(t);
   const onBar = weekDays(day);
-  const others = [step, -step].flatMap(side =>
+  const others = [dayStep, -dayStep].flatMap(side =>
     Array.from({ length: days }, (_, i) => day + side * (i + 1)).filter(other => onBar.includes(other))
   );
   const queues: Readonly<Record<Queue, readonly number[]>> = {
@@ -67,9 +70,13 @@ export function hoursAround(t: number, step: Step, days: number): readonly (read
     days: others.slice(0, days).map(other => other * 24 + barHour(t))
   };
   const order: [Queue, number][] = [];
-  for (let i = 0; i < 24; i++)
-    for (const queue of ['forward', 'back', 'days'] as const) {
-      const h = queues[queue][i];
+  for (let i = 0; i <= 24; i++)
+    for (const [queue, at] of [
+      ['forward', i],
+      ['days', i],
+      ['back', i - 1]
+    ] as const) {
+      const h = queues[queue][at];
       if (h !== undefined) order.push([queue, h]);
     }
   return order;
@@ -77,6 +84,7 @@ export function hoursAround(t: number, step: Step, days: number): readonly (read
 
 let before = NaN;
 let step: Step = 1;
+let dayStep: Step = 1;
 /** The map and the layers that load ahead, and the hour they are around. */
 let view = '';
 let hour = NaN;
@@ -92,10 +100,11 @@ let inFlight: readonly number[] = [];
 let hasEnded = false;
 /** Hours loaded ahead that were removed since, as last seen. */
 let lost = { any: 0, room: 0 };
-/** Share of the reach in use: it halves each time the screen needs the memory, and grows back after a pass that loses nothing. */
+/** Share of the reach in use: it halves each time the screen needs the memory, and doubles once in a later pass that loads all it can. */
 let share = 1;
 let grownIn = 0;
 
+const reachNow = (): Reach => (isMeteredLink() ? METERED_REACH : FREE_REACH);
 const sameValues = (a: readonly unknown[], b: readonly unknown[]): boolean =>
   a.length === b.length && a.every((value, i) => value === b[i]);
 const readAhead = (t: number): readonly Reading<unknown>[] => viewFeed().ahead(() => readMap(t), pass);
@@ -105,9 +114,10 @@ export function lookAhead(): void {
   const t = mapHour();
   if (t !== before) {
     step = t < before ? -1 : 1;
+    if (dayOf(t) !== dayOf(before)) dayStep = step;
     before = t;
   }
-  if (isSavingData() || isMapMoving()) return;
+  if (isSavingData() || isMapMoving() || !viewFeed().online) return stop();
   const layer = shownLayer();
   const wanted = [...viewBox(), S.model, layer, layer === 'xc' ? xcKey() : '', heightKey(), ...drawnOverlays()].join();
   const screen = readMap();
@@ -126,12 +136,12 @@ export function lookAhead(): void {
     /* a moving map draws again on its own */
     settleTimer = setTimeout(() => isMapMoving() || render(), SETTLE_MS);
     /* what still loads for the hours around this one goes on */
-    const around = new Set(hoursAround(t, step, FREE_REACH.days).map(([, h]) => h));
+    const around = new Set(hoursAround(t, step, dayStep, reachNow().days).map(([, h]) => h));
     inFlight = keep.filter(h => around.has(h));
     for (const h of inFlight) loaded.add(h);
   }
   const now = viewFeed().aheadLost;
-  if (now.room !== lost.room) share = Math.max(share / 2, 1 / FREE_REACH.forward);
+  if (now.room !== lost.room) [share, grownIn] = [Math.max(share / 2, 1 / FREE_REACH.forward), pass];
   if (now.any !== lost.any) done.clear();
   lost = now;
   if (!isComplete) {
@@ -140,15 +150,19 @@ export function lookAhead(): void {
   }
   if (!hasEnded) walk(t, performance.now() - changedAt >= SETTLE_MS);
 }
+/** What loads ahead for a view that is left stops, and starts again once it rests. */
+function stop(): void {
+  if (view) viewFeed().ahead(() => null, ++pass);
+  [view, inFlight] = ['', []];
+}
 function walk(t: number, isSettled: boolean): void {
-  const isMetered = isMeteredLink();
-  const reach = isMetered ? METERED_REACH : FREE_REACH;
-  const most = isMetered ? AT_ONCE.metered : AT_ONCE.free;
+  const reach = reachNow();
+  const most = reach === METERED_REACH ? AT_ONCE.metered : AT_ONCE.free;
   const used: Record<Queue, number> = { forward: 0, back: 0, days: 0 };
   const seen: Record<Queue, number> = { forward: 0, back: 0, days: 0 };
   const loading: number[] = [];
   let isFirst = true;
-  for (const [queue, h] of hoursAround(t, step, reach.days)) {
+  for (const [queue, h] of hoursAround(t, step, dayStep, reach.days)) {
     const limit = Math.floor(reach[queue] * share) || Number(queue === 'forward');
     if (used[queue] >= limit || seen[queue]++ >= 2 * reach[queue]) continue;
     if (!done.has(h)) {

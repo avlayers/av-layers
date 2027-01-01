@@ -29,28 +29,30 @@ function byHand() {
   const calls: {
     done(value: number): void;
     fail(): void;
+    publish(part: number): void;
     readonly signal: AbortSignal;
     readonly isVisible: boolean;
   }[] = [];
-  const load: Load<number> = (signal, _publish, _before, isVisible) =>
+  const load: Load<number> = (signal, publish, _before, isVisible) =>
     new Promise((done, fail) => {
-      calls.push({ done, fail: () => fail(new Error('500')), signal, isVisible });
+      calls.push({ done, fail: () => fail(new Error('500')), publish, signal, isVisible });
     });
   return { calls, load };
 }
 
-it('loads behind the screen, without its pause, and keeps the answer through the draws of its pass', async () => {
+it('loads behind the screen, without its pause, draws only whole answers, and keeps the answer through the draws of its pass', async () => {
   const { calls, load } = byHand();
   requests.ahead(() => requests.read('field', 'h1', load, { wait: 90 }), 1);
   await settle();
   expect(calls.map(({ isVisible }) => isVisible)).toEqual([false]);
   draw(() => null);
   expect(calls[0]!.signal.aborted).toBe(false);
+  /* a part off the screen draws nothing, a whole answer draws once */
+  calls[0]!.publish(4);
+  await settle();
+  expect(told).not.toHaveBeenCalled();
   calls[0]!.done(5);
   await settle();
-  /* hidden answers redraw the screen later, together */
-  expect(told).not.toHaveBeenCalled();
-  await vi.advanceTimersByTimeAsync(250);
   expect(told).toHaveBeenCalledTimes(1);
   expect(requests.ahead(() => requests.read('field', 'h1', load), 1)).toEqual(ready(5));
 });
@@ -88,6 +90,32 @@ it('is not repeated for a newer run, and counts what the screen takes for its ro
   expect(calls).toHaveLength(1);
   requests.clearHidden(['field']);
   expect(requests.aheadLost).toEqual({ any: 1, room: 1 });
+});
+it('tries a failed answer again in the next pass, or after a retry', async () => {
+  const { calls, load } = byHand();
+  const ahead = (pass: number) => requests.ahead(() => requests.read('field', 'h1', load), pass);
+  ahead(1);
+  await settle();
+  calls[0]!.fail();
+  await settle();
+  expect(ahead(1).state).toBe('blank');
+  expect(ahead(2)).toEqual(LOADING);
+  await settle();
+  calls[1]!.fail();
+  await settle();
+  requests.retry();
+  expect(ahead(2)).toEqual(LOADING);
+  await settle();
+  expect(calls.map(({ isVisible }) => isVisible)).toEqual([false, false, false]);
+});
+it('does not count an answer that the screen has shown as lost', async () => {
+  requests.ahead(() => requests.read('field', 'h1', async () => 1), 1);
+  await settle();
+  draw(() => requests.read('field', 'h1', async () => 1));
+  now = 1;
+  draw(() => null);
+  requests.clearHidden(['field']);
+  expect([requests.held('field').length, requests.aheadLost]).toEqual([0, { any: 0, room: 0 }]);
 });
 it('does not start a failed answer again, and the screen starts it at once', async () => {
   const { calls, load } = byHand();

@@ -18,6 +18,7 @@ import {
   endDraw,
   format,
   isMapCovered,
+  isSavingData,
   isWide,
   lazy,
   lazyUntilLoaded,
@@ -57,20 +58,21 @@ const square = (x: number, y: number, half: number): Rect => [x - half, y - half
 
 const onDemand = lazyUntilLoaded(() => import('./ondemand.ts').then(({ ON_DEMAND }) => ON_DEMAND));
 const xcOverlays = lazyUntilLoaded(() => import('./xc.ts').then(({ XC_OVERLAYS }) => XC_OVERLAYS));
-/* nothing loads ahead before the screen has, so the start does not wait for it; a failure is tried again with the next drawing */
+/* nothing loads ahead before the screen has, so the start does not wait for it; a failure is tried again a minute later */
 const ahead = lazy(() => import('./ahead.ts').then(part => part.lookAhead));
 function lookAhead(): void {
   if (ahead.value) return ahead.value();
-  if (ahead.isLoading || isScreenLoading()) return;
+  if (ahead.isLoading || isSavingData() || isScreenLoading()) return;
   ahead.isLoading = true;
   ahead.load().then(
     look => {
       ahead.value = look;
       render();
     },
-    () => {
-      ahead.isLoading = false;
-    }
+    () =>
+      setTimeout(() => {
+        ahead.isLoading = false;
+      }, 60_000)
   );
 }
 const drawingsIf = (isWanted: boolean) => (isWanted ? loaded(onDemand) : null);

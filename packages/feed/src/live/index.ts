@@ -55,7 +55,6 @@ export interface LiveFeed extends Feed {
 const heightTile = (z: number, x: number, y: number): string =>
   HEIGHT_TILES.replace('{z}', String(z)).replace('{x}', String(x)).replace('{y}', String(y));
 
-/** Data that no server supplies yet. A new server replaces its row here. */
 /** What draws and reads ahead tell the requests. */
 const drawsOf = (
   requests: RequestCache
@@ -68,6 +67,7 @@ const drawsOf = (
     return requests.aheadLost;
   }
 });
+/** Data that no server supplies yet. A new server replaces its row here. */
 const UNSERVED = {
   savesAreas: false,
   areas: () => unserved('areas')

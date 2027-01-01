@@ -49,6 +49,8 @@ export interface Entry {
   keptPass: number;
   /** Its running load was started by `ahead`. */
   isAhead: boolean;
+  /** The pass of `ahead` in which it failed: that pass does not start it again. */
+  failedPass: number;
 }
 export const unread = (): Omit<Entry, 'load' | 'options'> => ({
   lastRead: -Infinity,
@@ -59,7 +61,8 @@ export const unread = (): Omit<Entry, 'load' | 'options'> => ({
   retryAt: Infinity,
   keptAt: -Infinity,
   keptPass: -1,
-  isAhead: false
+  isAhead: false,
+  failedPass: NaN
 });
 export const isDue = (held: Entry | undefined, now: number, online: () => boolean): boolean =>
   !held || (now >= held.retryAt && (held.failures > 0 || online()));
@@ -98,9 +101,9 @@ export function inFront(held: Entry): Entry {
   held.controller.abort();
   return { ...unread(), load: held.load, options: held.options, reading: held.reading, retryAt: 0 };
 }
-/** What shows while a load runs. The screen does not show a failure from ahead of it as its own. */
+/** What shows while a load runs. A failure from ahead is not shown as that of the new load. */
 export function beginLoad(entry: Entry, isAhead: boolean): void {
-  if (entry.isAhead && !isAhead && entry.failures) {
+  if (entry.isAhead && entry.failures) {
     entry.failures = 0;
     if (entry.reading.state !== 'ready') entry.reading = LOADING;
   }
