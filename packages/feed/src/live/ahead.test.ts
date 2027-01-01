@@ -1,6 +1,7 @@
 /** Answers read ahead of the screen (`RequestCache.ahead`). */
 import { beforeEach, expect, it, vi } from 'vitest';
 import { LOADING, ready } from '../reading.ts';
+import { createLiveFeed } from './index.ts';
 import { RequestCache, type Load } from './requests.ts';
 
 let requests: RequestCache;
@@ -90,6 +91,30 @@ it('is not repeated for a newer run, and counts what the screen takes for its ro
   expect(calls).toHaveLength(1);
   requests.clearHidden(['field']);
   expect(requests.aheadLost).toEqual({ any: 1, room: 1 });
+});
+it('reports fresh eviction counts through the live feed and preserves the previous draw’s snapshot', async () => {
+  const begin = vi.spyOn(RequestCache.prototype, 'beginDraw');
+  const live = createLiveFeed({ api: 'https://example.test' });
+  try {
+    live.beginDraw();
+    const cache = begin.mock.contexts[0] as RequestCache;
+    const before = live.aheadLost;
+    live.ahead(() => cache.read('field', 'h1', async () => 1), 1);
+    live.endDraw();
+    await settle();
+    cache.clearHidden(['field']);
+    const afterPressure = live.aheadLost;
+    live.ahead(() => cache.read('field', 'h2', async () => 2), 2);
+    await settle();
+    cache.forget('field', 'h2');
+    expect([before, afterPressure, live.aheadLost]).toEqual([
+      { any: 0, room: 0 },
+      { any: 1, room: 1 },
+      { any: 2, room: 1 }
+    ]);
+  } finally {
+    live.dispose();
+  }
 });
 it('tries a failed answer again in the next pass, or after a retry', async () => {
   const { calls, load } = byHand();
