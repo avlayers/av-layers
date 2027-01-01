@@ -15,7 +15,7 @@ import { online } from '../../platform/network';
 import { attachSheetDrag } from '../../shell/sheet-drag';
 import { SHEET_FAR_PX } from '../../shell/gesture-tokens';
 import { Glyph, type GlyphId } from '../../ui/glyphs';
-import { shareLink } from '../navigation/share-link';
+import { copyText, shareLink } from '../navigation/share-link';
 import { cumulativeM, flightMs, TASK_FORMATS, type TaskFormat, type SpeedMode, type Turnpoint } from '@av/client/route/model';
 import { roughArrival } from '@av/contracts/route-limits';
 import { groundArrivalRangeMs, type Condition, type Verdict } from '@av/client/route/reading';
@@ -189,11 +189,9 @@ function formatArrival(startAt: number, durMs: number, mode: SpeedMode, timeZone
 }
 
 /** Copies the turnpoints as "lat, lon" lines for pasting elsewhere. */
-async function copyCoordinates(points: readonly Turnpoint[], actions: RouteActions): Promise<void> {
+function copyCoordinates(points: readonly Turnpoint[], actions: RouteActions): void {
   const text = points.map(point => `${point.lat.toFixed(5)}, ${point.lon.toFixed(5)}${point.name ? ` ${point.name}` : ''}`).join('\n');
-  try { await navigator.clipboard.writeText(text); }
-  catch { actions.hint('Couldn\'t copy'); return; }
-  actions.hint('Coordinates copied');
+  void copyText(text, actions.hint, 'Coordinates copied');
 }
 
 /**
@@ -392,7 +390,7 @@ export function RouteStrip(props: StripProps) {
                 <Tool glyph={props.suggesting ? 'busy' : 'xc-distance'} spin={props.suggesting} label={props.suggesting ? 'Finding…' : 'Suggest'} title="Suggest XC route" disabled={!online.value || props.suggesting} onClick={() => actions.suggestNow?.()} />
                 <Tool glyph="loop" label="Loop" title="Close the loop" disabled={props.points.length < 2 || closed(props.points)} onClick={actions.closeLoop} />
                 <Tool glyph="reverse" label="Reverse" disabled={props.points.length < 2} onClick={actions.reverse} />
-                <Tool glyph="copy" label="Copy" title="Copy coordinates" onClick={() => { void copyCoordinates(props.points, actions); }} />
+                <Tool glyph="copy" label="Copy" title="Copy coordinates" onClick={() => copyCoordinates(props.points, actions)} />
                 <Tool glyph={drawGlyph} label={props.drawing ? 'Stop' : 'Draw'} title={drawLabel} pressed={props.drawing} narrow onClick={actions.draw} />
                 <Tool glyph="trash" label="Clear" danger onClick={actions.clear} />
               </div>

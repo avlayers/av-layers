@@ -19,7 +19,7 @@ import { applyHazardSpans } from '@av/client/route/hazards';
 import { condition, clearedGround, conditionRuns, groundNear, hazardRuns, legWinds, warnedParentByFrame } from '@av/client/route/reading';
 import { CONDITION_COLOUR, segmentColour } from './route-colour';
 import { RouteWinds } from './route-winds';
-import { offlineAfter, offlineRoute, packStates, ROUTE_PACK, routeOffline, routeOfflineEnabled, routePackBounds, setOfflineRoute } from '../../app/pack-wiring';
+import { offlineAfter, offlineRoute, routeDownload, routeOffline, routeOfflineEnabled, routePackBounds, setOfflineRoute } from '../../app/pack-wiring';
 import { clearStoredRoutes, routeAside } from '../../app/route-wiring';
 import { glideOpen } from '../../app/exclusive-panels';
 import { packsSupported } from '../packs/pack-flag';
@@ -896,8 +896,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   }, () => {});
 
   const Strip = () => {
-    const offline = routeOffline.value === routeKey.value, intent = view.intent.value, Xc = fai.value;
-    const pack = offline ? packStates.value.get(ROUTE_PACK) : null;
+    const intent = view.intent.value, Xc = fai.value;
     return (
       <>
         <RouteStrip
@@ -914,8 +913,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
           outOfHorizon={flown.value && !flown.value.covered ? flown.value : null}
           mode={waveAvailable.value ? mode.value : 'xc'} waveAvailable={waveAvailable.value}
           wave={waveAvailable.value ? { build: build.value, frameId: frame.value ?? start.value, baseUrl: apiBaseUrl } : undefined}
-          offline={offline} offlineSupported={packsSupported()} packable={routePackBounds(points.value) !== null}
-          offlinePack={pack?.route === routeKey.value ? pack : null} failed={failed.value}
+          {...routeDownload(routeKey.value)} offlineSupported={packsSupported()} packable={routePackBounds(points.value) !== null} failed={failed.value}
           fromDevice={!!build.value?.fromDevice} offlineRouteDays={offlineRouteDays.value} stepHours={stepHours.value}
         />
         {Xc ? <Xc /> : null}
@@ -1121,8 +1119,7 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
       setOffline: on => {
         const shown = planner?.points() ?? points;
         if (on && !routePackBounds(shown)) return;
-        if (!setOfflineRoute(on ? encodeRoute(shown) : null)) return deps.hint('Couldn\'t save offline choice');
-        deps.routeOffline?.(on);
+        if (setOfflineRoute(on ? encodeRoute(shown) : null, deps.hint)) deps.routeOffline?.(on);
       },
       retryOffline: () => deps.retryPacks?.(),
       closed: () => { close(true); ops.writeUrl('replace'); deps.root.querySelector<HTMLElement>('#route-button')?.focus(); }
@@ -1165,8 +1162,7 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
     rememberWarning();
     writeStored(ROUTE_KEY, encodedNow);
     const next = offlineAfter(kept, before, encodedNow, edited, routePackBounds(points) !== null);
-    if (next !== kept) {
-      if (!setOfflineRoute(next)) return deps.hint('Couldn\'t save offline choice');
+    if (next !== kept && setOfflineRoute(next, deps.hint)) {
       // The pack goes with a route past one pack, and follows one edited within it.
       if (next === null) deps.routeOffline?.(false); else scheduleRouteSync();
     }

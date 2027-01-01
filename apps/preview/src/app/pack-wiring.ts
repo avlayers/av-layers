@@ -32,10 +32,18 @@ export const offlineRoute = (): string | null => keptRoute(readStored, writeStor
 export const routeOfflineEnabled = (): boolean => offlineRoute() !== null;
 /** Persisted selection. A held pack with the same id can still contain another route. */
 export const routeOffline = signal<string | null>(null);
-export function setOfflineRoute(route: string | null): boolean {
+export function routeDownload(route: string) {
+  const offline = routeOffline.value === route;
+  const pack = offline ? packStates.value.get(ROUTE_PACK) : null;
+  return { offline, offlinePack: pack?.route === route ? pack : null };
+}
+
+export function setOfflineRoute(route: string | null, hint?: (text: string) => void): boolean {
   writeStored(ROUTE_OFFLINE_KEY, route);
   routeOffline.value = offlineRoute();
-  return routeOffline.peek() === route;
+  if (routeOffline.peek() === route) return true;
+  hint?.("Couldn't save offline choice");
+  return false;
 }
 /**
  * The route kept offline after the route on screen went from `before` to `after`: it follows the pilot's `edited` changes of

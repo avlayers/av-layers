@@ -121,7 +121,8 @@ const ready = (pack: Pack, packs: readonly Pack[], now = Date.now(), served: Rea
 const shell = signal(false);
 export const statusOf = (pack: Pack, state: PacksState, now = Date.now(), served: ReadonlyMap<string, string> = servedBuilds(state.packs, now)): PackStatus =>
   packStatus(pack, state, now, served, shell.value, AIRSPACE_TAG);
-const percent = (active: NonNullable<PacksState['active']>): string => `${active.total ? Math.floor(active.done / active.total * 100) : 0}%`;
+const percentDone = (active: NonNullable<PacksState['active']>) => active.total ? Math.floor(active.done / active.total * 100) : 0;
+const percent = (active: NonNullable<PacksState['active']>) => `${percentDone(active)}%`;
 
 /** Delete takes two presses on the same spot: the first arms it for `ARMED_MS`. */
 function DeleteButton({ name, onDelete }: { name: string; onDelete(): void }) {
@@ -486,10 +487,11 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
     const now = Date.now(), served = servedBuilds(held, now), states = new Map<string, PackState>();
     for (const pack of held) {
       const status = statusOf(pack, state, now, served);
-      const route = pack.line ? { route: encodeRoute(pack.line) } : {};
-      states.set(pack.id, status === 'active'
-        ? { ...route, status, percent: active!.total ? Math.floor(active!.done / active!.total * 100) : 0 }
-        : { ...route, status });
+      states.set(pack.id, {
+        status,
+        ...(pack.line && { route: encodeRoute(pack.line) }),
+        ...(status === 'active' && { percent: percentDone(active!) })
+      });
     }
     const models = workerReady ? new Set(selectHeldBuilds(held, now).latest.keys()) as ReadonlySet<ModelId> : new Set<ModelId>();
     const areas = workerReady ? heldBoxes(held, now, undefined, served) : [];

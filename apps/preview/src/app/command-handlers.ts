@@ -1,3 +1,4 @@
+import { copyText } from '../features/navigation/share-link';
 import { FIX_KEY } from '@av/versions';
 import { removeStored, safeStorage } from '../platform/storage';
 import type { XcSettings } from '../features/xc/xc-settings';
@@ -260,7 +261,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       const at = live.point?.feature.current?.point;
       if (!at) return;
       const text = pointCoordsText(at);
-      (navigator.clipboard?.writeText(text) ?? Promise.reject(new Error('no clipboard'))).then(() => commands.hint(`Copied ${text}`), () => commands.hint("Couldn't copy"));
+      void copyText(text, commands.hint, `Copied ${text}`);
     },
     shareView() {
       ops.shareView?.();
