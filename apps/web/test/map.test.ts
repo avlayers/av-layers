@@ -69,7 +69,7 @@ function sheetOf(lat: number): { readonly stage: Stage; readonly c: CanvasRender
   return { stage, c: stage.sheet('lines') };
 }
 
-it('has its values at the mouse in the wide layout, but not over a mark or during a press', async () => {
+it('has its values at the mouse in the wide layout, through presses, drags and wheel zooms, but not over a mark or off the map', async () => {
   resize(DESKTOP);
   vi.spyOn(mapStage()!.el, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, DESKTOP.w, DESKTOP.h));
   const valuesAfter = async (type: string, on: Element = mapStage()!.el, buttons = 0): Promise<string | undefined> => {
@@ -80,16 +80,21 @@ it('has its values at the mouse in the wide layout, but not over a mark or durin
   await show(withFields({ climb: () => 2.4 }), { layer: 'climb' });
   expect(await valuesAfter('pointermove')).toBe('2.4 m/s');
   expect(await valuesAfter('pointermove', find('[data-mark]'))).toBeUndefined();
+  /* a press or a wheel zoom keeps the ground under the mouse, so the values stay; a drag reads where the mouse is */
   for (const type of ['pointerdown', 'wheel'])
-    expect([await valuesAfter('pointermove'), await valuesAfter(type)], type).toEqual(['2.4 m/s', undefined]);
-  /* a press, leave or wheel in the same frame cancels the queued hover update */
-  for (const type of ['pointerdown', 'pointerleave', 'wheel']) {
-    pointer(mapStage()!.el, 'pointermove', 400, 300, { pointerType: 'mouse', buttons: 0 });
-    pointer(mapStage()!.el, type, 400, 300, { pointerType: 'mouse', buttons: 0 });
-    await settle();
-    expect(textOf('.pointed'), `same-frame ${type}`).toBeUndefined();
-  }
-  expect(await valuesAfter('pointermove', mapStage()!.el, 1)).toBeUndefined();
+    expect([await valuesAfter('pointermove'), await valuesAfter(type)], type).toEqual(['2.4 m/s', '2.4 m/s']);
+  expect(await valuesAfter('pointermove', mapStage()!.el, 1)).toBe('2.4 m/s');
+  /* a leave in the same frame cancels the queued hover update */
+  pointer(mapStage()!.el, 'pointermove', 400, 300, { pointerType: 'mouse', buttons: 0 });
+  pointer(mapStage()!.el, 'pointerleave', 400, 300, { pointerType: 'mouse', buttons: 0 });
+  await settle();
+  expect(textOf('.pointed')).toBeUndefined();
+  /* a drag holds the pointer past the map's edge: nothing is read there */
+  pointer(mapStage()!.el, 'pointermove', DESKTOP.w + 40, 300, { pointerType: 'mouse', buttons: 1 });
+  await settle();
+  expect(textOf('.pointed')).toBeUndefined();
+  pointer(mapStage()!.el, 'pointerup', DESKTOP.w + 40, 300, { pointerType: 'mouse', buttons: 0 });
+  await settle();
   await show(inWind([5, 0]), { wind: true });
   expect(await valuesAfter('pointermove')).toBe('Wind from W 18 km/h');
   /* the unit once, and none for nothing */

@@ -10,7 +10,7 @@ import { COARSE_MEDIA } from '../../platform/layout';
 import { glyphHtml } from '../../ui/glyphs';
 import { readoutHtml, type HazardLookup, type MapReading } from './map-readout';
 
-/** How long the reticle stays after the map stops. */
+/** How long the reticle stays after the map stops while a point, route or glide is open, and how long a tap on its chip reads its point. */
 const LINGER_MS = 2000;
 /** Below the ring's centre to the chip's top. */
 const CHIP_GAP_PX = 30;
@@ -25,6 +25,8 @@ interface ReticleOptions {
   hazards?: HazardLookup;
   /** False while peeking, a model is pending or the run has expired. */
   enabled(): boolean;
+  /** Whether it stays after the map stops: while nothing else on the map reads a point. */
+  stays(): boolean;
   /** The Clock and ring keep this ground point during a camera-only turn. */
   anchor(): { lat: number; lon: number } | null;
   /** The visible map between the chrome, in map-container pixels. */
@@ -36,6 +38,8 @@ export interface MapReticle {
   refresh(): void;
   /** The pilot changed the hour: shows the reticle as a pan does, so its arrow follows the scrub. */
   hold(): void;
+  /** Hides it until the next pan: something else now reads a point. */
+  hide(): void;
   /** A map tap at `point` (map-container pixels) that lands on the chip: hides the reticle and gives the point it reads, else null. */
   pick(point: { x: number; y: number }): { lat: number; lon: number } | null;
   destroy(): void;
@@ -88,8 +92,8 @@ export function visibleCentre(map: Map, bounds: VisibleBounds): { lat: number; l
 }
 
 /**
- * On touch, a reticle at the centre of the visible map while it pans, zooms or scrubs the hour, and for
- * two seconds after: the Field's value there and the wind at the wind column's height, read from what the map already
+ * On touch, a reticle at the centre of the visible map once it pans, zooms or scrubs the hour, staying while the map rests
+ * (two seconds when a point, route or glide is open): the Field's value there and the wind at the wind column's height, read from what the map already
  * draws, so it costs no request. The arrow flies with the wind, like the trails.
  * Neither ring nor chip takes input, so a finger pans straight through; a map tap on the chip reads the reticle's point.
  */
@@ -112,8 +116,11 @@ export function installMapReticle(map: Map, options: ReticleOptions): MapReticle
 
   const coarse = container.ownerDocument.defaultView?.matchMedia?.(COARSE_MEDIA);
   let frame = 0, timer: ReturnType<typeof setTimeout> | 0 = 0, at: { lat: number; lon: number } | null = null, turn: number | null = null;
+  // Shown by the pilot's last pan and not hidden since: it waits out a pending model or an expired run, and comes back with the next one.
+  let wanted = false, movedAt = -Infinity;
   let lastField = '', lastWind = '', lastTag = '', lastParts: string | null = null;
   const hide = () => {
+    wanted = false;
     root.hidden = true; at = null;
     if (timer) clearTimeout(timer);
     timer = 0;
@@ -121,7 +128,7 @@ export function installMapReticle(map: Map, options: ReticleOptions): MapReticle
   const paint = () => {
     frame = 0;
     if (root.hidden) return;
-    if (!options.enabled()) { hide(); return; }
+    if (!options.enabled()) { root.hidden = true; at = null; return; }
     const anchor = options.anchor();
     const { x, y } = anchor ? map.project([anchor.lon, anchor.lat]) : ringAt(options.bounds());
     at = freePin(anchor ?? visibleCentre(map, options.bounds()));
@@ -147,6 +154,7 @@ export function installMapReticle(map: Map, options: ReticleOptions): MapReticle
   const schedule = () => { frame ||= requestAnimationFrame(paint); };
   // Placed before its first paint, so it never flashes at its last spot (or the map's corner).
   const show = () => {
+    wanted = true;
     if (!root.hidden) { schedule(); return; }
     root.hidden = false;
     if (frame) cancelAnimationFrame(frame);
@@ -156,25 +164,32 @@ export function installMapReticle(map: Map, options: ReticleOptions): MapReticle
   const onMove = (event?: { originalEvent?: unknown }) => {
     if (!coarse?.matches || !options.enabled() || (!event?.originalEvent && root.hidden)) return;
     if (timer) { clearTimeout(timer); timer = 0; }
+    movedAt = performance.now();
     show();
   };
   const linger = () => {
     schedule();
     if (timer) clearTimeout(timer);
-    timer = setTimeout(hide, LINGER_MS);
+    timer = options.stays() ? 0 : setTimeout(hide, LINGER_MS);
   };
-  const onMoveEnd = () => { if (!root.hidden) linger(); };
+  const onMoveEnd = () => { movedAt = performance.now(); if (!root.hidden) linger(); };
   map.on('move', onMove);
   map.on('moveend', onMoveEnd);
   return {
-    refresh: () => { if (!root.hidden) schedule(); },
+    refresh() {
+      if (!root.hidden) schedule();
+      else if (wanted && options.enabled()) show();
+    },
     hold() {
       if (!coarse?.matches || !options.enabled()) return;
+      movedAt = performance.now();
       show();
       linger();
     },
+    hide,
+    // A resting reticle is a reading, not a button: only a tap soon after the map moved aims at its chip.
     pick({ x, y }) {
-      if (root.hidden || !at || !chip.dataset.parts) return null;
+      if (root.hidden || !at || !chip.dataset.parts || performance.now() - movedAt > LINGER_MS) return null;
       const box = container.getBoundingClientRect(), rect = chip.getBoundingClientRect();
       const left = rect.left - box.left, top = rect.top - box.top;
       if (x < left || x > left + rect.width || y < top || y > top + rect.height) return null;

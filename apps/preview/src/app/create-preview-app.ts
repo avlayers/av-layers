@@ -332,7 +332,8 @@ export function createPreviewApp(options: {
     /** The wind drawn on the map at the wind column's height, or null while it is hidden or not ready for the shown hour. */
     const windAt = (lat: number, lon: number) => ctx.intent().windVisible ? wind.pointWind()?.sample(lat, lon) ?? null : null;
     readout = installMapReadout(map, {
-      read: readShown, enabled: () => !ctx.mapFailed() && !packsOpen.peek() && !ctx.intent().peeking,
+      // As the reticle: nothing while the next model loads or the run has expired, so no wind of the last one reads here.
+      read: readShown, enabled: () => !ctx.mapFailed() && !packsOpen.peek() && !ctx.intent().peeking && ctx.forecast().pendingModel === null && !ctx.forecast().expired && ctx.build() !== null,
       html: (reading, lat, lon) => hoverHtml(reticleParts(reading, windAt(lat, lon), ctx.intent().windHeight, ctx.intent().units, hazards, ctx.intent().reference), ctx.intent().units, { map, lat, lon })
     });
     const catalog = live.sites = offlineFixture ? null : new SiteCatalog(url => fetch(url, {
@@ -406,7 +407,9 @@ export function createPreviewApp(options: {
     } satisfies MapChannel;
     const airspaceChannel = AIRSPACE_TAG ? new AirspaceChannel(map, airspaceFailed => writer.notices({ airspaceFailed })) : null;
     const shownValidTime = () => ctx.build()?.manifest.frames.find(f => f.id === ctx.selectedFrame())?.validTime ?? ctx.intent().requestedTime;
-    live.channels = [new BasemapChannel(map, ctx.intent().theme, { online: () => online.peek(), validTime: shownValidTime }), overlay, convergence, cloudLines, ridgeChannel, xcChannel, live.sky, wind.overlay, readout, ...(sites ? [sites] : []), ...(airspaceChannel ? [airspaceChannel] : [])];
+    // Units, reference and theme changes repaint both readings: the reticle can rest on screen with the map still.
+    const readings: MapChannel = { update: view => { readout?.update(view); reticle?.refresh(); }, clear: () => readout?.clear(), destroy: () => readout?.destroy() };
+    live.channels = [new BasemapChannel(map, ctx.intent().theme, { online: () => online.peek(), validTime: shownValidTime }), overlay, convergence, cloudLines, ridgeChannel, xcChannel, live.sky, wind.overlay, readings, ...(sites ? [sites] : []), ...(airspaceChannel ? [airspaceChannel] : [])];
     ops.syncChannels();
     ctx.lifecycle.signal.addEventListener('abort', effect(() => {
       const next = satelliteActive(view.intent.value, online.value);
@@ -780,8 +783,11 @@ export function createPreviewApp(options: {
       reference: () => ctx.intent().reference,
       units: () => ctx.intent().units,
       enabled: () => !ctx.mapFailed() && !packsOpen.peek() && !ctx.intent().peeking && ctx.forecast().pendingModel === null && !ctx.forecast().expired && ctx.build() !== null,
+      stays: () => !store.view.point.value.open && !routeOpen.peek() && !live.glide?.active.peek(),
       bounds: visibleBounds
     });
+    // A point or route reads its own place: the resting reticle gives way until the next pan.
+    signal.addEventListener('abort', effect(() => { if (store.view.point.value.open || routeOpen.value) untracked(() => reticle?.hide()); }), { once: true });
     commands.showReticle = () => { if (!store.view.point.value.open) reticle?.hold(); };
     signal.addEventListener('abort', () => reticle?.destroy(), { once: true });
     const clockStars = createClockStars({

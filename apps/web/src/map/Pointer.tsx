@@ -1,4 +1,4 @@
-/** The values of the map below the mouse: of its layer, and the wind. */
+/** The values of the map below the mouse: of its layer, and the wind. Shown while the map pans and zooms under it too. */
 import type { ComponentChildren } from 'preact';
 import { valueOf } from '@av/feed';
 import type { Pos } from '@av/pilot';
@@ -44,9 +44,11 @@ const ROOM = 60;
 export function Pointer() {
   useBeat();
   const stage = mapStage()!;
+  // Kept through drags and wheel zooms, which hold the ground under the mouse: it reads there as the map moves.
   const mouse = useMouse(
     () => stage.el,
-    target => !target.closest('[data-mark]')
+    target => !target.closest('[data-mark]'),
+    true
   );
   if (!mouse) return null;
   const x = mouse.x * stage.size.w;
