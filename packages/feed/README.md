@@ -29,8 +29,12 @@ the hours of a place.
 
 `areas()` loads the engine, [`@av/packs`](../packs/README.md), on its first read, so a page
 that never opens them runs none of its code. Pass `offline`, the app's part: the worker, its
-settings and the hold on reloads. The engine downloads only while no answer that the last draw
-read still loads. Without `offline`, `areas()` reads `unserved('areas')`.
+settings, the link, the saved places and the hold on reloads. With `tracksAreas` true, the engine
+also starts after the first forecast and when the app retries. It then keeps the areas of starred
+launches and the kept route and looks for new runs, with the rules of v1's
+[`pack-wiring.ts`](../../apps/preview/src/app/pack-wiring.ts). The engine downloads only while no
+answer that the last draw read still loads. Without `offline`, `areas()` reads `unserved('areas')`
+and `savesAreas` is false.
 
 ## Extend it
 

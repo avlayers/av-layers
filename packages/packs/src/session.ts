@@ -72,7 +72,8 @@ const around = (lat: number, lon: number, half: number): GeographicBounds => {
 
 type SavedPack = Pick<Pack, 'id' | 'name' | 'bounds' | 'detail' | 'line'>;
 
-const inRange = (site: PackPoint) => Math.abs(site.lat) < 84;
+/** Whether a saved launch can have an area: the map ends before the poles. */
+export const inRange = (site: PackPoint): boolean => Math.abs(site.lat) < 84;
 const launchArea = (launch: SavedPlaces['launches'][number]): SavedPack =>
   ({ id: launchPack(launch), name: launch.name, bounds: around(launch.lat, launch.lon, LAUNCH_HALF), detail: [around(launch.lat, launch.lon, DETAIL_HALF)] });
 

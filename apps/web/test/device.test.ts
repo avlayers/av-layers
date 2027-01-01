@@ -2,9 +2,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LOADING } from '@av/feed';
 import { act, S } from '@av/state';
+import { normalizePlace } from '@av/packs/places';
 import { readLink } from '@av/state/link';
 import { borrowSettings, restore, type Store } from '@av/state/store';
-import { WIPE_KEY } from '@av/versions';
+import { RECENT_SITES_KEY, WIPE_KEY } from '@av/versions';
 import { follow } from '../src/places/follow.ts';
 import { host as offline } from '../src/shell/offline.ts';
 import { writeBack } from '../src/shell/writeback.ts';
@@ -74,6 +75,18 @@ describe('the storage', () => {
     await settle();
     expect(S.saved.map(({ name }) => name)).toEqual(['Theirs']);
   });
+  it('gives offline areas the stars as v1 reads them, and the launches opened lately', async () => {
+    const stop = offline.watch({ link: () => {}, front: () => {}, saved: () => {} });
+    await go('open:elfer', 'save', 'close', 'open:kreuzjoch', 'save');
+    await pass(REST_MS);
+    stop();
+    const stored: unknown[] = JSON.parse(places());
+    const { launches, recent, route } = offline.saved();
+    expect(launches).toEqual(stored.map(normalizePlace));
+    /* latest first, as the stars */
+    expect([recent.map(({ lat }) => lat), route]).toEqual([launches.map(({ lat }) => lat), null]);
+    expect(localStorage.getItem(RECENT_SITES_KEY)).toContain('Elfer');
+  });
   it('keeps saving after a rejected address change', async () => {
     const blocked = vi.spyOn(history, 'replaceState').mockImplementation(() => {
       throw new DOMException('limited', 'SecurityError');
@@ -115,6 +128,26 @@ describe('the storage', () => {
     pointer(el, 'pointercancel', 68, 121);
     await pass(REST_MS);
     expect([S.limits, S.words, S.hasLimits]).toEqual([limits, true, true]);
+  });
+  it('gives offline areas the places that v1 stored as v1 reads them', async () => {
+    /* this window has written its own places, so it takes those of another one */
+    await go('open:elfer', 'save', 'close');
+    await pass(REST_MS);
+    const stored = [
+      { name: 'Elfer', lat: 47.098_612_3, lon: 11.35, wind: 12 },
+      { name: '47.250°, 11.400°', lat: 47.250_04, lon: 11.4, own: true },
+      { name: '  Kreuzjoch  ', lat: 47.2, lon: 11.5 }
+    ];
+    localStorage.setItem(PLACES, JSON.stringify(stored));
+    dispatchEvent(new Event('storage'));
+    await settle();
+    const fields = ({ name, lat, lon, own }: { name: string; lat: number; lon: number; own?: true }) => ({
+      name,
+      lat,
+      lon,
+      own
+    });
+    expect(offline.saved().launches.map(fields)).toEqual(stored.map(place => fields(normalizePlace(place)!)));
   });
   it('receives a limit that was set with the arrow keys', async () => {
     const limits = (): unknown => JSON.parse(localStorage.getItem('wm.pilot.v1') ?? '{}').limits;

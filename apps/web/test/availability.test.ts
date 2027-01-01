@@ -27,5 +27,5 @@ it('shows downloads only when supported and explains where v1 offers them', asyn
   expect(has('[data-act="show:offline"]')).toBe(true);
   expect(textOf('.settings')).not.toContain('Use v1 for offline areas');
   await go('shut', 'open:elfer', 'save');
-  expect(nameOf('[data-act=save]')).toBe('Saved');
+  expect(nameOf('[data-act=save]')).toBe('Saved for offline use');
 });
