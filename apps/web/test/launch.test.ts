@@ -1,5 +1,5 @@
 /** The pages of a launch against forecasts with known values. */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { blank, LOADING, mapReading, ready, unserved, valueOf, type Choice, type Feed, type Run } from '@av/feed';
 import { kmh, type Verdict } from '@av/pilot';
 import { groundAir, read, type Hour } from '@av/air';
@@ -32,11 +32,13 @@ import {
   headMark,
   headText,
   meteogramRows,
+  nameOf,
   namesOf,
   NOON,
   open,
   resize,
   settle,
+  tap,
   textOf,
   textsOf,
   use,
@@ -329,6 +331,27 @@ describe('the comparison', () => {
     expect(await said(weekFor(isOld, unserved('archive')))).toBe('Older run, No data');
     expect(await said(weekFor(isOld, blank('offline')))).toBe('Older run, No signal');
     expect(hillsIn()[2]).toBe(false);
+  });
+  const MODELS = '[data-section=models]';
+  it('of models tells loading and failed models from no models, and retries a failure', async () => {
+    const retry = vi.fn();
+    await open('open:elfer');
+    const shows = async (runs: Feed['runs']): Promise<readonly (string | null)[]> => {
+      use({ ...changed({ runs }), retry });
+      await go('page:models');
+      return [nameOf(`${MODELS} .loading`), ...textsOf(`${MODELS} .blank`)];
+    };
+    expect(await shows(() => LOADING)).toEqual(['Loading']);
+    expect(await shows(() => blank('failed'))).toEqual([null, 'Not loaded']);
+    await tap(`${MODELS} .blank[data-act=retry]`);
+    expect(retry).toHaveBeenCalledOnce();
+    /* an empty list with models still to come, or none */
+    expect(await shows(() => ready([], LOADING))).toEqual(['Loading']);
+    expect(await shows(() => ready([], blank('failed')))).toEqual([null, 'Not loaded']);
+    for (const none of [blank('outside'), ready([])])
+      expect(await shows(() => none)).toEqual([null, expect.stringMatching(/^No forecast for this location/)]);
+    expect(await shows(feed.runs.bind(feed))).toEqual([null]);
+    expect(textsOf(`${MODELS} .hour-row .model-name`)).toEqual(['ICON7 km', 'GFS28 km']);
   });
 });
 it.each([390, 1280])('keeps launch facts and directions available without the weather at %i px', async w => {
