@@ -1,0 +1,23 @@
+{
+  // v2's packages with an index that may be missing typed as missing. Add a package once the packages it imports are here.
+  // Tests stay with tsconfig.json.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": { "noUncheckedIndexedAccess": true },
+  "include": [
+    "packages/air/src",
+    "packages/client/src",
+    "packages/contracts/src",
+    "packages/feed/src",
+    "packages/packs/src",
+    "packages/pilot/src",
+    "packages/records/src",
+    "packages/soaring/src",
+    "packages/solar/src",
+    "packages/state/src",
+    "packages/thermodynamics/src",
+    "packages/tokens/src",
+    "packages/versions/src",
+    "packages/xc/src"
+  ],
+  "exclude": ["**/*.test.ts"]
+}

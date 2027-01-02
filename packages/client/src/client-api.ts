@@ -467,7 +467,7 @@ export class ForecastClient {
     validateSample(build, request, expectedFrames, layers, payload);
     for (const frame of payload.frames) {
       if (frame.profile.levels.length > native.profiles.levelCount || (cell === null ? frame.profile.status !== 'outside-domain' || frame.profile.modelTerrainM !== null : frame.profile.status === 'outside-domain') ||
-        layers.some(layer => frame.layers[layer].interpolated || (cell === null ? frame.layers[layer].status !== 'outside-domain' : frame.layers[layer].status === 'outside-domain'))) {
+        layers.some(layer => frame.layers[layer]!.interpolated || (cell === null ? frame.layers[layer]!.status !== 'outside-domain' : frame.layers[layer]!.status === 'outside-domain'))) {
         throw new InvalidApiResponseError('profile coverage or levels differ from selected native cell');
       }
     }
@@ -517,8 +517,8 @@ export function readLaunchHours(value: unknown, build: PinnedBuild, frame: strin
   validateFrames(build, layers, parsed.data.rows.map(({ point }) => point));
   const native = profile.layers.filter(layer => !sample.layers.includes(layer));
   for (const { point } of parsed.data.rows) {
-    if (native.some(layer => point.layers[layer].interpolated || point.layers[layer].status === 'outside-domain') ||
-        sample.layers.every(layer => point.layers[layer].status === 'outside-domain')) {
+    if (native.some(layer => point.layers[layer]!.interpolated || point.layers[layer]!.status === 'outside-domain') ||
+        sample.layers.every(layer => point.layers[layer]!.status === 'outside-domain')) {
       throw new InvalidApiResponseError('Launch coverage differs from point selection');
     }
   }
@@ -527,7 +527,7 @@ export function readLaunchHours(value: unknown, build: PinnedBuild, frame: strin
 
 function validateFrames(build: PinnedBuild, layers: readonly LayerId[], frames: SamplePayload['frames']): void {
   const expectedById = new Map(build.manifest.frames.map(frame => [frame.id, frame]));
-  const owners = layers.map(layer => ({ layer, spec: build.manifest.descriptors.layers[layer],
+  const owners = layers.map(layer => ({ layer, spec: build.manifest.descriptors.layers[layer]!,
     surfaceId: build.manifest.surfaces.find(surface => surface.layers.includes(layer))?.id }));
   for (const frame of frames) {
     const expected = expectedById.get(frame.id);
@@ -538,7 +538,7 @@ function validateFrames(build: PinnedBuild, layers: readonly LayerId[], frames: 
       throw new InvalidApiResponseError(`sample frame ${frame.id} layers do not match the requested selection`);
     }
     for (const { layer, spec, surfaceId } of owners) {
-      const cell = frame.layers[layer];
+      const cell = frame.layers[layer]!;
       if (cell.surfaceId !== surfaceId) throw new InvalidApiResponseError(`sample frame ${frame.id} has an invalid ${layer} surface`);
       if (cell.support < 0 || cell.support > SUPPORT_MASK || (cell.support & ~SUPPORT_MASK) !== 0 || (!spec.supportsLiftFlags && cell.support !== 0) ||
           (cell.status === 'valid' && cell.value === null) ||
@@ -603,7 +603,7 @@ export class ApiClient extends ForecastClient {
     const surfaces = sampleSurfaces(build);
     for (const { index, sample } of payload.points) {
       validateSampleSurfaces(surfaces, sample);
-      validateSample(build, request.points[index], expectedFrames, layers, sample);
+      validateSample(build, request.points[index]!, expectedFrames, layers, sample);
     }
     return payload;
   }

@@ -23,7 +23,7 @@
     "format": "prettier --write .",
     "knip": "knip --no-progress --tsConfig tsconfig.base.json && knip --production --no-progress --tsConfig tsconfig.base.json",
     "lint:actions": "node scripts/setup-tool.mjs && .tools/actionlint -shellcheck= -pyflakes=",
-    "typecheck": "tsc && pnpm --recursive --no-sort typecheck",
+    "typecheck": "tsc && tsc -p tsconfig.strict.json && pnpm --recursive --no-sort typecheck",
     "test": "vitest run --project 'unit*' --project web --project web-app",
     "test:web": "vitest run --project web --project web-app",
     "test:integration": "vitest run --project integration",

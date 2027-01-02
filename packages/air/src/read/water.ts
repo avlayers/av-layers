@@ -52,9 +52,9 @@ export function lowCloudsOf(hour: Hour, levels: readonly Level[], found: readonl
 
 /** The greatest height at which a value falls to a limit, going up; null if it does not. */
 function lastFall(values: readonly (readonly [z: number, value: number])[], limit: number): number | null {
-  const i = values.findLastIndex(([, value], n) => n > 0 && values[n - 1][1] > limit && value <= limit);
+  const i = values.findLastIndex(([, value], n) => n > 0 && values[n - 1]![1] > limit && value <= limit);
   if (i < 0) return null;
-  const [[low, warm], [high, cold]] = [values[i - 1], values[i]];
+  const [[low, warm], [high, cold]] = [values[i - 1]!, values[i]!];
   return low + ((high - low) * (warm - limit)) / (warm - cold);
 }
 type Measured = Level & { readonly temp: number };
@@ -63,7 +63,7 @@ const measured = (levels: readonly Level[]): Measured[] =>
 /** The greatest height with 0 °C, or the ground if it is below 0 °C at all heights. */
 export function freezingHeight(all: readonly Level[], ground: number): number | null {
   const levels = measured(all).map(({ z, temp }) => [z, temp] as const);
-  return lastFall(levels, 0) ?? (levels.length && levels[0][1] <= 0 ? ground : null);
+  return lastFall(levels, 0) ?? (levels.length && levels[0]![1] <= 0 ? ground : null);
 }
 /** Only cold air below this height AGL can start the search for a melting layer. */
 const COLD_FLOOR_MAX_AGL_M = 1500;
@@ -75,7 +75,7 @@ export function warmNoseOf(all: readonly Level[], ground: number): Band | null {
     z > from && z <= from + MELTING_LAYER.reachM && temp > MELTING_LAYER.warmC;
   const warm = floor ? levels.filter(level => isWarm(level, floor.z)) : [];
   if (!warm.length) return null;
-  return { lo: warm[0].z, hi: warm.at(-1)!.z, value: Math.max(...warm.map(({ temp }) => temp)) };
+  return { lo: warm[0]!.z, hi: warm.at(-1)!.z, value: Math.max(...warm.map(({ temp }) => temp)) };
 }
 
 /** Greatest temperature of the ground for freezing rain, °C. */

@@ -84,7 +84,7 @@ export function readLaunchHour(manifest: ManifestV5, bytes: Uint8Array) {
       const at = offset + i * CELL_BYTES;
       return { value: view.getFloat32(at, true), flags: view.getUint8(at + 4) };
     });
-    const value = plan && cells ? sampleCells(plan, cells, publishedReduction(layer, manifest.descriptors.layers[layer]))
+    const value = plan && cells ? sampleCells(plan, cells, publishedReduction(layer, manifest.descriptors.layers[layer]!))
       : { value: null, status: STATUS_OUTSIDE, support: 0, interpolated: false };
     return [layer, { ...value, status: sampleStatusName(value.status, layer), surfaceId: surface.id }] as const;
   };

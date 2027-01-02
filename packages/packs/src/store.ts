@@ -356,7 +356,7 @@ export async function readPoint(db: PackStore, buildId: string, route: PointRout
     const frame = JSON.parse(text) as PointFrame, cells = frame.layers;
     frame.layers = {};
     for (const layer of layers) {
-      if (Object.hasOwn(cells, layer)) frame.layers[layer] = cells[layer];
+      if (Object.hasOwn(cells, layer)) frame.layers[layer] = cells[layer]!;
       else if (route === 'profile' && layer === 'visibility') {
         // Older packs lack visibility. All profile scalars share one native cell and coverage.
         const cell = Object.values(cells)[0];

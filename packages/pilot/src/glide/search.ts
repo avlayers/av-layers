@@ -82,9 +82,9 @@ class HighestFirst {
     k.push(cell);
     while (i) {
       const p = (i - 1) >> 1;
-      if (h[p] >= v) break;
-      h[i] = h[p];
-      k[i] = k[p];
+      if (h[p]! >= v) break;
+      h[i] = h[p]!;
+      k[i] = k[p]!;
       i = p;
     }
     h[i] = v;
@@ -93,7 +93,7 @@ class HighestFirst {
   pop(): [number, number] {
     const h = this.#h;
     const k = this.#k;
-    const top: [number, number] = [h[0], k[0]];
+    const top: [number, number] = [h[0]!, k[0]!];
     const v = h.pop()!;
     const cell = k.pop()!;
     const n = h.length;
@@ -102,10 +102,10 @@ class HighestFirst {
       for (;;) {
         let c = 2 * i + 1;
         if (c >= n) break;
-        if (c + 1 < n && h[c + 1] > h[c]) c++;
-        if (h[c] <= v) break;
-        h[i] = h[c];
-        k[i] = k[c];
+        if (c + 1 < n && h[c + 1]! > h[c]!) c++;
+        if (h[c]! <= v) break;
+        h[i] = h[c]!;
+        k[i] = k[c]!;
         i = c;
       }
       h[i] = v;
@@ -167,8 +167,8 @@ class Search {
     this.#settle(start, this.#setup.alt, start);
     while (queue.size) {
       const [h, c] = queue.pop();
-      if (h < height[c] - SAME_M || this.#isAtEdge(c)) continue;
-      const corner = this.#distance(c, from[c]) > STRAIGHT ? c : from[c];
+      if (h < height[c]! - SAME_M || this.#isAtEdge(c)) continue;
+      const corner = this.#distance(c, from[c]!) > STRAIGHT ? c : from[c]!;
       for (const step of steps) this.#visit(c + step, c, corner);
     }
     return { ground, height, from };
@@ -180,7 +180,7 @@ class Search {
   }
   /** Reaches `q` from its neighbour `c`: straight from the last corner if nothing is in the way, else with a corner at `c`. */
   #visit(q: number, c: number, corner: number): void {
-    const least = this.#height[q] + BETTER_M;
+    const least = this.#height[q]! + BETTER_M;
     const straight = this.#arrival(corner, q);
     if (straight > least && this.#clears(q, straight) && this.#isFree(corner, q, straight)) {
       this.#settle(q, straight, corner);
@@ -211,19 +211,19 @@ class Search {
       this.#setup.wind(
         (this.#column(k) - this.#mid) * cell,
         (this.#mid - this.#row(k)) * cell,
-        Math.max(z[k] + OVER_GROUND, this.#height[k] - BELOW_WING)
+        Math.max(z[k]! + OVER_GROUND, this.#height[k]! - BELOW_WING)
       ) ?? STILL_AIR;
     return this.#winds[k];
   }
   #clears(k: number, h: number): boolean {
-    const over = h - this.#ground.z[k];
+    const over = h - this.#ground.z[k]!;
     return over >= this.#enough || over >= this.#least(k, h);
   }
   /** The least height over a cell, m. */
   #least(k: number, h: number): number {
     const { z, cell } = this.#ground;
     const { alt, room = 0 } = this.#setup;
-    if (isLeaving(this.#distance(k, this.#start) * cell, z[k], z[this.#start])) return -LAUNCH_BELOW;
+    if (isLeaving(this.#distance(k, this.#start) * cell, z[k]!, z[this.#start]!)) return -LAUNCH_BELOW;
     return clearanceAfter(alt - h, this.#enough - room) + room;
   }
   /** Height at `q` on the straight line from `p`. */
@@ -232,7 +232,7 @@ class Search {
     const dy = this.#row(p) - this.#row(q);
     const d = lengthOf(dx, dy);
     const [u, v] = this.#windOver(p);
-    return this.#height[p] - d * this.#ground.cell * loss(this.#setup.wing, u, v, dx / d, dy / d);
+    return this.#height[p]! - d * this.#ground.cell * loss(this.#setup.wing, u, v, dx / d, dy / d);
   }
   /** Nothing is in the way on the straight line from `p` to `q`. */
   #isFree(p: number, q: number, h: number): boolean {
@@ -242,7 +242,7 @@ class Search {
     const steps = Math.max(Math.abs(dx), Math.abs(dy));
     for (let s = 1; s < steps; s++) {
       const k = Math.round(j + (dy * s) / steps) * n + Math.round(i + (dx * s) / steps);
-      if (!this.#clears(k, this.#height[p] + ((h - this.#height[p]) * s) / steps)) return false;
+      if (!this.#clears(k, this.#height[p]! + ((h - this.#height[p]!) * s) / steps)) return false;
     }
     return true;
   }
@@ -261,7 +261,7 @@ export function pathTo(r: Reach, k: number): [number, number][] | null {
     if (q < 0 || q >= max) return null;
     out.push(at(q));
     if (r.from[q] === q) return out.reverse();
-    q = r.from[q];
+    q = r.from[q]!;
   }
   return null;
 }

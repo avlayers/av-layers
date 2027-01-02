@@ -80,8 +80,8 @@ const HEIGHT = { front: 1800, min: 250, max: 1100 };
 export function arrivals(airs: readonly Air[]): Feature<Arrival>[] {
   const found: Feature<Arrival>[] = [];
   for (let i = 1; i < airs.length; i++) {
-    const before = airs[i - 1].hour;
-    const now = airs[i].hour;
+    const before = airs[i - 1]!.hour;
+    const now = airs[i]!.hour;
     const [was, is] = [windOf(before), windOf(now)];
     if (!was || !is || (now.validAt - before.validAt) / HOUR_MS > APART.max || !isShift(was, is)) continue;
     const top = depthOf(before, now);
@@ -93,7 +93,7 @@ export function arrivals(airs: readonly Air[]): Feature<Arrival>[] {
       stormy: airs.slice(Math.max(0, i - 2), i + 1).some(({ storm }) => isStormy(storm)),
       stays: stays(before, is, (airs[i + 3] ?? airs.at(-1)!).hour)
     });
-    if (!kind || found.some(feature => feature.kind === kind && now.hour - feature.hours[0] < APART.again)) continue;
+    if (!kind || found.some(feature => feature.kind === kind && now.hour - feature.hours[0]! < APART.again)) continue;
     const hi =
       kind === 'front'
         ? Math.max(top, now.ground + HEIGHT.front)

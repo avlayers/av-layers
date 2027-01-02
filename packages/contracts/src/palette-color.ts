@@ -34,7 +34,7 @@ export function compilePaletteColor(palette: PaletteColorSource, mode: PaletteCo
   if (mode !== 'step' && mode !== 'linear-rgb') throw new RangeError(`Unsupported palette color mode ${mode}`);
   const { edges, colors } = palette, colorCount = colors.length;
   if (edges.length < 1 || edges.length > 256 || edges.some(edge => !Number.isFinite(edge))) throw new RangeError('Invalid palette edges');
-  for (let i = 1; i < edges.length; i++) if (edges[i] <= edges[i - 1]) throw new RangeError('Invalid palette edges');
+  for (let i = 1; i < edges.length; i++) if (edges[i]! <= edges[i - 1]!) throw new RangeError('Invalid palette edges');
   if (colorCount < 1 || colorCount > 256) throw new RangeError('Invalid palette colors');
   if (edges.length < colorCount) throw new RangeError('Palette edges do not cover every color');
   const noLiftColor = palette.noLiftColor;
@@ -42,8 +42,8 @@ export function compilePaletteColor(palette: PaletteColorSource, mode: PaletteCo
   const knots = Float64Array.from(edges.slice(0, colorCount));
   const compiled = new Uint8Array(colorCount * 4);
   for (let i = 0; i < colorCount; i++) {
-    validateColor(colors[i], 'color');
-    parseColor(colors[i], compiled, i * 4);
+    validateColor(colors[i]!, 'color');
+    parseColor(colors[i]!, compiled, i * 4);
   }
   const noLift = noLiftColor === undefined ? null : new Uint8Array(4);
   if (noLift && noLiftColor !== undefined) parseColor(noLiftColor, noLift, 0);
@@ -60,25 +60,25 @@ export function samplePaletteValueInto(palette: PaletteColorTable, value: number
   }
   let bin = 0;
   for (let i = palette.colorCount - 1; i > 0; i--) {
-    if (value >= palette.edges[i]) {
+    if (value >= palette.edges[i]!) {
       bin = i;
       break;
     }
   }
   if (palette.mode === 'step' || bin === palette.colorCount - 1) {
     const color = bin * 4;
-    out[offset] = palette.colors[color];
-    out[offset + 1] = palette.colors[color + 1];
-    out[offset + 2] = palette.colors[color + 2];
-    out[offset + 3] = palette.colors[color + 3];
+    out[offset] = palette.colors[color]!;
+    out[offset + 1] = palette.colors[color + 1]!;
+    out[offset + 2] = palette.colors[color + 2]!;
+    out[offset + 3] = palette.colors[color + 3]!;
     return;
   }
-  const from = palette.edges[bin], span = palette.edges[bin + 1] - from;
+  const from = palette.edges[bin]!, span = palette.edges[bin + 1]! - from;
   const rawFraction = span > 0 ? Math.min(1, Math.max(0, (value - from) / span)) : 0;
   const fraction = Math.round(rawFraction * LINEAR_RGB_QUANT_STEPS) / LINEAR_RGB_QUANT_STEPS;
   const color = bin * 4, next = color + 4;
-  out[offset] = Math.round(palette.colors[color] + (palette.colors[next] - palette.colors[color]) * fraction);
-  out[offset + 1] = Math.round(palette.colors[color + 1] + (palette.colors[next + 1] - palette.colors[color + 1]) * fraction);
-  out[offset + 2] = Math.round(palette.colors[color + 2] + (palette.colors[next + 2] - palette.colors[color + 2]) * fraction);
-  out[offset + 3] = Math.round(palette.colors[color + 3] + (palette.colors[next + 3] - palette.colors[color + 3]) * fraction);
+  out[offset] = Math.round(palette.colors[color]! + (palette.colors[next]! - palette.colors[color]!) * fraction);
+  out[offset + 1] = Math.round(palette.colors[color + 1]! + (palette.colors[next + 1]! - palette.colors[color + 1]!) * fraction);
+  out[offset + 2] = Math.round(palette.colors[color + 2]! + (palette.colors[next + 2]! - palette.colors[color + 2]!) * fraction);
+  out[offset + 3] = Math.round(palette.colors[color + 3]! + (palette.colors[next + 3]! - palette.colors[color + 3]!) * fraction);
 }
