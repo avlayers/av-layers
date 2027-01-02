@@ -4,7 +4,7 @@ import type { WindgramTheme } from '@av/windgram';
 import { useComputed } from '@preact/signals';
 import type { ComponentChildren, RefObject } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { register, trapModalFocus } from '../../app/dismiss-stack';
+import { coverMap, register, trapModalFocus } from '../../app/dismiss-stack';
 import { importWithStyles } from '../../platform/import-with-styles';
 import { TOUCH_MEDIA } from '../../platform/layout';
 import { online } from '../../platform/network';
@@ -435,6 +435,7 @@ export function GuideView({ view, onClose, onBack, onHelp, backLabel = 'Settings
     const opener = document.activeElement as HTMLElement | null;
     if (!el) return;
     el.focus({ preventScroll: true });
+    const uncover = coverMap(el, 'sheet');
     const off = register(el, () => onCloseRef.current(), true);
     const onTabKey = (event: KeyboardEvent) => trapModalFocus(el, event);
     // Block map/route shortcuts even if focus briefly lands on document.body (e.g. clicking Retry), while letting Escape and Tab pass through.
@@ -450,6 +451,7 @@ export function GuideView({ view, onClose, onBack, onHelp, backLabel = 'Settings
       document.removeEventListener('keydown', onTabKey);
       window.removeEventListener('keydown', onWindowKey, true);
       off();
+      uncover();
       const active = document.activeElement;
       if (opener?.isConnected && (!active || active === document.body || el.contains(active))) opener.focus({ preventScroll: true });
     };
