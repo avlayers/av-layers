@@ -82,7 +82,7 @@ export function area(
     const name = 2 * at + (up ? 1 : 0);
     if (points.has(name)) return name;
     const other = at + (up ? wide : 1);
-    const share = clamp((level - grid[at]) / (grid[other] - grid[at] || 1));
+    const share = clamp((level - grid[at]!) / (grid[other]! - grid[at]! || 1));
     const [a, b] = [place(at), place(other)];
     points.set(name, [a[0] + (b[0] - a[0]) * share, a[1] + (b[1] - a[1]) * share]);
     return name;
@@ -98,10 +98,10 @@ export function area(
     for (let column = 0; column <= columns; column++) {
       const at = row * wide + column;
       const corners = [at, at + 1, at + wide + 1, at + wide];
-      const filled = corners.reduce((bits, corner, i) => (grid[corner] >= level ? bits | (1 << i) : bits), 0);
-      for (const [from, to] of JOINS[filled]) next.set(edges[from](at), edges[to](at));
+      const filled = corners.reduce((bits, corner, i) => (grid[corner]! >= level ? bits | (1 << i) : bits), 0);
+      for (const [from, to] of JOINS[filled]!) next.set(edges[from](at), edges[to](at));
     }
   return loopsOf(next, points)
-    .map(loop => `${through([...loop, loop[0]])}Z`)
+    .map(loop => `${through([...loop, loop[0]!])}Z`)
     .join('');
 }

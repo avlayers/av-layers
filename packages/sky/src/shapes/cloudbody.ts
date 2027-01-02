@@ -130,7 +130,10 @@ function dome(left: Pt, right: Pt, crestAt: Body['crestAt']): readonly Pt[] {
     return [x, mix(mix(left[1], right[1], share), crestAt(x), Math.max(0, Math.sin(angle)) ** ROUND)];
   });
 }
-const startOf = ({ base: [[x, y]] }: Body): string => `M${f(x)} ${f(y)}`;
+function startOf({ base }: Body): string {
+  const [x, y] = base[0]!;
+  return `M${f(x)} ${f(y)}`;
+}
 /** The puffs one after the other. Where two of them overlap, the outline goes from one to the other where they cross. */
 function outlineOf(body: Body): string {
   const { gaps, crestAt, bump, out, seed, foot } = body;

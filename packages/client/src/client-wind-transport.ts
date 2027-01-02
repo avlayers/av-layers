@@ -16,13 +16,17 @@ interface ChunkSource {
 export interface WindChunkTask { kind: string; tile: number; bytes: number }
 type Decode = (kind: string, bytes: Uint8Array) => PackedWindChunk | DataView;
 interface Tile extends WindChunkTask { entry: CachedBytes; decode: Decode }
+const rowSpan = (row: Tile[]) => frameSpan(row[0]!.kind, row[0]!.tile, row.at(-1)!.tile);
+function byTile(a: Tile, b: Tile): number {
+  if (a.kind === b.kind) return a.tile - b.tile;
+  return a.kind < b.kind ? -1 : 1;
+}
 
 interface OpenPack {
   root: string;
   cache: WindDataCache;
-  spans: string[];
+  rows: Tile[][];
   chars: number;
-  tiles: Tile[];
   bytes: number;
   pending: PendingBytes;
 }
@@ -36,32 +40,45 @@ export class FramePacks {
   private readonly open = new Set<OpenPack>();
 
   send(reader: WindOwner, root: string, row: Tile[], start: (tiles: Tile[], spans?: string[], close?: () => void) => PendingBytes): void {
-    const first = row[0]!, span = frameSpan(first.kind, first.tile, row.at(-1)!.tile);
-    const bytes = sourceBytes(first) * row.length;
+    const chars = rowSpan(row).length, bytes = sourceBytes(row[0]!) * row.length;
     if (bytes > WIND_PACK_MAX_BYTES) { start(row); return; }
     for (const pack of this.open) {
-      if (pack.root !== root || pack.cache !== reader.cache || pendingForeground(pack.pending) !== reader.foreground
-        || pack.pending.controller.signal.aborted || pack.spans.length >= WIND_PACK_MAX_SPANS
-        || pack.bytes + bytes > WIND_PACK_MAX_BYTES || pack.chars + 1 + span.length > WIND_PACK_MAX_QUERY_CHARS) continue;
+      if (pack.root !== root || isColumns(pack.rows[0]![0]!) !== isColumns(row[0]!) || pack.cache !== reader.cache || pendingForeground(pack.pending) !== reader.foreground
+        || pack.pending.controller.signal.aborted || pack.rows.length >= WIND_PACK_MAX_SPANS
+        || pack.bytes + bytes > WIND_PACK_MAX_BYTES || pack.chars + 1 + chars > WIND_PACK_MAX_QUERY_CHARS) continue;
       const budget = reader.cache.preparationBudget;
       if (budget && !budget.canReserve(2 * (pack.bytes + bytes), reader.foreground ? 'foreground' : 'background')) continue;
-      pack.spans.push(span);
-      pack.chars += 1 + span.length;
+      pack.rows.push(row);
+      pack.chars += 1 + chars;
       pack.bytes += bytes;
-      pack.tiles.push(...row);
       for (const { entry } of row) {
         entry.pending = pack.pending;
         pack.pending.entries.push(entry);
       }
       return;
     }
-    const spans = [span];
-    const pending = start(row, spans, () => { this.open.delete(pack); });
-    const pack = { root, cache: reader.cache, spans, chars: span.length, tiles: row, bytes, pending };
+    const rows = [row], batch = row.slice(), spans: string[] = [];
+    const pending = start(batch, spans, () => {
+      this.open.delete(pack);
+      if (rows.length < 2) return;
+      // Layer arrival determines admission. Derive the URL, decoders and stream targets in one wire order.
+      rows.sort((a, b) => byTile(a[0]!, b[0]!) || a.length - b.length);
+      let i = 0;
+      for (const tiles of rows) {
+        spans.push(rowSpan(tiles));
+        for (const tile of tiles) {
+          batch[i] = tile;
+          pending.entries[i++] = tile.entry;
+        }
+      }
+    });
+    const pack = { root, cache: reader.cache, rows, chars, bytes, pending };
     if (!pending.queued) this.open.add(pack);
   }
 }
 
+/** Winds with every height. One row can be five times the tiles of the first colours, which would wait for a shared body. */
+const isColumns = (item: WindChunkTask) => item.kind === 'wind';
 /** The API verifies and bills projections against the full source span. */
 const sourceBytes = (item: WindChunkTask) => item.kind === FINE_TOP ? WIND_FINE_CELL_BYTES * WIND_FINE_TILE_SIZE ** 2 : item.bytes;
 export class UnsupportedProjection extends Error {}
@@ -252,7 +269,7 @@ export class WindTransport implements WindOwner {
       throw error;
     }
     const batches: Array<typeof tasks> = [];
-    for (const item of coalesce ? [...tasks].sort((a, b) => a.kind.localeCompare(b.kind) || a.tile - b.tile) : tasks) {
+    for (const item of coalesce ? [...tasks].sort(byTile) : tasks) {
       if (item.entry.used !== null || item.entry.pending) continue;
       const batch = batches.at(-1), first = batch?.[0], last = batch?.at(-1);
       if (coalesce && first && last && first.kind === item.kind && sameSpan(last.tile, item.tile, sourceBytes(item))) batch!.push(item);
@@ -323,7 +340,7 @@ export class WindTransport implements WindOwner {
     const send = (rows: typeof batches): void => {
       if (rows.length <= 1) return rows.forEach(row => start(row));
       if (rows.length <= WIND_PACK_MAX_SPANS && bytesOf(rows) <= WIND_PACK_MAX_BYTES) {
-        start(rows.flat(), rows.map(row => frameSpan(row[0]!.kind, row[0]!.tile, row.at(-1)!.tile)));
+        start(rows.flat(), rows.map(rowSpan));
         return;
       }
       if (!stack) return rows.forEach(row => start(row));
@@ -335,7 +352,8 @@ export class WindTransport implements WindOwner {
     const packs = this.options.packRows;
     if (coalesce && batches.length && (pack === 'stack' || (pack === 'rows' && packs))
       && (!this.budget || scan(rawTasks, 1, bytesOf(batches) + reserve).fits)) {
-      if (packs instanceof FramePacks) for (const row of batches) packs.send(this, root, row, start);
+      // A stack of heights makes its own packs, so the first colours do not wait for it.
+      if (packs instanceof FramePacks && !stack) for (const row of batches) packs.send(this, root, row, start);
       else send(batches);
     } else for (const row of batches) start(row);
     const fills = (items: typeof tasks) => new Set(items.flatMap(item => item.entry.pending ? [item.entry.pending] : []));

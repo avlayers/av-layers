@@ -9,7 +9,7 @@ export const haze = ({ all, along, id, floor }: Paper): string =>
   all('haze')
     .map((feature, n) => {
       const line = along(feature, feature.hi);
-      const [x0, y0] = line[0];
+      const [x0, y0] = line[0]!;
       const x1 = line.at(-1)![0];
       const name = `${id}z${n}`;
       const thick = Math.max(...feature.values);
@@ -38,14 +38,14 @@ const isOnGround = ({ layers }: Lid): boolean => layers[0]!.onGround;
 /** Cold air on the ground has its line at the top, every other inversion at its base. */
 const cutsOf = ({ at, y, floor }: Paper, lid: Lid): readonly Cut[] =>
   lid.hours.map((hour, i) => {
-    const [base, top] = [y(lid.lo[i]), y(lid.hi[i])];
+    const [base, top] = [y(lid.lo[i]!), y(lid.hi[i]!)];
     if (isOnGround(lid)) return { x: at(hour), edge: top, above: top - TINT.ground, below: floor + 2 };
     return { x: at(hour), edge: base, above: Math.min(top, base - TINT.least), below: Math.min(floor, base + HELD) };
   });
 /** Whether one inversion turns into another in the next hour: cold air on the ground lifts off, or an inversion comes down. */
 const turnsInto = (lid: Lid, next: Lid, step: number): boolean => {
-  const later = next.hours[0] - lid.hours.at(-1)!;
-  return later > 0 && later <= step && Math.min(lid.hi.at(-1)!, next.hi[0]) > Math.max(lid.lo.at(-1)!, next.lo[0]);
+  const later = next.hours[0]! - lid.hours.at(-1)!;
+  return later > 0 && later <= step && Math.min(lid.hi.at(-1)!, next.hi[0]!) > Math.max(lid.lo.at(-1)!, next.lo[0]!);
 };
 /** An inversion ends at the one that it turns into, or in a point. */
 function endOf({ edge, above, below }: Cut, x: number, other: Cut | undefined): Cut {

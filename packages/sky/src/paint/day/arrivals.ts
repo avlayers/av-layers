@@ -8,8 +8,9 @@ import type { Paper } from './paper.ts';
 /** Lead of the upper edge over the lower one, h. */
 const LEAN: Readonly<Record<Arrival, number>> = { front: 1.5, breeze: 0.9, outflow: 0.9 };
 
+type Curve = readonly [Pt, Pt, Pt, Pt];
 /** A cubic curve through its four points, at `share` of its length. */
-function onCurve([a, b, c, d]: readonly Pt[], share: number): Pt {
+function onCurve([a, b, c, d]: Curve, share: number): Pt {
   const rest = 1 - share;
   const along = (i: 0 | 1) =>
     rest ** 3 * a[i] + 3 * rest * rest * share * b[i] + 3 * rest * share * share * c[i] + share ** 3 * d[i];
@@ -19,11 +20,11 @@ function onCurve([a, b, c, d]: readonly Pt[], share: number): Pt {
 function arrival({ id, x, y, floor, hourWide }: Paper, feature: Feature<Arrival>): string {
   const { kind } = feature;
   const is: Data = { arrival: kind };
-  const foot = x(feature.hours[0]);
-  const top = Math.max(-6, y(feature.hi[0]));
+  const foot = x(feature.hours[0]!);
+  const top = Math.max(-6, y(feature.hi[0]!));
   const run = clamp(hourWide * LEAN[kind], 6, 40);
   const head = foot + run;
-  const edge: readonly Pt[] = [
+  const edge: Curve = [
     [foot, floor],
     [foot - 5, floor - 14],
     [foot + run * 0.18, mix(floor, top, 0.5)],

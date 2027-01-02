@@ -145,3 +145,11 @@ it('no cloud covers the temperatures', () => {
   );
   expect(svg.lastIndexOf('5°')).toBeGreaterThan(svg.lastIndexOf('cloud-'));
 });
+
+it('draws a tower whose base is below sea level', () => {
+  const lift = { top: -50, climb: 3, base: -50, cloudTop: 9000, clouds: 'cumulus' } as const;
+  const hours = [12, 13, 14].map(h => hour(h, { ground: -400, levels: airWith([[-50, 9000]]), lift }));
+  const svg = paintDay(readDay(hours), hill(-400), { ...FRAME, lo: -400 });
+  expect(svg).toContain('storm-cloud');
+  expect(svg).not.toContain('NaN');
+});

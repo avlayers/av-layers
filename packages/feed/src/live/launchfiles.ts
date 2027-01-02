@@ -15,6 +15,7 @@ import { ready, valueOf, type Blank, type Reading } from '../reading.ts';
 import { shareOf, valueIn, withFlags } from './air.ts';
 import type { DayFrames, DayOf } from './days.ts';
 import type { PlacesAt } from './placehours.ts';
+import { demandFor } from './point.ts';
 import type { RequestCache } from './requests.ts';
 import { runsWith, type LiveRun, type Runs } from './runs/index.ts';
 import type { ForecastClient } from './server.ts';
@@ -150,7 +151,8 @@ export function createLaunchFiles({ api, requests, runs, clockOf, weeks, wholeDa
     return requests.read<LaunchTile | null | undefined>(
       'launch-file',
       `${build.manifest.buildId}|${x}|${y}`,
-      signal => api.launchTile(build, x, y, signal),
+      (signal, _publish, _before, visible, onPromote) =>
+        api.launchTile(build, x, y, signal, demandFor(visible(), onPromote)),
       /* The server caches an absent file for a minute (tile-file.ts, ABSENT_MS). */
       { max: MAX, atOnce: AT_ONCE, repeat, refreshPendingAfter: MINUTE_MS }
     );
