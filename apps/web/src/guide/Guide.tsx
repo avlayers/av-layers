@@ -38,6 +38,11 @@ export function Guide() {
   useLayoutEffect(() => {
     if (part) sheet.current?.querySelector(`[data-part="${part}"]`)?.scrollIntoView();
   }, [open, part]);
+  /* Tab stops at the text to scroll it, unless a control in it takes the stop */
+  useLayoutEffect(() => {
+    const text = sheet.current!;
+    text.tabIndex = text.querySelector('button, a, input') ? -1 : 0;
+  });
   return (
     <>
       <PageHead tabs={<Tabs of={TABS} open={open} act={id => `guide:${id}`} />} />
