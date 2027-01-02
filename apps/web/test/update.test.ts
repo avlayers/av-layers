@@ -240,6 +240,89 @@ describe('the service worker', () => {
     await show(true);
     expect(reload).toHaveBeenCalledOnce();
   });
+  describe('that is old, when a file is missing after a deploy', () => {
+    type State = 'installing' | 'installed' | 'redundant';
+    /** An app opened a while ago: the site has deleted its files, and a new worker is being installed. */
+    type Missing = Awaited<ReturnType<typeof missing>>;
+    async function missing(state: State | null = 'installing', before = (_: EventTarget): unknown => 0) {
+      const next = Object.assign(new EventTarget(), { state, postMessage: vi.fn() });
+      const registration = {
+        installing: null as typeof next | null,
+        waiting: null as typeof next | null,
+        update: vi.fn()
+      };
+      registration.update.mockImplementation(async () => {
+        registration.installing = state ? next : null;
+      });
+      const serviceWorker = Object.assign(new EventTarget(), {
+        controller: 'old',
+        getRegistration: async () => registration
+      });
+      next.postMessage.mockImplementation(() => serviceWorker.dispatchEvent(new Event('controllerchange')));
+      vi.stubGlobal('navigator', { serviceWorker });
+      document.head.innerHTML = '<meta name="build-deployment" content="old">';
+      const { openNewVersion, takeNewVersion } = await freshly<Worker>('../src/shell/worker.ts');
+      await openNewVersion();
+      now = MINUTE_MS;
+      before(serviceWorker);
+      (await freshly<typeof import('../src/shell/fresh.ts')>('../src/shell/fresh.ts')).reloadOnDeploy(takeNewVersion);
+      dispatchEvent(new Event('vite:preloadError'));
+      await pass(50);
+      return {
+        next,
+        update: registration.update,
+        become(to: State) {
+          next.state = to;
+          if (to === 'installed') [registration.installing, registration.waiting] = [null, next];
+          next.dispatchEvent(new Event('statechange'));
+          return pass(50);
+        }
+      };
+    }
+    it('reloads once the new version is stored and in charge, as the old one would answer with its own page', async () => {
+      const { next, update, become } = await missing();
+      expect(update).toHaveBeenCalledOnce();
+      expect(reload).not.toHaveBeenCalled();
+      await become('installed');
+      expect(next.postMessage).toHaveBeenCalledWith('skip-waiting');
+      expect(reload).toHaveBeenCalledOnce();
+    });
+    it.each([
+      ['is not stored', async ({ become }: Missing) => become('redundant')],
+      ['is not found', async () => {}],
+      [
+        'is refused by another window',
+        async ({ next, become }: Missing) => {
+          next.postMessage.mockReset();
+          await become('installed');
+        }
+      ],
+      [
+        'waits for a download',
+        async ({ become }: Missing) => {
+          (await import('../src/shell/reload.ts')).holdReloads(true);
+          await become('installed');
+        }
+      ],
+      [
+        'is stored too late',
+        async ({ next, become }: Missing) => {
+          await pass(30_000, 1000);
+          await become('installed');
+          expect(next.postMessage).not.toHaveBeenCalled();
+        }
+      ]
+    ])('keeps the page and its forecast when the new version %s', async (name, then) => {
+      await then(await missing(name === 'is not found' ? null : 'installing'));
+      await pass(30_000, 1000);
+      expect(reload).not.toHaveBeenCalled();
+    });
+    it('reloads at once when the new version is in charge already', async () => {
+      const { update } = await missing(null, worker => worker.dispatchEvent(new Event('controllerchange')));
+      expect(update).not.toHaveBeenCalled();
+      expect(reload).toHaveBeenCalledOnce();
+    });
+  });
   it('that is the first one does not reload the app', async () => {
     const { keepWorker, change } = await page(null);
     await keepWorker();
