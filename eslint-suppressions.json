@@ -1,0 +1,1172 @@
+{
+  "apps/preview/src/app/clock-stars.ts": {
+    "complexity": {
+      "count": 2
+    },
+    "max-depth": {
+      "count": 3
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/app/command-handlers.ts": {
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/app/create-preview-app.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 2
+    }
+  },
+  "apps/preview/src/app/dismiss-stack.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/app/display-ops.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/app/forecast-wiring.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/app/glide-wiring.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/app/map-wiring.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/app/pack-wiring.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/app/point-wiring.ts": {
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/app/previous-stars.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/app/route-wiring.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/app/shortcuts.ts": {
+    "complexity": {
+      "count": 2
+    },
+    "max-depth": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/app/startup.ts": {
+    "complexity": {
+      "count": 3
+    }
+  },
+  "apps/preview/src/app/url-wiring.ts": {
+    "complexity": {
+      "count": 4
+    },
+    "max-depth": {
+      "count": 6
+    },
+    "max-lines-per-function": {
+      "count": 2
+    }
+  },
+  "apps/preview/src/app/warm-auto.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/app/wind-wiring.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/channels/overlay-state.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/airspace/airspace-inspector.tsx": {
+    "av/style-values": {
+      "count": 18
+    },
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/airspace/airspace-layer.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/airspace/airspace-query.ts": {
+    "max-depth": {
+      "count": 2
+    }
+  },
+  "apps/preview/src/features/airspace/airspace-slice.ts": {
+    "max-depth": {
+      "count": 3
+    }
+  },
+  "apps/preview/src/features/controls/field-overlays.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/controls/layer-key.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/controls/legend-model.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/controls/notices-model.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/forecast/forecast-controller.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-depth": {
+      "count": 5
+    },
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 2
+    }
+  },
+  "apps/preview/src/features/forecast/forecast-session.ts": {
+    "complexity": {
+      "count": 6
+    },
+    "max-depth": {
+      "count": 2
+    },
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 3
+    }
+  },
+  "apps/preview/src/features/glide/glide-flight.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/glide/glide-forecast.ts": {
+    "max-depth": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/glide/glide-hours.ts": {
+    "av/style-values": {
+      "count": 2
+    },
+    "complexity": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/glide/glide-map.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/glide/glide-model.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-depth": {
+      "count": 7
+    }
+  },
+  "apps/preview/src/features/glide/glide-panel.tsx": {
+    "av/style-values": {
+      "count": 5
+    },
+    "complexity": {
+      "count": 2
+    }
+  },
+  "apps/preview/src/features/glide/glide-view.ts": {
+    "complexity": {
+      "count": 2
+    },
+    "max-depth": {
+      "count": 3
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/glide/glide.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/guide/guide-examples.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/guide/guide-view.tsx": {
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/guide/guide-visuals.tsx": {
+    "av/style-values": {
+      "count": 2
+    }
+  },
+  "apps/preview/src/features/launches/launch-bar.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/launches/launch-charts.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/launches/launch-directory.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/launches/launch-page.tsx": {
+    "complexity": {
+      "count": 3
+    },
+    "max-depth": {
+      "count": 3
+    },
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/launches/launch-route.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/lift-map/cloud-base-prep.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-depth": {
+      "count": 5
+    }
+  },
+  "apps/preview/src/features/lift-map/convergence-lines-channel.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/lift-map/cpu-lift-host.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/lift-map/lift-colour.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 2
+    }
+  },
+  "apps/preview/src/features/lift-map/lift-map-layer.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-depth": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/lift-map/lift-map-overlay.ts": {
+    "complexity": {
+      "count": 2
+    },
+    "max-depth": {
+      "count": 2
+    },
+    "max-lines": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/lift-map/map-readout.ts": {
+    "complexity": {
+      "count": 2
+    }
+  },
+  "apps/preview/src/features/lift-map/map-reticle.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/location/location-controller.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/map/basemap.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-depth": {
+      "count": 2
+    },
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/map/terrain-view.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/navigation/history-controller.ts": {
+    "complexity": {
+      "count": 3
+    }
+  },
+  "apps/preview/src/features/navigation/url-state.ts": {
+    "complexity": {
+      "count": 2
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/packs/pack-panel.tsx": {
+    "av/style-values": {
+      "count": 2
+    },
+    "complexity": {
+      "count": 3
+    },
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 2
+    }
+  },
+  "apps/preview/src/features/point/day-strip.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-depth": {
+      "count": 5
+    }
+  },
+  "apps/preview/src/features/point/hazard-items.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/point/model-compare.ts": {
+    "complexity": {
+      "count": 4
+    },
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 2
+    }
+  },
+  "apps/preview/src/features/point/parent-badge.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/point/point-anchor.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/point/point-camera.ts": {
+    "complexity": {
+      "count": 2
+    }
+  },
+  "apps/preview/src/features/point/point-card.tsx": {
+    "av/style-values": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 2
+    },
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/point/point-feature.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/point/point-panel.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/point/point-session.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/point/point-weather.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/point/point-widgets.tsx": {
+    "av/style-values": {
+      "count": 2
+    },
+    "complexity": {
+      "count": 6
+    }
+  },
+  "apps/preview/src/features/point/point-wind-model.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/point/point-wind-ribbon.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/point/tier-colours.ts": {
+    "av/style-values": {
+      "count": 5
+    }
+  },
+  "apps/preview/src/features/ridge/ridge-field.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-depth": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 2
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/ridge/ridge-lee.ts": {
+    "complexity": {
+      "count": 2
+    },
+    "max-depth": {
+      "count": 8
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/ridge/ridge-render.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-depth": {
+      "count": 10
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 2
+    }
+  },
+  "apps/preview/src/features/ridge/ridge.worker.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/route/route-3d-point.ts": {
+    "av/style-values": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 2
+    },
+    "max-depth": {
+      "count": 5
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/route/route-3d-view.tsx": {
+    "complexity": {
+      "count": 5
+    },
+    "max-depth": {
+      "count": 1
+    },
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 2
+    },
+    "max-params": {
+      "count": 2
+    }
+  },
+  "apps/preview/src/features/route/route-colour.ts": {
+    "av/style-values": {
+      "count": 4
+    }
+  },
+  "apps/preview/src/features/route/route-editor.ts": {
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/route/route-planner.tsx": {
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/route/route-profile.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/route/route-reader.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/route/route-session.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/route/route-strip.tsx": {
+    "complexity": {
+      "count": 3
+    },
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 2
+    }
+  },
+  "apps/preview/src/features/route/route-suggestion-session.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/route/route-suggestions.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/route/route-verdict.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/route/route-winds.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-depth": {
+      "count": 5
+    }
+  },
+  "apps/preview/src/features/route/route-xc-card.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/route/wave-transect.tsx": {
+    "av/style-values": {
+      "count": 2
+    },
+    "complexity": {
+      "count": 2
+    },
+    "max-depth": {
+      "count": 3
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/sites/launch-catalog.ts": {
+    "complexity": {
+      "count": 2
+    }
+  },
+  "apps/preview/src/features/sites/saved-places.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/sites/site-catalog.ts": {
+    "max-depth": {
+      "count": 2
+    }
+  },
+  "apps/preview/src/features/sites/site-hazards.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/sites/site-search-box.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/sites/site-search.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/sites/sites-layer.ts": {
+    "complexity": {
+      "count": 4
+    },
+    "max-depth": {
+      "count": 3
+    },
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/sky/cloud-cover.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/sky/cloud-layer.ts": {
+    "complexity": {
+      "count": 2
+    },
+    "max-depth": {
+      "count": 1
+    },
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/sky/isobar-layer.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/sky/isobars.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-depth": {
+      "count": 13
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/sky/precip-field.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/sky/rain-animator.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-depth": {
+      "count": 4
+    },
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/sky/rain-contours.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-depth": {
+      "count": 7
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/sky/rain-cuff.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-depth": {
+      "count": 13
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/sky/rain-spawn.ts": {
+    "max-depth": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/sky/raster-crop.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/sky/sky-composite.ts": {
+    "complexity": {
+      "count": 4
+    },
+    "max-lines": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/sky/storm-bolt-layer.ts": {
+    "max-depth": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/sky/synoptic-sampler.ts": {
+    "complexity": {
+      "count": 2
+    },
+    "max-depth": {
+      "count": 5
+    },
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/wind/wind-barbs-atlas.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/wind/wind-deck.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/wind/wind-particle-layer.ts": {
+    "complexity": {
+      "count": 2
+    },
+    "max-depth": {
+      "count": 2
+    },
+    "max-lines": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/wind/wind-session.ts": {
+    "complexity": {
+      "count": 8
+    },
+    "max-depth": {
+      "count": 6
+    },
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 2
+    }
+  },
+  "apps/preview/src/features/xc/xc-choices.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-depth": {
+      "count": 2
+    }
+  },
+  "apps/preview/src/features/xc/xc-field.ts": {
+    "complexity": {
+      "count": 2
+    },
+    "max-depth": {
+      "count": 4
+    },
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 2
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/features/xc/xc-install.tsx": {
+    "av/style-values": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/launches.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/platform/import-with-styles.ts": {
+    "max-depth": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/shell/app.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/shell/clock.ts": {
+    "complexity": {
+      "count": 5
+    },
+    "max-depth": {
+      "count": 1
+    },
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 2
+    }
+  },
+  "apps/preview/src/shell/field-dock.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/shell/hour-loupe.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/shell/hover.ts": {
+    "av/style-values": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/shell/sheet-drag.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/shell/sheets.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/shell/thumb-switch.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/shell/wind-column.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/sw/sw.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "apps/preview/src/ui/glyphs.ts": {
+    "av/style-values": {
+      "count": 2
+    }
+  },
+  "packages/route3d/src/badges.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "packages/route3d/src/console.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "packages/route3d/src/contract.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "packages/route3d/src/lift-visuals.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-depth": {
+      "count": 1
+    },
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 2
+    },
+    "max-params": {
+      "count": 2
+    }
+  },
+  "packages/route3d/src/objects.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-depth": {
+      "count": 3
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "packages/route3d/src/quadtree-terrain.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-depth": {
+      "count": 1
+    },
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 2
+    }
+  },
+  "packages/route3d/src/track.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-depth": {
+      "count": 3
+    },
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "packages/route3d/src/viewer.ts": {
+    "complexity": {
+      "count": 5
+    },
+    "max-depth": {
+      "count": 4
+    },
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 3
+    },
+    "max-params": {
+      "count": 2
+    }
+  },
+  "packages/route3d/src/wind-field.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-depth": {
+      "count": 2
+    },
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 2
+    },
+    "max-params": {
+      "count": 1
+    }
+  }
+}
