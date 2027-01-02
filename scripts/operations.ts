@@ -1195,7 +1195,7 @@ export async function runOperation(command: string): Promise<void> {
       }
     },
     watchPages: pages.id ? async signal => {
-      const result = await watchPagesAssets({ origins: pagesUrls, paths: ['/', '/v2/'], signal });
+      const result = await watchPagesAssets({ origins: pagesUrls, paths: ['/', '/v1/', '/v2/'], signal });
       const summary = JSON.stringify({ event: 'pages-deploy-watch', polls: result.polls, assetChecks: result.assetChecks, failures: result.failures.length });
       console.log(summary);
       if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n    ${summary}\n`);
