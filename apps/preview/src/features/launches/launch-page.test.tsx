@@ -4199,3 +4199,25 @@ describe('LaunchPage Download on a saved launch', () => {
     }
   });
 });
+
+describe('LaunchPage unsave', () => {
+  it('lets a failed delete of the launch\'s offline pack reach the reporter', async () => {
+    if (!win.navigator.serviceWorker) Object.defineProperty(win.navigator, 'serviceWorker', { value: new EventTarget() });
+    const broken = new DOMException('The database connection is closing.', 'InvalidStateError');
+    const state = signal({ packs: [], active: null, pass: null, busy: false, failed: null, usage: null, quota: null, persisted: null });
+    // A plain function: a spy would handle the promise it returns.
+    mocks.launchPacks.mockReturnValue({ state, launch: vi.fn(async () => {}), remove: async () => Promise.reject(broken), cancel: vi.fn(), dispose: vi.fn() });
+    mountPage({ saved: () => true });
+    await flushEffects();
+    const seen: unknown[] = [], vitest = process.listeners('unhandledRejection');
+    process.removeAllListeners('unhandledRejection').on('unhandledRejection', reason => void seen.push(reason));
+    try {
+      host.querySelector<HTMLButtonElement>('[aria-label="Remove saved place"]')!.click();
+      await flushEffects();
+      await vi.waitFor(() => expect(seen).toEqual([broken]), { timeout: 1000 });
+    } finally {
+      process.removeAllListeners('unhandledRejection');
+      for (const listener of vitest) process.on('unhandledRejection', listener);
+    }
+  });
+});
