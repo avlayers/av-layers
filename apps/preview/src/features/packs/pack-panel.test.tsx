@@ -722,7 +722,7 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
     env.host.querySelector('.packs-frame')!.getBoundingClientRect = () => new env.dom.DOMRect(0, 0, 100, 100);
     env.fakeMap.emit('moveend');
     await vi.advanceTimersByTimeAsync(400);
-    const download = env.host.querySelector<HTMLButtonElement>('.packs-download')!;
+    const download = env.host.querySelector('.packs-download') as unknown as HTMLButtonElement;
     expect(download.disabled).toBe(false);
     const seen: unknown[] = [], vitest = process.listeners('unhandledRejection');
     process.removeAllListeners('unhandledRejection').on('unhandledRejection', reason => void seen.push(reason));

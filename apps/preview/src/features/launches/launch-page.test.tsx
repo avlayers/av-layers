@@ -4202,7 +4202,7 @@ describe('LaunchPage Download on a saved launch', () => {
 
 describe('LaunchPage unsave', () => {
   it('lets a failed delete of the launch\'s offline pack reach the reporter', async () => {
-    if (!win.navigator.serviceWorker) Object.defineProperty(win.navigator, 'serviceWorker', { value: new EventTarget() });
+    if (!('serviceWorker' in win.navigator)) Object.defineProperty(win.navigator, 'serviceWorker', { value: new EventTarget() });
     const broken = new DOMException('The database connection is closing.', 'InvalidStateError');
     const state = signal({ packs: [], active: null, pass: null, busy: false, failed: null, usage: null, quota: null, persisted: null });
     // A plain function: a spy would handle the promise it returns.
