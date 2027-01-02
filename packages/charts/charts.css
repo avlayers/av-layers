@@ -179,9 +179,8 @@
     font-size: var(--wm-text-2xs);
     font-weight: var(--wm-weight-text);
   }
-  /* the dew point: rain blue, darkened (lightened in dark looks) to text contrast */
   .values i {
-    color: color-mix(in srgb, var(--wm-rain) 85%, var(--wm-ink));
+    color: var(--wm-rain-text);
     font-style: normal;
   }
   .values em:not(.word) {
