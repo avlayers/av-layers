@@ -39,14 +39,14 @@ function valueReader(): (shown: Shown) => string | null {
   return ({ assessment, spot }) => textAt?.(assessment, spot) ?? null;
 }
 const isBlank = ({ assessment: { facts, call } }: Shown): boolean => facts === null && !call.waiting;
-const layerSpoken = (layer: NonNullable<ReturnType<typeof shownLayer>>, value: string): string =>
-  `${LAYERS[layer].name} ${isXcHazard(value) ? value.replace('XC ', '').toLowerCase() : withUnit(layer, value)}`;
+const layerSpoken = (layer: NonNullable<ReturnType<typeof shownLayer>>, value: string, spot: Spot): string =>
+  `${LAYERS[layer].name} ${isXcHazard(value) ? value.replace('XC ', '').toLowerCase() : withUnit(layer, value, spot)}`;
 function textsOf({ spot, assessment: { call } }: Shown, value: string | null, isChosen: boolean) {
   const layer = shownLayer();
-  const ofLayer = layer && value !== null ? [layerSpoken(layer, value)] : [];
+  const ofLayer = layer && value !== null ? [layerSpoken(layer, value, spot)] : [];
   return {
     value: S.map.numbers ? value : null,
-    note: isChosen && layer && value !== null && value !== NOTHING ? noteOf(layer, value) : null,
+    note: isChosen && layer && value !== null && value !== NOTHING ? noteOf(layer, value, spot) : null,
     spoken: [spot.name, callText(call), ...ofLayer].join(', ')
   };
 }
@@ -69,7 +69,8 @@ export function placeLaunches(stage: Stage, room: Room, all: readonly Shown[]): 
     byId.set(id, { one, rawValue });
     const [x, y] = stage.at(xNear(at[0], view.x), at[1]);
     const value = S.map.numbers ? rawValue : null;
-    const note = isChosen && layer && rawValue !== null && rawValue !== NOTHING ? noteOf(layer, rawValue) : null;
+    const note =
+      isChosen && layer && rawValue !== null && rawValue !== NOTHING ? noteOf(layer, rawValue, one.spot) : null;
     return { id, name, x, y, note, value, chosen: isChosen, named: isNamed(id), blank: isBlank(one) };
   });
   const measure = (words: string, kind: keyof typeof markFonts) =>
