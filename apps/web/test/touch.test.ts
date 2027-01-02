@@ -136,7 +136,13 @@ describe('a chart', () => {
   });
   it('scrolls by touch and changes the time with the mouse in the wide layout', async () => {
     resize(DESKTOP);
-    /* the Windgram has its own hours, and the Meteogram the scale of hours below it */
+    /* the Windgram has hours of its own, and takes the time from the mouse itself */
+    await open('open:elfer');
+    const sky = find('.wide-side [data-slide^=sky]');
+    pointer(sky, 'pointerdown', 360, 600, { pointerType: 'mouse' });
+    pointer(sky, 'pointerup', 360, 600, { pointerType: 'mouse' });
+    expect(S.t).toBeGreaterThan(NOON);
+    /* the Meteogram keeps the scale of hours below it (HOURLY in Everything.tsx) */
     await open('open:elfer', 'page:meteogram');
     const beside = (): HTMLElement => find('.wide-side [data-slide^=chart]');
     pointer(beside(), 'pointerdown', 360, 600);
