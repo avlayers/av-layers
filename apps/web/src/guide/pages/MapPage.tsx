@@ -36,16 +36,21 @@ function Layers() {
   );
 }
 const Chip = ({ text }: { readonly text: string }) => <b class="guide-chip">{text}</b>;
-const Winds = () => (
-  <>
-    <h2>Wind</h2>
-    <Barbs />
-    <Line sign={<Chip text="Speeds" />} of={[WIND.speeds]} />
-    <Line sign={<Chip text="Values" />} of={[WIND.numbers]} />
-    <Line sign={<Chip text="Min/max" />} of={[WIND.peaks]} />
-    <Line sign={<ColorLine color={drawn.convergence.thin.color} />} title="Convergence, beta" of={MEETING} />
-  </>
-);
+function Winds() {
+  const { height, units } = format();
+  return (
+    <>
+      <h2>Wind</h2>
+      <Line sign={<Chip text="AGL MSL" />} title="Altitude" of={WIND.altitude} />
+      <Barbs />
+      <Line sign={<Chip text="Speeds" />} of={[WIND.speeds]} />
+      <Line sign={<Chip text="Values" />} of={[WIND.numbers]} />
+      <Line sign={<Chip text="Min/max" />} of={[WIND.peaks]} />
+      <Line sign={<Chip text={`▲ ${height(480)} ${units.height}`} />} title="Map values" of={WIND.point} />
+      <Line sign={<ColorLine color={drawn.convergence.thin.color} />} title="Convergence, beta" of={MEETING} />
+    </>
+  );
+}
 function Airspace() {
   return (
     <>
@@ -64,10 +69,9 @@ const Relief = () => (
   <>
     <h2>3D view</h2>
     <Text of={RELIEF.sun} />
-    {RELIEF.lines.map(([color, text]) => (
-      <Line key={color} sign={<ColorLine color={color} />} of={[text]} />
+    {RELIEF.marks.map(([icon, ...entry]) => (
+      <Line key={icon} sign={<Sign id={icon} />} of={entry} />
     ))}
-    <Line sign={<Sign id="eye" />} of={[RELIEF.stand]} />
   </>
 );
 export const MapPage = () => (
