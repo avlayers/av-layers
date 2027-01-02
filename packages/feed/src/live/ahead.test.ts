@@ -1,6 +1,8 @@
 /** Answers read ahead of the screen (`RequestCache.ahead`). */
 import { beforeEach, expect, it, vi } from 'vitest';
-import { LOADING, ready } from '../reading.ts';
+import { mapSourceWith } from '../../test/mapsource.ts';
+import { viewOf } from './view.ts';
+import { LOADING, ready, valueOf } from '../reading.ts';
 import { createLiveFeed } from './index.ts';
 import { RequestCache, type Load } from './requests.ts';
 
@@ -40,6 +42,25 @@ function byHand() {
     });
   return { calls, load };
 }
+
+it('sacrifices unvisited fields before either half of a comparison', async () => {
+  const read = (key: string) => requests.read('field', key, async () => key);
+  draw(() => {
+    read('Mon');
+    requests.ahead(() => [read('Tue'), read('Wed')], 1);
+  });
+  await settle();
+  now++;
+  draw(() => read('Tue'));
+  now++;
+  draw(() => requests.ahead(() => read('Mon'), 2));
+  expect(requests.clearHidden(['field'], true)).toBe(true);
+  expect(requests.held('field')).toEqual([
+    ['Tue', 'Tue'],
+    ['Mon', 'Mon']
+  ]);
+  expect(requests.aheadLost).toEqual({ room: 1, any: 1 });
+});
 
 it('loads behind the screen, without its pause, draws only whole answers, and keeps the answer through the draws of its pass', async () => {
   const { calls, load } = byHand();
@@ -340,4 +361,27 @@ it('treats a failure after promotion as a failed visible read', async () => {
   now++;
   draw(() => null);
   expect(calls[1]!.signal.aborted).toBe(true);
+});
+it('keeps displayed scalar fields through comparison without pinning a neighbouring pan', async () => {
+  const { requests: cache, maps } = mapSourceWith({});
+  const view = viewOf([195_000, 129_000, 196_000, 130_000]);
+  const { frame } = valueOf(maps.viewAt([195_000, 129_000, 196_000, 130_000], 0, { model: null }))!;
+  const read = (what: string, load: () => Promise<string>) =>
+    maps.read({ kind: 'field', frame, view, what, load, max: 1, repeat() {} });
+  const original = () => read('climb', async () => 'Monday');
+  original();
+  await vi.advanceTimersByTimeAsync(200);
+  cache.beginDraw();
+  expect(original()).toEqual(ready('Monday'));
+  cache.endDraw();
+  await vi.advanceTimersByTimeAsync(300);
+  cache.beginDraw();
+  read('rain', async () => 'Tuesday');
+  cache.endDraw();
+  expect(cache.peek(original)).toEqual(ready('Monday'));
+  await vi.advanceTimersByTimeAsync(30_000);
+  cache.beginDraw();
+  read('rain', async () => 'Tuesday');
+  cache.endDraw();
+  expect(cache.peek(original)).toBe(LOADING);
 });

@@ -1,8 +1,8 @@
 import { waitFor } from '~tests/wait-for.js';
-import { WIND_FRAME_LIMIT, WIND_OVERVIEW_CHUNK_BYTES, WIND_PACK_MAX_BYTES, WIND_PACK_MAX_SPANS } from '@av/contracts/wind-data';
+import { FINE_TOP, FINE_TOP_BYTES, WIND_FRAME_LIMIT, WIND_OVERVIEW_CHUNK_BYTES, WIND_PACK_MAX_BYTES, WIND_PACK_MAX_SPANS } from '@av/contracts/wind-data';
 import { expect, it, vi } from 'vitest';
 import { bytesResponse, deferred, fakeFetch, fetchInOrder, untilAbort } from '~tests/client-fetch.ts';
-import { WindTransport } from './client-wind-transport.ts';
+import { FramePacks, WindTransport } from './client-wind-transport.ts';
 import type { ForecastRequestSpec } from './client-request-scheduler.ts';
 import { createPreparationBudget } from './client-preparation-budget.ts';
 import { WindDataCache } from './client-wind-cache.ts';
@@ -391,6 +391,144 @@ it.each([200, 400, 404])('packs only missing rows in tile order, then reuses ind
   await load([9, 8, 1, 0]);
   await load([0, 1, 8, 9]);
   expect(seen).toEqual(['/fine/8', '/pack?spans=fine:0-1,fine:9', ...(status === 200 ? [] : ['/fine/0-1', '/fine/9'])]);
+});
+
+it.each([200, 400, 404])('shares one frame across layers, retains per-tile decoding and retries unsupported packs (%i)', async status => {
+  const cache = new WindDataCache(), expires = later(), signal = new AbortController().signal;
+  const field = { kind: 'field-thermal-velocity', tile: 2, bytes: 2 * bytes };
+  const fetchImpl = fakeFetch(url => {
+    const packed = url.includes('/pack?');
+    if (packed && status !== 200) return new Response(null, { status });
+    const data = new Uint8Array(packed ? 3 * bytes : url.includes('/fine/') ? bytes : field.bytes);
+    data[0] = url.includes('/field-') ? 7 : 3;
+    if (packed) data[bytes] = 7;
+    return bytesResponse(data);
+  });
+  const options = { fetchImpl, coalesceSpans: true, packRows: new FramePacks() };
+  const load = async () => {
+    const a = new WindTransport(cache, undefined, options), b = new WindTransport(cache, undefined, options);
+    const [left, right] = await Promise.all([
+      a.fetchChunks(root, expires, [fine(1)], signal, decode, true, 'rows'),
+      b.fetchChunks(root, expires, [field], signal, (kind, buf) => {
+        expect(kind).toBe(field.kind);
+        expect(buf.length).toBe(field.bytes);
+        buf[0] = buf[0]! * 2;
+        return decode(kind, buf);
+      }, true, 'rows')
+    ]);
+    expect([left, right].map(([tile]) => (tile!.decoded as DataView).getUint8(0))).toEqual([3, 14]);
+    a.releaseAll(); b.releaseAll();
+  };
+  await load();
+  await load();
+  expect(fetchImpl.mock.calls.map(([url]) => String(url).slice(root.length))).toEqual([
+    '/pack?spans=fine:1,field-thermal-velocity:2', ...(status === 200 ? [] : ['/fine/1', '/field-thermal-velocity/2'])
+  ]);
+  expect(cache.evictUnreferenced()).toBe(3 * bytes);
+});
+
+it.each(['decode', 'publication-invalid', 'publication-incomplete'])('isolates a corrupt cloud layer from a shared thermal tile (%s)', async fault => {
+  const cache = new WindDataCache(), expires = later(), signal = new AbortController().signal;
+  const thermal = { kind: 'field-thermal-velocity', tile: 2, bytes }, cloud = { kind: 'field-cloud-cover-total', tile: 7, bytes };
+  const fetchImpl = fakeFetch(url => {
+    const packed = url.includes('/pack?');
+    if (packed && fault !== 'decode') return new Response(JSON.stringify({ title: fault }), {
+      status: 503, headers: { 'content-type': 'application/problem+json; charset=utf-8' }
+    });
+    const data = new Uint8Array(packed ? 2 * bytes : bytes);
+    data[0] = packed ? 2 : url.includes(thermal.kind) ? 9 : 0;
+    return bytesResponse(data);
+  });
+  const options = { fetchImpl, coalesceSpans: true, packRows: new FramePacks() };
+  const readers = [thermal, cloud, thermal].map(() => new WindTransport(cache, undefined, options));
+  const buffers: ArrayBufferLike[] = [];
+  const load = async (reader: WindTransport, task: typeof thermal) => {
+    const result = await reader.fetchChunks(root, expires, [task], signal, (kind, buf) => {
+      if (kind === thermal.kind) buffers.push(buf.buffer);
+      if (!buf[0]) throw new Error('Invalid cloud cell');
+      buf[0] *= 2;
+      return decode(kind, buf);
+    }, true, 'rows');
+    return (result[0]!.decoded as DataView).getUint8(0);
+  };
+  expect(await Promise.allSettled([load(readers[0]!, thermal), load(readers[1]!, cloud), load(readers[2]!, thermal)])).toEqual([
+    { status: 'fulfilled', value: 18 }, { status: 'rejected', reason: new Error('Invalid cloud cell') }, { status: 'fulfilled', value: 18 }
+  ]);
+  expect(new Set(buffers).size).toBe(fault === 'decode' ? 2 : 1);
+  expect(await load(readers[0]!, thermal)).toBe(18);
+  expect(fetchImpl).toHaveBeenCalledTimes(3);
+  readers.forEach(reader => reader.releaseAll());
+  expect(cache.evictUnreferenced()).toBe(bytes);
+});
+
+it.each(['publication-unavailable', 'publication-invalid'])('keeps shared backoff on %s with Retry-After', async title => {
+  const cache = new WindDataCache(), signal = new AbortController().signal;
+  const fetchImpl = fakeFetch(() => new Response(JSON.stringify({ title }), {
+    status: 503, headers: { 'content-type': 'application/problem+json', 'retry-after': '1' }
+  }));
+  const options = { fetchImpl, coalesceSpans: true, packRows: new FramePacks(), retries: 0 };
+  const replies = await Promise.allSettled(['fine', 'wind'].map(kind =>
+    new WindTransport(cache, undefined, options).fetchChunks(root, later(), [{ ...fine(0), kind }], signal, decode, true, 'rows')));
+  expect(replies.map(reply => reply.status)).toEqual(['rejected', 'rejected']);
+  expect(fetchImpl).toHaveBeenCalledOnce();
+  expect(cache.allocatedBytes).toBe(0);
+});
+
+it('keeps an overlapped pack alive and promotable when the caller that started it leaves', async () => {
+  const cache = new WindDataCache(), expires = later(), gate = deferred<Response>(), started = deferred();
+  const promote = vi.fn(), cancel = vi.fn();
+  const request = vi.fn((spec: ForecastRequestSpec) => {
+    expect(spec).toMatchObject({ priority: 'background', exactResponseBytes: 3 * bytes });
+    started.resolve();
+    return { promote, cancel, response: gate.promise, settled: gate.promise.then(() => {}) };
+  });
+  const options = { request, packRows: new FramePacks() }, left = new AbortController(), right = new AbortController();
+  const a = new WindTransport(cache, undefined, options, 'background'), b = new WindTransport(cache, undefined, options, 'background');
+  const first = a.fetchChunks(root, expires, [fine(0), fine(1)], left.signal, decode, true, 'rows');
+  const second = b.fetchChunks(root, expires, [fine(1), fine(3)], right.signal, decode, true, 'rows');
+  await started.promise;
+  left.abort();
+  await expect(first).rejects.toMatchObject({ name: 'AbortError' });
+  b.setPriority('foreground');
+  expect(promote).toHaveBeenCalled();
+  expect(cancel).not.toHaveBeenCalled();
+  gate.resolve(bytesResponse(new Uint8Array(3 * bytes)));
+  expect((await second).map(t => t.tile)).toEqual([1, 3]);
+  expect(request).toHaveBeenCalledOnce();
+  b.releaseAll();
+  expect(cache.evictUnreferenced()).toBe(3 * bytes);
+});
+
+it('keeps different frames and priorities apart and caps each mixed response', async () => {
+  const cache = new WindDataCache(), expires = later(), signal = new AbortController().signal;
+  const requests: ForecastRequestSpec[] = [];
+  const request = (spec: ForecastRequestSpec) => {
+    requests.push(spec);
+    return { promote() {}, cancel() {}, response: Promise.resolve(bytesResponse(new Uint8Array(spec.maxResponseBytes))), settled: Promise.resolve() };
+  };
+  const options = { request, packRows: new FramePacks() };
+  const load = async (frame: string, tile: number, size = bytes, priority: 'foreground' | 'background' = 'foreground') => {
+    const reader = new WindTransport(cache, undefined, options, priority);
+    await reader.fetchChunks(frame, expires, [{ ...fine(tile), bytes: size }], signal, decode, true, 'rows');
+    reader.releaseAll();
+  };
+  const next = root.replace('f001', 'f002');
+  await Promise.all([load(root, 0, WIND_PACK_MAX_BYTES - bytes), load(root, 1), load(root, 2), load(root, 3, bytes, 'background'), load(next, 1)]);
+  expect(requests.map(s => s.url)).toEqual([root + '/pack?spans=fine:0,fine:1', root + '/fine/2', root + '/fine/3', next + '/fine/1']);
+  expect(requests[0]!.exactResponseBytes).toBe(WIND_PACK_MAX_BYTES);
+});
+
+it('charges projected lift rows at their verified fine size, with only the wire size reserved', async () => {
+  const cache = new WindDataCache(), sizes: number[] = [];
+  const request = (spec: ForecastRequestSpec) => {
+    sizes.push(spec.maxResponseBytes);
+    return { promote() {}, cancel() {}, response: Promise.resolve(bytesResponse(new Uint8Array(spec.maxResponseBytes))), settled: Promise.resolve() };
+  };
+  const reader = new WindTransport(cache, undefined, { request, packRows: new FramePacks() }, 'foreground');
+  const tasks = Array.from({ length: 13 }, (_, i) => ({ kind: FINE_TOP, tile: i * 2, bytes: FINE_TOP_BYTES }));
+  await reader.fetchChunks(root, later(), tasks, new AbortController().signal, decode, true, 'rows');
+  expect(sizes).toEqual([12 * FINE_TOP_BYTES, FINE_TOP_BYTES]);
+  reader.releaseAll();
 });
 
 // NZ Alps at zoom 8.14: three four-tile rows on each of ten heights, 600 KiB before compression.

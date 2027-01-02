@@ -1,7 +1,6 @@
 /** Stored tile selection and fine-cell checks shared by point, pack and map readers. */
 import { normalizeLon, prepareGridGeometry, withinGeographicBounds, type GeographicBounds, type Grid } from '@av/contracts/geometry';
-import { STATUS_MASK, STATUS_OUTSIDE, SUPPORT_MASK } from '@av/contracts/layers';
-import { FINE_CELL, validFineTerrain, type TileMask } from '@av/contracts/wind-data';
+import { FINE_CELL, validFineTerrain, validLiftFlags, type TileMask } from '@av/contracts/wind-data';
 
 export const MAX_CHUNKS = 64;
 
@@ -51,9 +50,6 @@ export function tileCellsForBounds(grid: Grid, bounds: GeographicBounds, size: n
   }
   return Array.from(result, ([slot, logical]) => ({ logical, slot }));
 }
-
-/** A lift flags byte: status bits 0–1 and support bits 2–7; outside carries no support. */
-export const validLiftFlags = (flags: number): boolean => (flags & ~(STATUS_MASK | SUPPORT_MASK)) === 0 && ((flags & STATUS_MASK) !== STATUS_OUTSIDE || flags === STATUS_OUTSIDE);
 
 /** A fine cell: packed uses bits 0–1 and 4 only, terrain is never no-lift, both lift flag bytes are valid. */
 export function validFineCell(view: DataView, pos: number): boolean {

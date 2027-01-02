@@ -1,8 +1,9 @@
 /** An example sky as a card. The open card has a readout for a touched place, like the real picture. */
 import type { ComponentChildren } from 'preact';
+import { useLayoutEffect, useRef } from 'preact/hooks';
 import type { Topic } from '@av/sky';
 import { asSlider, circle, drawing } from '@av/sky/svg';
-import { S } from '@av/state/view';
+import { isStill, S } from '@av/state/view';
 import { Icon, Svg } from '@av/ui';
 import { AirValues, timeLine } from '@av/charts';
 import { readerOf } from '../paint/view.ts';
@@ -66,8 +67,15 @@ interface ExampleProps extends PictureProps {
 export function Example({ id, name, children, ...picture }: ExampleProps) {
   const { sky, view } = picture;
   const isOpen = S.guide.topic === id;
+  const card = useRef<HTMLDivElement>(null);
+  const wasOpen = useRef(isOpen);
+  useLayoutEffect(() => {
+    if (isOpen && !wasOpen.current)
+      card.current?.scrollIntoView({ block: 'nearest', behavior: isStill() ? 'auto' : 'smooth' });
+    wasOpen.current = isOpen;
+  }, [isOpen]);
   return (
-    <div class="guide-card" data-open={isOpen ? '' : undefined}>
+    <div class="guide-card" data-open={isOpen ? '' : undefined} ref={card}>
       <button data-act={`guide-topic:${id}`} aria-expanded={isOpen}>
         {!isOpen && <SmallPicture sky={sky} view={view} />}
         <b>{name}</b>

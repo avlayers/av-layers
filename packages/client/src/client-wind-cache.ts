@@ -50,6 +50,8 @@ export interface PendingBytes {
   wake: Set<() => void>;
   /** A predecessor in this lane must finish before this fill can be promoted. */
   queued?: boolean;
+  /** Different layers sharing one body can retry their rows independently on invalid data. */
+  mixed?: boolean;
   /** Stop borrowing a span before the originating reader retries individual tiles. */
   split?: AbortController;
   entries: CachedBytes[];

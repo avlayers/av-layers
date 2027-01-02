@@ -115,6 +115,59 @@ it('picks the coarsest level of at most two pixels a cell and holds a level thro
   expect(selectLiftStride(strides, fine, 200_000, 2)).toBe(8);
 });
 
+it('keeps top-only and complete cells separate and falls back once on an older API', async () => {
+  for (const supported of [true, false]) {
+    const fixture = mapData(regional, { halo: 1 });
+    let reads = 0;
+    const source = liftSource(async input => {
+      if (!String(input).includes('/fine-top/')) return fixture.fetchImpl(input);
+      reads++;
+      if (!supported) return new Response(null, { status: 400 });
+      const full = await fixture.fetchImpl(String(input).replace('/fine-top/', '/fine/'));
+      const raw = new Uint8Array(await full.arrayBuffer()), n = 64 ** 2;
+      return bytesResponse(Uint8Array.from({ length: 3 * n }, (_, i) => i < n * 2 ? raw[2 * n + i]!
+        : raw[6 * n + i] ? raw[4 * n + i]! : STATUS_OUTSIDE));
+    });
+    const request = view(fixture, [20, 5, 30, 10], 20_000);
+    const projected = await loaded(source.load({ ...request, topOnly: true }));
+    const full = await loaded(source.load(request));
+    expect(projected.msl).toEqual(full.msl);
+    expect(projected.mslFlags).toEqual(full.mslFlags);
+    expect(texel(full, 100, 40).agl).toBe(90);
+    const repeated = await loaded(source.load({ ...request, topOnly: true }));
+    expect(repeated.mslFlags).toEqual(full.mslFlags);
+    expect(reads).toBe(1);
+    for (const mosaic of [projected, full, repeated]) mosaic.release();
+    source.dispose();
+  }
+});
+
+it('falls back from a projected span without disabling regular span reads', async () => {
+  const fixture = mapData(regional), cache = new WindDataCache();
+  const spans: string[] = [];
+  const source = liftSource(async input => {
+    const url = String(input);
+    if (url.includes('/fine-top/')) {
+      spans.push(url);
+      return new Response(null, { status: 400 });
+    }
+    const range = url.match(/\/fine\/(\d+)-(\d+)$/);
+    if (!range) return fixture.fetchImpl(input);
+    const bytes = [];
+    for (let t = Number(range[1]); t <= Number(range[2]); t++) {
+      const tile = await fixture.fetchImpl(url.slice(0, url.lastIndexOf('/') + 1) + t);
+      bytes.push(...new Uint8Array(await tile.arrayBuffer()));
+    }
+    return bytesResponse(Uint8Array.from(bytes));
+  }, { cache, coalesceSpans: true });
+  const map = await loaded(source.load({ ...view(fixture, [20, 5, 46, 12], 20_000), topOnly: true }));
+  expect(spans.some(url => /fine-top\/\d+-\d+$/.test(url))).toBe(true);
+  expect(cache.spansUnsupported).toBe(false);
+  expect(texel(map, 100, 40)).toMatchObject({ msl: 200, agl: 90 });
+  map.release();
+  source.dispose();
+});
+
 it('builds a fine mosaic equal to the source cells and a coarse mosaic from the pyramid', async () => {
   const fixture = mapData(regional), source = liftSource(fixture.fetchImpl);
   const fine = await loaded(source.load(view(fixture, [20, 5, 30, 10], 20_000)));
