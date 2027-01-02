@@ -137,7 +137,7 @@ const weather = {
   /** In front of storm clouds and at night. */
   'rain-pale': both('#c6d8ea'),
   /** The dew point as text: rain blue at text contrast. */
-  'rain-text': ['#2b72af', '#4b8fc8'],
+  dew: ['#2b72af', '#4b8fc8'],
   ice: ['#2b6cb0', '#cfe3f5'],
   fog: both('#dce5ed'),
   haze: both('#c9c2b4'),

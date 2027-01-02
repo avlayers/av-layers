@@ -180,7 +180,7 @@
     font-weight: var(--wm-weight-text);
   }
   .values i {
-    color: var(--wm-rain-text);
+    color: var(--wm-dew);
     font-style: normal;
   }
   .values em:not(.word) {
