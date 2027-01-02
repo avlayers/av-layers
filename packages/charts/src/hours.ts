@@ -1,5 +1,5 @@
 /** The hours of a day as a row. */
-import { drawing } from '@av/sky/svg';
+import { drawing, type Data } from '@av/sky/svg';
 import { EDGE, GUTTER, hourNumber, SCALE_H } from './sheet.ts';
 import { offsetOf } from '@av/feed';
 
@@ -7,12 +7,7 @@ import { offsetOf } from '@av/feed';
 const NUMBER_PX = 19;
 
 /** The hours of a day below its chart, `w` px wide: every second or third where they are close. `data` are attributes of the drawing. */
-export function hourRow(
-  hours: readonly number[],
-  now: number | null,
-  w: number,
-  data: Readonly<Record<string, string>> = {}
-): string {
+export function hourRow(hours: readonly number[], now: number | null, w: number, data: Data = {}): string {
   const wide = (w - GUTTER - EDGE) / hours.length;
   const step = Math.ceil(NUMBER_PX / wide);
   const isNumbered = (hour: number): boolean =>

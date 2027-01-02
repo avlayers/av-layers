@@ -1,7 +1,7 @@
 /** The controls of the app. `act` is the name of a command (`open:elfer`), which the input handling runs (apps/web/src/shell/input). */
 import type { ComponentChildren } from 'preact';
 import { asSlider } from '@av/sky/svg';
-import type { Command } from '@av/state';
+import type { Command, Slide } from '@av/state';
 import type { IconSize, MarkSize } from '@av/tokens';
 import type { IconRef } from '@av/tokens/icons';
 import { iconParts, markParts, type IconLook, type MarkKind, type MarkLook } from './signs.ts';
@@ -162,7 +162,7 @@ export function Segments<T extends string>({
 
 interface SliderProps {
   /** Its slider with an argument (`limit:wind`), as in `data-slide`. */
-  readonly slide: string;
+  readonly slide: Slide;
   readonly label: string;
   readonly now: number;
   readonly range: readonly [from: number, to: number];

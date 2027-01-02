@@ -1,7 +1,7 @@
 /** Tap recognition across local controls, commands and map gestures. */
 import { describe, expect, it, vi } from 'vitest';
 import { HOLD_MS } from '@av/map';
-import { hourOf, S, watch } from '@av/state';
+import { hourOf, S, watch, type SliderName } from '@av/state';
 import { slider } from '../src/dom/touch.ts';
 import { mapStage } from '../src/map/stage.ts';
 import { fillScreen, finger, pointer } from './hand.ts';
@@ -98,7 +98,8 @@ describe('a tap', () => {
   });
   it('is not a tap with a second finger on the screen', async () => {
     const heard: string[] = [];
-    slider('probe-test', {
+    /* a slider of its own: a real name is defined already */
+    slider('probe-test' as SliderName, {
       start: ({ arg }) => heard.push(`${arg} down`),
       move: ({ arg, dx }) => heard.push(`${arg} ${dx}`),
       end: ({ arg }, isTap) => heard.push(`${arg} ${isTap ? 'tap' : 'up'}`)

@@ -96,7 +96,7 @@ function Launch({ w }: { readonly w: number }) {
   const higher = page ? 'All charts' : pageTabs.find(({ id }) => id === lastPage)!.name;
   return (
     <>
-      <LaunchHead spot={spot} act={`page:${page ? '' : lastPage}`}>
+      <LaunchHead spot={spot} act={`page:${page ? '' : lastPage}`} expanded={!!S.page}>
         <SaveButton spot={spot} />
         <FromHead w={w} />
         <ShareButton />

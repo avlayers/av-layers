@@ -29,7 +29,7 @@ export {
   startScrub,
   stopPlay
 } from './clockwork.ts';
-export { type CommandName } from './commands.ts';
+export { type CommandName, type Slide, type SliderName } from './commands.ts';
 export { countryOf, hourOver } from './country.ts';
 export { THEMES, type Theme } from './design.ts';
 export { connect, drawScreen, feed, hold, invalidate, viewFeed } from './feed.ts';
