@@ -175,7 +175,7 @@ function RouteHead({ flown, isOpen }: { readonly flown: Flight | null; readonly 
         )
       }
       act={isWide() ? undefined : more}
-      name={['Route', headTitle, warning].filter(Boolean).join(', ')}
+      name={[headTitle, 'Route', warning].filter(Boolean).join(', ')}
     >
       <IconButton
         act={kept ? `route-forget:${kept.id}` : 'route-keep'}

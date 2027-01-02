@@ -70,7 +70,7 @@ function DayTab({ day, open, art }: Tab) {
       tabIndex={open ? 0 : -1}
       data-weekend={dayLabel(day).isWeekend ? '' : undefined}
       data-key-act={`day:${day}`}
-      aria-label={dayWords(day, turn)}
+      aria-label={dayWords(day, turn, true)}
     >
       {useMemo(
         () => (

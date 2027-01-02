@@ -272,7 +272,7 @@ describe('a slider', () => {
     await settle();
     expect([S.route.overGround, nameOf('.route-tools .speed')]).toEqual([
       true,
-      expect.stringMatching(/^Average speed 30 km\/h, wind included/)
+      expect.stringMatching(/^30 km\/h average speed, wind included/)
     ]);
   });
   it('turns with a drag that starts on one of its buttons', async () => {
