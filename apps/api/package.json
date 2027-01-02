@@ -13,7 +13,7 @@
     "@av/contracts": "workspace:*",
     "@av/records": "workspace:*",
     "@av/xc": "workspace:*",
-    "fresh": "2.0.0",
+    "fresh": "3.0.0",
     "hono": "4.13.19",
     "lru-cache": "11.5.3",
     "p-limit": "7.3.3",
