@@ -156,3 +156,28 @@ it('keeps still trails in place while the map moves, and fills only the new stri
     still.mockRestore();
   }
 });
+
+it('moves the trails again after they stopped', async () => {
+  use(inWind(5, 0));
+  await open();
+  S.still = false;
+  Object.assign(S.map, { wind: true, flow: true, marks: false, launches: false });
+  await settle();
+  const step = vi.spyOn(Flow.prototype, 'step');
+  const moves = async (): Promise<boolean> => {
+    step.mockClear();
+    await pass(100);
+    return step.mock.calls.length > 0;
+  };
+  expect(await moves()).toBe(true);
+  /* a draw between two steps stops the trails while the next step waits */
+  S.map.wind = false;
+  mapStage()!.draw();
+  await settle();
+  expect(await moves()).toBe(false);
+  S.map.wind = true;
+  await settle();
+  expect(await moves()).toBe(true);
+  S.map.wind = false;
+  await settle();
+});
