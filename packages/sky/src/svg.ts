@@ -6,6 +6,8 @@ export {
   asSlider,
   circle,
   drawing,
+  drawingParts,
+  drawingText,
   emsOf,
   escapeText,
   group,
@@ -17,7 +19,8 @@ export {
   widthOf,
   words,
   type Box,
-  type Data
+  type Data,
+  type DrawingParts
 } from './elements.ts';
 export { blur, clipShape, dots, gradient, type Stop } from './fills.ts';
 

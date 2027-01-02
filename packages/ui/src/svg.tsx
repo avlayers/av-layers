@@ -1,12 +1,13 @@
 import type { JSX } from 'preact';
 import { useMemo } from 'preact/hooks';
-import { plainText, type Hit, type Hits } from '@av/sky/svg';
+import { plainText, type DrawingParts, type Hit, type Hits } from '@av/sky/svg';
 
 const ROOT = /^<svg\b([^>]*)>([\s\S]*)<\/svg>\s*$/;
 const ATTRIBUTE = /([\w:-]+)="([^"]*)"/g;
 type Drawn = {
   readonly hits?: Hits;
-  readonly of: string;
+  /** Parts, or a drawing as text until its painter returns parts (#2672). */
+  readonly of: string | DrawingParts;
   readonly surface?: JSX.IntrinsicElements['g'] | undefined;
 } & Omit<JSX.IntrinsicElements['svg'], 'of'>;
 
@@ -32,6 +33,7 @@ function shape(hit: Hit) {
 /** Only paint built by @av/sky/svg goes through this boundary. */
 export function Svg({ of, surface, hits, ...rest }: Drawn) {
   const art = useMemo(() => {
+    if (typeof of !== 'string') return { own: of.attributes, paint: { __html: of.content } };
     const match = ROOT.exec(of);
     return (
       match && {
