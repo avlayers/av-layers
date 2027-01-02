@@ -1,3 +1,6 @@
+import { GeoJSONVT } from '@maplibre/geojson-vt';
+import { fromGeojsonVt } from '@maplibre/vt-pbf';
+import { TILE_EXTENT, TILE_ZOOM } from '@av/contracts/airspace';
 import type { GeographicBounds } from '@av/contracts/geometry';
 import { encodeRoutePack, joinRoutePacks, ROUTE_LAYERS, ROUTE_PACKS_MAX_BYTES, routePackCells, routePackDataBytes, routePackDays, routePackLayout, routePackSurface } from '@av/contracts/route-pack';
 import { fieldStrides, liftOverviewStrides, overviewStrides, type FrameLayout } from '@av/contracts/wind-data';
@@ -57,7 +60,7 @@ export function cacheStorage() {
           return Object.defineProperty(new Response(body.byteLength ? body : null, hit), 'url', { value: hit.url });
         },
         // Reads the body, as a browser's cache does.
-        put: async (url: string, response: Response) => { store.set(url, Object.defineProperty(new Response(await response.arrayBuffer(), response), 'url', { value: response.url })); },
+        put: async (url: string, response: Response) => { store.set(url, Object.defineProperty(new Response(response.body ? await response.arrayBuffer() : null, response), 'url', { value: response.url })); },
         keys: async () => [...store.keys()].map(url => ({ url })),
         delete: async (url: string) => store.delete(url)
       } as unknown as Cache;
@@ -117,6 +120,14 @@ interface PackNetworkState {
   fail?: (url: string) => boolean;
   status?: (url: string) => number | undefined;
 }
+
+/** A listed z7 airspace tile inside BOUNDS. */
+const airspace = new GeoJSONVT({
+  type: 'Feature',
+  properties: { id: 'ctr', k: 'ctl', c: 'D', s: 'CTR', n: 'Airport', f: '0 ft GND', t: '5000 ft MSL', lo: 0, r: 5000 },
+  geometry: { type: 'Polygon', coordinates: [[[6.5, 45.5], [6.6, 45.5], [6.6, 45.6], [6.5, 45.5]]] }
+}, { maxZoom: TILE_ZOOM, extent: TILE_EXTENT });
+const zone = fromGeojsonVt({ area: airspace.getTile(TILE_ZOOM, 66, 45)! }, { version: 2, extent: TILE_EXTENT });
 
 /** An API with one model whose latest run is `buildId`, and the basemap hosts. Counts requests by URL. */
 export function createPackNetwork(tileJsonUrl: string) {
@@ -190,6 +201,7 @@ export function createPackNetwork(tileJsonUrl: string) {
       if (url.startsWith(`${root}/profile?`)) return Response.json(fixtureProfileResponse({ manifest, templates: {}, expiresAtMs: Date.parse(manifest.expiresAt) }, url));
       if (url === tileJsonUrl) return Response.json({ tiles: ['https://tiles.test/v1/{z}/{x}/{y}.pbf'], maxzoom: 14 });
       if (url.startsWith(API)) return new Response(null, { status: 404 });
+      if (url.includes('/airspace/') && url.includes('.pbf')) return new Response(zone.slice().buffer);
       return new Response('asset');
     };
     return { fetchImpl, seen, past };

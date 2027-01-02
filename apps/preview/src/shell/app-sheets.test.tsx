@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { render } from 'preact';
+import { useLayoutEffect, useRef } from 'preact/hooks';
 import { act } from 'preact/test-utils';
 import { loadVersions, versionsWith, type AppVersion } from '@av/versions';
 import { waitFor } from '~tests/wait-for.js';
@@ -259,4 +260,40 @@ it('marks #help-open busy and expanded while Guide loads from Help, and cancels 
   gate.reject(new Error('offline'));
   await new Promise(resolve => setTimeout(resolve, 10));
   expect(commands.hint).not.toHaveBeenCalled();
+});
+
+it('closes a sheet that throws with the map still redrawing, reports it once, and opens it again on the next tap', async () => {
+  const reportError = vi.fn();
+  vi.stubGlobal('reportError', reportError);
+  try {
+    const { store, commands, button } = await mount(() => ({
+      ...settings(),
+      // Like `Sheet`: takes focus on open and hands it back to its opener as it unmounts.
+      SettingsSheet: ({ view }: { view: typeof store.view }) => {
+        const ref = useRef<HTMLElement>(null);
+        useLayoutEffect(() => {
+          const opener = document.activeElement as HTMLElement;
+          ref.current!.focus();
+          return () => opener.focus();
+        }, []);
+        if (view.notices.value.scaleText === 'broken') throw new Error('sheet');
+        return <section ref={ref} data-sheet="settings" tabIndex={-1} />;
+      }
+    }));
+    button('settings-open').focus();
+    button('settings-open').click();
+    await waitFor(() => expect(document.activeElement).toBe(host.querySelector('[data-sheet="settings"]')));
+    act(() => store.writer.notices({ scaleText: 'broken', scaleWidth: 80 }));
+    // The scale bar sits deeper than the sheet, so it renders after the throw in the same pass.
+    expect(host.querySelector('.distance-scale')!.textContent).toBe('broken');
+    expect(host.querySelector('[data-sheet]')).toBeNull();
+    expect(commands.hint).toHaveBeenCalledWith("Couldn't load: try again");
+    expect(reportError).toHaveBeenCalledOnce();
+    await waitFor(() => expect(document.activeElement).toBe(button('settings-open')));
+    act(() => store.writer.notices({ scaleText: '5 km', scaleWidth: 80 }));
+    button('settings-open').click();
+    await waitFor(() => expect(host.querySelector('[data-sheet="settings"]')).not.toBeNull());
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

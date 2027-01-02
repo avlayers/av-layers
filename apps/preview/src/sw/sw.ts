@@ -15,6 +15,7 @@ declare const self: ServiceWorkerGlobalScope & {
 };
 
 const SHELL = '/index.html', LAUNCH_SHELL = '/launches.html', V2_SHELL = '/v2/index.html', V2_MANIFEST = '/v2/manifest.webmanifest';
+const V2_LIST = '/v2/precache.json';
 const V2_PREFIX = 'av-v2-', V2_REV = self.__V2_REV ?? '', V2_CACHE = V2_REV ? V2_PREFIX + V2_REV : '';
 const NO_STORE: RequestInit = { cache: 'no-store' };
 const KILL_DELAY_MS = 2_000, LAUNCH_WAIT_MS = 3_000, MAX_LAUNCH_BYTES = 64 * 1024;
@@ -101,40 +102,83 @@ function matchShell(path: string): Promise<Response | undefined> {
   return key ? caches.match(key, { cacheName: SHELL_CACHE }).catch(() => undefined) : Promise.resolve(undefined);
 }
 
+async function v2Files(response?: Response): Promise<string[]> {
+  if (response?.status !== 200) throw 0;
+  const body = await response.json() as { revision?: unknown; urls?: unknown };
+  if (body.revision !== V2_REV || !Array.isArray(body.urls) || !body.urls.includes(V2_SHELL) || !body.urls.includes(V2_MANIFEST)
+    || !body.urls.every((u): u is string => typeof u === 'string' && isV2Url(u))) throw 0;
+  return body.urls;
+}
+
 let v2Sync: Promise<void> | undefined, v2Abort: AbortController | undefined;
 function syncV2(strict = false): Promise<void> {
   return v2Sync ??= (async () => {
     const abort = v2Abort = new AbortController();
     const { signal } = abort;
-    let opened = false;
+    let fresh = false;
     try {
-      if (off || await matchV2(V2_SHELL)) return;
-      const manifestRes = await fetch('/v2/precache.json', { ...NO_STORE, signal });
-      if (manifestRes.status !== 200) throw 0;
-      const body = await manifestRes.json() as { revision?: unknown; urls?: unknown };
-      if (body.revision !== V2_REV || !Array.isArray(body.urls) || !body.urls.includes(V2_SHELL)
-        || !body.urls.every((u): u is string => typeof u === 'string' && isV2Url(u))) throw 0;
+      const page = await matchV2(V2_SHELL);
+      const manifest = page && await matchV2(V2_MANIFEST);
+      if (off || (manifest && await v2Files(await matchV2(V2_LIST)).catch(() => false))) return;
+      const urls = await v2Files(await fetch(V2_LIST, { ...NO_STORE, signal }));
       const cache = await caches.open(V2_CACHE);
-      opened = true;
+      // A previous worker could have stored the same revision before we kept the list.
+      fresh = !page;
+      await cache.put(V2_LIST, Response.json({ revision: V2_REV, urls }));
       const put = async (url: string) => {
         const r = await fetch(url, url[1] === 'a' ? { signal } : { ...NO_STORE, signal });
         if (off) throw 0;
         await cache.put(url, shellResponse(url, r));
       };
-      const rest = body.urls.filter(u => u !== V2_SHELL && !shellKeys.has(u));
+      if (page) {
+        if (!manifest) await put(V2_MANIFEST);
+        return;
+      }
+      const rest = urls.filter(u => u !== V2_SHELL && !shellKeys.has(u));
       const settled = await Promise.allSettled(rest.map(u => put(u).catch(err => { abort.abort(); throw err; })));
       if (off || settled.some(result => result.status === 'rejected')) throw 0;
       await put(V2_SHELL);
       if (off) throw 0;
     } catch (error) {
       abort.abort();
-      if (opened) await caches.delete(V2_CACHE).catch(() => {});
+      if (fresh) await caches.delete(V2_CACHE).catch(() => {});
       if (strict) throw error;
     } finally {
       if (v2Abort === abort) v2Abort = undefined;
       v2Sync = undefined;
     }
   })();
+}
+
+/** buildWorker uses the first eight SHA-256 bytes for files whose URL stays the same across deploys. */
+async function matchesRevision(key: string, response: Response): Promise<boolean> {
+  const digest = await crypto.subtle.digest('SHA-256', await response.clone().arrayBuffer());
+  const revision = Array.from(new Uint8Array(digest, 0, 8), byte => byte.toString(16).padStart(2, '0')).join('');
+  return key.endsWith('=' + revision);
+}
+
+/** Read keys only, including shared files kept with the front app. A download repairs missing files. */
+async function v2Ready(download: boolean): Promise<boolean> {
+  if (off || (!V2_CACHE && !shellKeys.has(V2_SHELL))) return false;
+  if (V2_CACHE) await (download ? syncV2() : v2Sync);
+  const files = V2_CACHE ? await v2Files(await matchV2(V2_LIST)) : [...shellKeys.keys()];
+  const held = async (name: string) => {
+    const cache = await caches.open(name);
+    return { cache, keys: new Set((await cache.keys()).map(request => request.url)) };
+  };
+  const main = await held(SHELL_CACHE), side = V2_CACHE && await held(V2_CACHE);
+  for (const path of files) {
+    const key = shellKeys.get(path) ?? path;
+    const store = side && !shellKeys.has(path) ? side : main;
+    if (store.keys.has(new URL(key, self.location.origin).href)) continue;
+    const revised = key !== path;
+    if (!download || (!revised && !path.startsWith('/assets/'))) return false;
+    const response = shellResponse(path, revised ? await fetch(path, NO_STORE) : await fetch(path));
+    if (revised && !await matchesRevision(key, response)) return false;
+    if (off) return false;
+    await store.cache.put(key, response);
+  }
+  return !off;
 }
 
 // A rollback can still be pruning the shared shell and deleting other v2 caches when the next install starts.
@@ -166,6 +210,10 @@ self.addEventListener('activate', event => {
 // A pack holder's or the installed app's page asks a waiting worker to take over at startup or while hidden (worker-control.ts), then reloads into the new shell.
 // Only once no other window is in front: the old shell's lazy files go with the old worker.
 self.addEventListener('message', event => {
+  if (event.data === 'v2-shell' || event.data === 'v2-save') {
+    event.waitUntil(v2Ready(event.data === 'v2-save').catch(() => false).then(ready => event.ports[0]?.postMessage(ready)));
+    return;
+  }
   if (event.data !== 'skip-waiting') return;
   const sender = (event.source as Client | null)?.id;
   event.waitUntil(allWindows()

@@ -1,5 +1,5 @@
 /** What the layer picker reads: why a layer or an overlay has no data at this time, and the forecast models of the place. */
-import { blank, worstLack, type MapItem, type Reading } from '@av/feed';
+import { blank, mapReading, worstLack, type MapItem, type Reading, type Run } from '@av/feed';
 import {
   chosen,
   dayOf,
@@ -46,11 +46,17 @@ export function overlayButtonLack(id: Overlay, isOn: boolean): Reading<never> | 
   if (id === 'rain') return worstLack([ask('rain'), ask('storm')]);
   return id === 'wind' ? ask('wind', S.map.height) : ask(id === 'cloud' ? 'cover' : id);
 }
-/** The models with the best one of the open day; null while they are not known. */
-export function modelsHere() {
+interface Here {
+  readonly day: number;
+  readonly runs: readonly Run[];
+  /** The model of the rest of the app at noon. */
+  readonly best: string | undefined;
+}
+/** The models with the best one of the open day. With none, no model covers the place. */
+export function modelsHere(): Reading<Here> {
   const day = dayOf(S.t);
   const at = forecastPlace() ?? middle();
-  const runs = feed().runs(at);
-  if (runs.state !== 'ready') return null;
-  return { day, runs: runs.value, best: runAt(at, noonOf(day))?.model };
+  const here = feed().runs(at);
+  if (here.state === 'ready' && !here.value.length) return here.rest ?? blank('outside');
+  return mapReading(here, runs => ({ day, runs, best: runAt(at, noonOf(day))?.model }));
 }

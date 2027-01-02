@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { withProbe } from '~tests/terrain-canvas';
-import { groundAlong, groundEnvelope, groundPixels, releaseGround } from './route-ground';
+import { groundAlong, groundEnvelope, groundPixels, groundTile, releaseGround } from './route-ground';
 import { cumulativeM, pointAlong } from '@av/client/route/model';
-import { DEM_PACK_ZOOM } from '@av/packs/sources';
+import { DEM_PACK_ZOOM, SEA_HEADER } from '@av/packs/sources';
 
 /** Terrarium tiles flat at `fallbackM` except the pixels `spikes` names (`z/x/y px py` → m). */
 function stubDecoder(spikes: Record<string, number>, fallbackM = 100, width = 512, height = 512, alpha = 255, alphaAt: 'last' | 'first' = 'last') {
@@ -56,6 +56,28 @@ describe('groundPixels', () => {
 
 describe('groundAlong', () => {
   afterEach(() => { releaseGround(); });
+
+  it('follows stored sea responses only while each parent confirms water', async () => {
+    const signal = new AbortController().signal;
+    const tile = () => groundTile('10/529/365', signal);
+    const missing = () => new Response(null, { status: 204, headers: { [SEA_HEADER]: '1' } });
+    const fetchTile = vi.fn(async (url: string) => url.endsWith('/8/132/91.webp') ? new Response('coast') : missing());
+    vi.stubGlobal('fetch', fetchTile);
+    // A real coastal height outside the missing quarter has no bearing on that quarter.
+    stubDecoder({ 'coast 510 510': 600 }, 0);
+    expect((await tile())?.every(height => height === 0)).toBe(true);
+    expect(fetchTile).toHaveBeenCalledTimes(3);
+    releaseGround();
+    stubDecoder({ 'coast 127 32': 100 }, 0);
+    expect(await tile()).toBeNull();
+    releaseGround();
+    fetchTile.mockImplementation(async () => missing());
+    expect(await tile()).toBeNull();
+    releaseGround();
+    fetchTile.mockClear().mockImplementation(async () => new Response(null, { status: 204 }));
+    expect(await tile()).toBeNull();
+    expect(fetchTile).toHaveBeenCalledOnce();
+  });
 
   it('propagates NaN on HTTP 404 at Alpine coord (45.86, 6.2) instead of 0 m, and recovers on bounded retry', async () => {
     const alpine = [{ lat: 45.86, lon: 6.2 }];

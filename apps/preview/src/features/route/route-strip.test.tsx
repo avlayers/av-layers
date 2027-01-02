@@ -670,7 +670,7 @@ it('withholds the green offline check when route blocks are missing and shows it
     whole: true,
     airspaceTag: AIRSPACE_TAG,
     siteVersion: SITE_TILES.version,
-    builds: [{ model: 'gfs', buildId: 'gfs-1', cycle: '2026-12-08T06:00:00.000Z', throughMs: now + 86_400_000, held: true, heldAt: now - 60_000 }]
+    builds: [{ model: 'gfs', buildId: 'gfs-1', cycle: '2026-12-08T06:00:00.000Z', throughMs: now + 86_400_000, held: true, verified: true, heldAt: now - 60_000 }]
   };
   const missingRoutePack: Pack = {
     ...completePack,

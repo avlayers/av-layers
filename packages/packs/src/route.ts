@@ -217,7 +217,7 @@ export async function hasValidRoutePack(
 ): Promise<boolean> {
   signal.throwIfAborted();
   const key = routeKey(pack), hit = await cache.match(pack.url);
-  if (!hit) return false;
+  if (!hit) { damaged?.add(key); return false; }
   const enc = hit.headers.get('x-av-enc');
   if (hit.ok && (!enc || enc === 'deflate-raw')) {
     try {

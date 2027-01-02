@@ -252,10 +252,11 @@ it('keeps a pack for each saved launch and the route, and drops them when they a
   const verbier = held.find(pack => pack.name === 'Verbier')!;
   // Full wind detail close to the launch, and the forecasts of the launches inside the pack.
   expect(verbier.detail).toHaveLength(1);
-  expect(held.find(pack => pack.name === 'Route')).toMatchObject({
-    line: [{ lat: 46.2, lon: 7.1 }, { lat: 46.5, lon: 7.6 }],
-    points: [{ lat: 46.2, lon: 7.1 }, { lat: 46.21, lon: 7.12 }, { lat: 46.5, lon: 7.6 }]
-  });
+  const route = held.find(pack => pack.name === 'Route')!;
+  expect(route.line).toEqual([{ lat: 46.2, lon: 7.1 }, { lat: 46.5, lon: 7.6 }]);
+  expect(route.points!.slice(0, 3)).toEqual([{ lat: 46.2, lon: 7.1 }, { lat: 46.21, lon: 7.12 }, { lat: 46.5, lon: 7.6 }]);
+  expect(route.points).toContainEqual({ lat: 46.35, lon: 7.35 });
+  expect(new Set(route.points!.map(pointKey)).size).toBe(route.points!.length);
   expect(verbier.bounds[3] - verbier.bounds[1]).toBeCloseTo(0.5);
   expect(verbier.points).toEqual([{ lat: 46.2, lon: 7.1 }, { lat: 46.21, lon: 7.12 }]);
   expect(packs.state().failed).toBe('network');
@@ -383,7 +384,7 @@ it('sweeps a displaced launch only after its replacement finishes with a live he
   const launches = Array.from({ length: 9 }, (_, index) => ({ lat: 40 + index, lon: 7, name: `Launch ${index}` }));
   const oldest = launches.at(-1)!, id = launchPack(launches[0]!);
   const saved = { launches, recent: [], route: null };
-  const build = { model: 'gfs', buildId: 'held', cycle: new Date().toISOString(), throughMs: Date.now() + 86_400_000, held: true };
+  const build = { model: 'gfs', buildId: 'held', cycle: new Date().toISOString(), throughMs: Date.now() + 86_400_000, held: true, verified: true };
   const ready = { whole: true, siteVersion: SITE_TILES.version, airspaceTag: '', builds: [build] };
   try {
     await packs.retitle({ ...saved, launches: launches.slice(1) });

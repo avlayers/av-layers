@@ -1,8 +1,10 @@
 import { fileURLToPath } from 'node:url';
 import { ESLint } from 'eslint';
+import tseslint from 'typescript-eslint';
 import { expect, it } from 'vitest';
 
-const eslint = new ESLint({ cwd: fileURLToPath(new URL('..', import.meta.url)) });
+/** The snippets belong to no TypeScript project. */
+const eslint = new ESLint({ overrideConfig: tseslint.configs.disableTypeChecked, cwd: fileURLToPath(new URL('..', import.meta.url)) });
 const VIEW = 'apps/web/src/launch/Launch.tsx';
 async function problems(code: string, filePath = VIEW) {
   const [result] = await eslint.lintText(code, { filePath });
@@ -38,7 +40,7 @@ it.each([
 });
 
 it('also prevents a view from importing the writer on demand', async () => {
-  expect(await problems("void import('@av/state');")).toContain('no-restricted-syntax');
+  expect(await problems("void import('@av/state');")).toContain('av/view-imports');
   expect(await problems("void import('@av/state/view');")).toEqual([]);
 });
 
@@ -89,14 +91,14 @@ it.each([VIEW, 'apps/preview/src/features/point/point-card.tsx'])('allows typed 
   const code = "const vars = { '--offset': '1px' } satisfies Record<`--${string}`, string>; export const Label=()=> <span style={vars} />;";
   expect(await problems(code,path)).toEqual([]);
   for (const attr of ['style="color:red"', 'style={{color: tone}}', "style={{'font-size': size}}"]) {
-    expect(await problems(`export const Label=()=> <span ${attr} />;`, path)).toContain('no-restricted-syntax');
+    expect(await problems(`export const Label=()=> <span ${attr} />;`, path)).toContain('av/style-props');
   }
 });
 
 it('distinguishes an element selector from a hardcoded colour in a view',async()=>{
   expect(await problems("document.querySelector('#face');")).toEqual([]);
   for(const colour of ['#face', 'rgb(1 2 3)']) {
-    expect(await problems(`export const Dot=()=> <circle fill="${colour}" />;`)).toContain('no-restricted-syntax');
+    expect(await problems(`export const Dot=()=> <circle fill="${colour}" />;`)).toContain('av/style-values');
   }
 });
 
@@ -104,4 +106,37 @@ it('reserves the mutable state fixture for tests', async () => {
   const fixture = "import { S } from '@av/state/testing'; S.t = 0;";
   expect(await problems(fixture, 'apps/web/src/map/stage.ts')).toContain('no-restricted-imports');
   expect(await problems(fixture, 'apps/web/test/map.test.ts')).toEqual([]);
+});
+
+const BANNED = {
+  'av/no-html-sinks': "el.innerHTML = '<b>';",
+  'av/state-writes': 'Object.assign(S.map, { layer: null });',
+  'av/style-props': 'export const Art = () => <i style="top:0" />;',
+  'av/style-values': "export const art = 'fill=\"red\"';",
+  'av/ui-copy': "export const note = 'Guidance only';",
+  'av/view-imports': "void import('@av/state');",
+  'av/zod-namespace': "import { z } from '@av/contracts/zod'; void z;"
+};
+const SHARED = ['av/no-html-sinks', 'av/zod-namespace'];
+const DRAWN = [...SHARED, 'av/state-writes', 'av/style-values', 'av/ui-copy'];
+const inPackages = (names: string, file: string, rules: readonly string[]) => names.split(' ').map(name => ({ file: `packages/${name}/src/${file}`, rules }));
+it.each([
+  { file: 'apps/web/src/launch/new.tsx', rules: [...SHARED, 'av/style-props', 'av/style-values', 'av/ui-copy', 'av/view-imports'] },
+  { file: 'apps/web/src/launch/new.ts', rules: DRAWN },
+  { file: 'apps/preview/src/features/point/new.tsx', rules: [...SHARED, 'av/style-props', 'av/ui-copy'] },
+  ...inPackages('charts map ui', 'new.tsx', [...DRAWN, 'av/style-props']),
+  ...inPackages('state', 'new.ts', DRAWN),
+  ...inPackages('air feed pilot sample sky', 'new.ts', [...SHARED, 'av/style-values']),
+  ...inPackages('client packs windgram', 'new.ts', [...SHARED, 'av/ui-copy']),
+  ...inPackages('windgram', 'guide.ts', ['av/ui-copy', 'av/zod-namespace']),
+  ...inPackages('contracts forecast records route3d soaring solar thermodynamics tokens versions xc', 'new.ts', SHARED)
+])('bans what belongs elsewhere in $file', async ({ file, rules }) => {
+  const lines = { ...BANNED, ...(file.endsWith('.ts') && { 'av/style-props': '' }) };
+  const found = await problems(Object.values(lines).join('\n'), file);
+  expect([...new Set(found.filter(id => id! in BANNED))].sort()).toEqual([...rules].sort());
+});
+
+it('disables one ban and keeps the others on the same line', async () => {
+  const code = "// eslint-disable-next-line av/no-html-sinks -- test\nel.innerHTML = 'Guidance only';";
+  expect(await problems(code, 'apps/web/src/launch/commands.ts')).toEqual(['av/ui-copy']);
 });

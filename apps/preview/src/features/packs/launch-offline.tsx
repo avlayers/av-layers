@@ -7,9 +7,10 @@ import { iosBrowserTab, keepNoted, keepToasted } from '@av/packs/keep';
 import { KeepNote } from './keep-note';
 import { SHELL_CACHE } from '@av/versions';
 import { launchPack } from '@av/packs/ids';
-import { hasPoint, keptUntil, withPackStore, pointKey, servedBuilds, type Pack } from '@av/packs/store';
+import { hasPoint, keptUntil, packWhole, withPackStore, pointKey, servedBuilds, type Pack } from '@av/packs/store';
 import { SITE_TILES } from '@av/client/site-version';
 import type { Site } from '../sites/site-catalog';
+import { AIRSPACE_TAG } from '../airspace/airspace-release';
 import { parseSpotSlug } from '../sites/site-slug';
 
 export { fromPack, readWithdrawals } from '@av/packs/parent';
@@ -34,13 +35,19 @@ async function ready(pack: Pack, all: readonly Pack[], site: Site, buildId?: str
   if (!pack.launch || !buildId || pack.launch.version !== SITE_TILES.version || !navigator.serviceWorker.controller) return 0;
   const now = Date.now(), served = servedBuilds(all, now);
   const run = pack.builds.find(item => item.buildId === buildId && item.held && served.get(item.model) === buildId);
-  if (!run || keptUntil(run) <= now) return 0;
+  if (!run || keptUntil(run) <= now || !packWhole(pack, AIRSPACE_TAG, now, served)) return 0;
   const assets = document.querySelector<HTMLMetaElement>('meta[name="launch-assets"]')?.content;
   const cache = await caches.open(SHELL_CACHE);
   if (!assets || !(await (await cache.match('/launches.html', { ignoreSearch: true }))?.text())?.includes(assets)) return 0;
   const held = new Set((await cache.keys()).map(request => new URL(request.url).pathname));
   if (!assets.split(' ').every(file => held.has(file))) return 0;
-  return await withPackStore(db => hasPoint(db, buildId, site)) ? keptUntil(run) : 0;
+  return await withPackStore(async db => {
+    for (const build of pack.builds) {
+      if (served.get(build.model) !== build.buildId) continue;
+      if (!await hasPoint(db, build.buildId, site)) return 0;
+    }
+    return keptUntil(run);
+  }) ?? 0;
 }
 
 interface DownloadProps { site: Site; slug: string; api: string; starred: boolean; buildId?: string }

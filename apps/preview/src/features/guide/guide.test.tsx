@@ -244,6 +244,27 @@ describe('GuideView dialog', () => {
     controller.abort();
   });
 
+  it('inerts the map behind it while open, keeps toasts live, and uncovers before focus returns', () => {
+    const store = createPreviewStore(createStartup('', null, false).initial);
+    const guide = (open: boolean) => (
+      <>
+        <div id="map" />
+        <div id="toasts" />
+        {open ? <GuideView view={store.view} onClose={() => {}} onBack={() => {}} onHelp={() => {}} /> : null}
+      </>
+    );
+    act(() => render(guide(true), host));
+    const map = host.querySelector<HTMLElement>('#map')!, toasts = host.querySelector<HTMLElement>('#toasts')!;
+    expect(map.inert).toBe(true);
+    expect(toasts.inert).toBeFalsy();
+    let liveOnReturn: boolean | undefined;
+    opener.addEventListener('focus', () => { liveOnReturn = !map.inert; });
+    act(() => render(guide(false), host));
+    expect(map.inert).toBe(false);
+    expect(document.activeElement).toBe(opener);
+    expect(liveOnReturn).toBe(true);
+  });
+
   it('mounts the Windgram and Sounding keys at once, and that of the Meteogram as it scrolls into #gd-panel', async () => {
     const observed: { cb: IntersectionObserverCallback; root: Element | Document | null | undefined }[] = [];
     vi.stubGlobal('IntersectionObserver', class {
