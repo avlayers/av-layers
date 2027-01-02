@@ -5,7 +5,22 @@ import { heightAt } from '@av/charts';
 import { rests } from '../src/parts/pane/index.ts';
 import { viewOf } from '../src/paint/view.ts';
 import { fillScreen, finger, pointer } from './hand.ts';
-import { DESKTOP, find, findAll, go, nameOf, NOON, open, pass, resize, root, settle, tap, textOf } from './app.ts';
+import {
+  barsNow,
+  DESKTOP,
+  find,
+  findAll,
+  go,
+  nameOf,
+  NOON,
+  open,
+  pass,
+  resize,
+  root,
+  settle,
+  tap,
+  textOf
+} from './app.ts';
 
 fillScreen();
 
@@ -301,6 +316,19 @@ describe('a slider', () => {
     }
     pull.up();
     expect([S.glide.startHeight > startHeight, S.glide.startHeight < startHeight + 400]).toEqual([true, true]);
+  });
+  it('keeps the hours of a glide on the time bar while a dial is held, and follows its last step after', async () => {
+    await open('open:elfer', 'glide', 'tap:195912,129480', 'glide-tune');
+    const verdicts = (): string => String(barsNow().map(({ verdict }) => verdict));
+    const before = verdicts();
+    const dial = finger(find('[data-slide="dial:goalHeight"]')).down(20, 720).to(380, 720);
+    await settle();
+    const held = verdicts();
+    dial.up();
+    /* without a render of its own: the end of the hold draws */
+    await pass(1000);
+    expect(held).toBe(before);
+    expect(verdicts()).not.toBe(before);
   });
   it('does not follow a replaced dial and still rolls back the original edit on cancellation', async () => {
     await open('open:elfer', 'glide');

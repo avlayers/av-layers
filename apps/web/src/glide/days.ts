@@ -3,7 +3,7 @@ import { LOADING, missing } from '@av/feed';
 import { latLon } from '@av/pilot';
 import { barOf, dayOf, factsAt, flightBars, NO_BAR, provideBars, S, type Bar } from '@av/state';
 import { glideAt, glideKey, glideNow } from './model.ts';
-import { isDragged } from './search.ts';
+import { isDialing, isDragged } from './search.ts';
 import { glideGround, glideStart } from './start.ts';
 
 function barOfGlide(glide: ReturnType<typeof glideAt>, t: number): Bar {
@@ -15,7 +15,7 @@ const days = flightBars({
   keyOf: () => [glideKey(), dayOf(S.t)].join('|'),
   barAt: t => barOfGlide(glideAt(t), t),
   awaited: () => (glideNow() ? null : (missing(glideGround() ?? LOADING) ?? LOADING)),
-  isDragged
+  isDragged: () => isDragged() || isDialing()
 });
 provideBars('glide', {
   bars: days.on,

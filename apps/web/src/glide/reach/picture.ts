@@ -18,18 +18,24 @@ const METRES: Readonly<Record<HeightUnit, number>> = { m: 1, ft: FOOT };
 /** Pixels for a cell. */
 const FINE = 3;
 const { shadow } = drawn.reach;
-type Ink = readonly [red: number, green: number, blue: number, opacity: number];
 const SHADOW = rgb(shadow.color);
 const RAMP = arrivalRamp();
-/** The colour at a place, in cells. `wide`: how far the shadow falls, in cells. */
+/** Writes the colour at a place, in cells, to `data` at `to`, without a list for each of its million pixels. `wide`: how far the shadow falls, in cells. */
 function inkAt({ n, inside, heights, away }: Shape, wide: number) {
-  return (x: number, y: number): Ink => {
+  return (data: Uint8ClampedArray, to: number, x: number, y: number): void => {
     if (valueAt(inside, n, x, y) >= 0.5) {
       const at = Math.round(clamp(valueAt(heights, n, x, y), 0, ARRIVAL_TOP_M)) * 4;
-      return [RAMP[at]!, RAMP[at + 1]!, RAMP[at + 2]!, RAMP[at + 3]! / 255];
+      data[to] = RAMP[at]!;
+      data[to + 1] = RAMP[at + 1]!;
+      data[to + 2] = RAMP[at + 2]!;
+      data[to + 3] = RAMP[at + 3]!;
+      return;
     }
     const share = clamp(1 - valueAt(away, n, x, y) / wide);
-    return [...SHADOW, shadow.opacity * share ** 2];
+    data[to] = SHADOW[0];
+    data[to + 1] = SHADOW[1];
+    data[to + 2] = SHADOW[2];
+    data[to + 3] = 255 * (shadow.opacity * share ** 2);
   };
 }
 function paint(shape: Shape, wide: number): HTMLCanvasElement {
@@ -43,11 +49,8 @@ function paint(shape: Shape, wide: number): HTMLCanvasElement {
     /* beyond its shadow the picture is clear */
     if (away[cell]! > wide + 1) continue;
     const [left, top] = [(cell % n) * FINE, Math.floor(cell / n) * FINE];
-    for (let i = 0; i < FINE * FINE; i++) {
-      const [x, y] = [left + (i % FINE), top + Math.floor(i / FINE)];
-      const [red, green, blue, share] = ink((x + 0.5) / FINE, (y + 0.5) / FINE);
-      image.data.set([red, green, blue, 255 * share], (y * size + x) * 4);
-    }
+    for (let y = top; y < top + FINE; y++)
+      for (let x = left; x < left + FINE; x++) ink(image.data, (y * size + x) * 4, (x + 0.5) / FINE, (y + 0.5) / FINE);
   }
   pen.putImageData(image, 0, 0);
   return canvas;

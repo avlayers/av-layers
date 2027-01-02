@@ -27,6 +27,12 @@ export const setDragged = (end: End | null): void => {
   dragged = end;
 };
 export const isDragged = (): boolean => dragged !== null;
+/** A setting of the glide is held: it changes at every step, so the hours of the time bar wait for the last one. */
+let dialing = false;
+export const setDialing = (is: boolean): void => {
+  dialing = is;
+};
+export const isDialing = (): boolean => dialing;
 
 /* ---- the searches ---- */
 /** The start, in still air. Null while it or its ground is loading. A start that is dragged has rough searches. */

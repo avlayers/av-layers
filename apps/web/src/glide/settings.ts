@@ -1,9 +1,10 @@
 /** The settings of a glide, with what a dial shows of each, and the height at the start, which is also dragged on the picture. */
 import { compact, GLIDE_RANGES, WING_RANGES, type ValueRange } from '@av/pilot';
 import { clamp, stepped } from '@av/air/math';
-import { update, define, format, glideWing, named, S, type GlideSettings } from '@av/state';
+import { update, define, format, glideWing, named, render, S, type GlideSettings } from '@av/state';
 import type { IconRef } from '@av/tokens/icons';
 import { DIAL_PX, inSteps, rollback, slider } from '../dom/touch.ts';
+import { setDialing } from './search.ts';
 import { glideStart } from './start.ts';
 import { paneIcons } from '@av/tokens/pane-icons';
 
@@ -107,6 +108,14 @@ export const DIALS: Readonly<Record<DialId, Dial>> = {
   }
 };
 
+/** Ends the hold of a dial or of the height on the picture. */
+function letGo(): void {
+  setDialing(false);
+  render();
+}
+const turned = inSteps(DIAL_PX, (steps, id) => {
+  DIALS[named(DIAL_IDS, id)].turn(steps);
+});
 slider('dial', {
   snapshot(id) {
     if (id === 'startHeight') return rollback(S.glide, 'startHeight', 'from');
@@ -115,9 +124,13 @@ slider('dial', {
   sideways: true,
   pullOnly: true,
   step: (by, id) => DIALS[named(DIAL_IDS, id)].turn(by),
-  ...inSteps(DIAL_PX, (steps, id) => {
-    DIALS[named(DIAL_IDS, id)].turn(steps);
-  })
+  /* while a setting is held the hours of the time bar wait, and follow its last step when it is let go */
+  start(touch) {
+    setDialing(true);
+    turned.start?.(touch);
+  },
+  move: turned.move,
+  end: letGo
 });
 /** The height moves faster than the finger by this factor. */
 const PULL = 1.5;
@@ -127,12 +140,14 @@ let scale = 1;
 slider('glide-start', {
   snapshot: () => rollback(S.glide, 'startHeight', 'from'),
   start({ el }) {
+    setDialing(true);
     from = S.glide.startHeight;
     scale = Number(el.dataset['drop']) / (el.getBoundingClientRect().height || 1);
   },
   move({ dy }) {
     startAt(from - dy * scale * PULL);
   },
+  end: letGo,
   step: climbSteps
 });
 define({
