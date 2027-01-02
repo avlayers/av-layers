@@ -194,6 +194,33 @@ describe('the list', () => {
     expect(inView()).not.toEqual(before);
     expect(names().filter(name => !inView().includes(name))).toEqual([]);
   });
+  it('keeps the focus on the open day when it changes, also when the week starts a day earlier or later', async () => {
+    await go('board');
+    const cell = find<HTMLElement>('.wide-list .seven button[aria-pressed=true]');
+    const spot = cell.dataset['act']!.split(',')[0];
+    cell.focus();
+    /** The open day of the row in focus, and its first day. */
+    const focus = (): readonly (string | null | undefined)[] => {
+      const at = document.activeElement!;
+      const isOpen = at.matches('.seven > [aria-pressed=true]');
+      return [
+        isOpen ? at.getAttribute('data-act') : null,
+        at.parentElement?.firstElementChild?.getAttribute('data-act')
+      ];
+    };
+    await press('PageDown');
+    expect(focus()).toEqual([`${spot},1`, `${spot},0`]);
+    /* yesterday is open, so the week starts with it; then today again */
+    await go('day:-1');
+    expect(focus()).toEqual([`${spot},-1`, `${spot},-1`]);
+    await press('PageDown');
+    expect(focus()).toEqual([`${spot},0`, `${spot},0`]);
+    /* a tap on a day of the week of yesterday */
+    await go('day:-1');
+    find<HTMLElement>(`[data-act="${spot},3"]`).focus();
+    await tap(`[data-act="${spot},3"]`);
+    expect(focus()).toEqual([`${spot},3`, `${spot},0`]);
+  });
   it('keeps the focus on its button, which moves with it', async () => {
     find('[data-act="board"]').focus();
     for (const where of ['.wide-list', '.corner']) {

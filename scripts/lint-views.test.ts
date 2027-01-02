@@ -111,6 +111,7 @@ it('reserves the mutable state fixture for tests', async () => {
 
 const BANNED = {
   'av/no-html-sinks': "el.innerHTML = '<b>';",
+  'av/no-index-key': 'export const Rows = (rows: string[]) => rows.map((row, i) => <b key={i}>{row}</b>);',
   'av/state-writes': 'Object.assign(S.map, { layer: null });',
   'av/style-props': 'export const Art = () => <i style="top:0" />;',
   'av/style-values': "export const art = 'fill=\"red\"';",
@@ -122,17 +123,17 @@ const SHARED = ['av/no-html-sinks', 'av/zod-namespace'];
 const DRAWN = [...SHARED, 'av/state-writes', 'av/style-values', 'av/ui-copy'];
 const inPackages = (names: string, file: string, rules: readonly string[]) => names.split(' ').map(name => ({ file: `packages/${name}/src/${file}`, rules }));
 it.each([
-  { file: 'apps/web/src/launch/new.tsx', rules: [...SHARED, 'av/style-props', 'av/style-values', 'av/ui-copy', 'av/view-imports'] },
+  { file: 'apps/web/src/launch/new.tsx', rules: [...SHARED, 'av/no-index-key', 'av/style-props', 'av/style-values', 'av/ui-copy', 'av/view-imports'] },
   { file: 'apps/web/src/launch/new.ts', rules: DRAWN },
   { file: 'apps/preview/src/features/point/new.tsx', rules: [...SHARED, 'av/style-props', 'av/style-values', 'av/ui-copy'] },
-  ...inPackages('charts map ui', 'new.tsx', [...DRAWN, 'av/style-props']),
+  ...inPackages('charts map ui', 'new.tsx', [...DRAWN, 'av/no-index-key', 'av/style-props']),
   ...inPackages('state', 'new.ts', DRAWN),
   ...inPackages('air feed pilot sample sky', 'new.ts', [...SHARED, 'av/style-values']),
   ...inPackages('client packs windgram', 'new.ts', [...SHARED, 'av/ui-copy']),
   ...inPackages('windgram', 'guide.ts', ['av/ui-copy', 'av/zod-namespace']),
   ...inPackages('contracts forecast records route3d soaring solar thermodynamics tokens versions xc', 'new.ts', SHARED)
 ])('bans what belongs elsewhere in $file', async ({ file, rules }) => {
-  const lines = { ...BANNED, ...(file.endsWith('.ts') && { 'av/style-props': '' }) };
+  const lines = { ...BANNED, ...(file.endsWith('.ts') && { 'av/no-index-key': '', 'av/style-props': '' }) };
   const found = await problems(Object.values(lines).join('\n'), file);
   expect([...new Set(found.filter(id => id! in BANNED))].sort()).toEqual([...rules].sort());
 });
@@ -150,4 +151,15 @@ it('lets v1 keep its size and no more', async () => {
   const reports = async (text: string) => (await baselined.lintText(text, { filePath }))[0]!.messages.map(({ ruleId }) => ruleId);
   expect(await reports(code)).toEqual([]);
   expect(await reports(`${code}\nexport function planted() {${'\n  void 0;'.repeat(80)}\n}`)).toContain('max-lines-per-function');
+});
+
+it.each([
+  ['a key of what the item is', 'rows.map(row => <b key={row.id} />)', []],
+  ['an index key', 'rows.map((row, i) => <b key={i} />)', ['av/no-index-key']],
+  ['an index key in a template', 'rows.map((row, i) => <b key={`r${i}`} />)', ['av/no-index-key']],
+  ['an index key as a string', 'rows.map((row, index) => <b key={String(index)} />)', ['av/no-index-key']],
+  ['an index key said to be positional', '// eslint-disable-next-line av/no-index-key -- positional\nrows.map((row, i) => <b key={i} />)', []],
+  ['a day key counted from the first day', 'rows.map((row, i) => <b key={first + i} />)', []]
+])('takes %s', async (_, code, rules) => {
+  expect((await problems(`export const Rows = (rows: { id: string }[], first: number) => ${code};`)).filter(id => id === 'av/no-index-key')).toEqual(rules);
 });
