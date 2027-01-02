@@ -4,7 +4,7 @@ import { inPane, isIn3d } from '@av/state/view';
 import { isMapHidden } from '../parts/pane/index.ts';
 import { mapStage } from './stage.ts';
 import { onDrawn } from './scene.ts';
-import { valuesAt } from './values.tsx';
+import { useSteadyValues } from './values.tsx';
 
 /** Room the values take below the ring, px. */
 const ROOM = 64;
@@ -17,11 +17,10 @@ export function Centre() {
   const [, redrawn] = useState(0);
   useEffect(() => onDrawn(() => redrawn(n => n + 1)), []);
   const stage = mapStage();
-  if (!stage || !isFree()) return null;
-  const { x: wx, y: wy } = stage.view;
-  const [x, y] = stage.at(wx, wy);
-  const values = valuesAt([wx, wy]);
-  if (!values) return null;
+  const isShown = !!stage && isFree();
+  const [x, y] = isShown ? stage.at(stage.view.x, stage.view.y) : [0, 0];
+  const values = useSteadyValues(isShown ? [stage.view.x, stage.view.y] : null, [x, y]);
+  if (!isShown || !values) return null;
   /* above the ring when the map's free part has no room for the values below it */
   const { h, below } = stage.size;
   return (

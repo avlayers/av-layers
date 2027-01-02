@@ -39,6 +39,7 @@
     font-weight: var(--wm-weight-strong);
     line-height: 1.2;
     box-shadow: var(--wm-shadow-mark);
+    font-variant-numeric: tabular-nums;
     pointer-events: none;
     white-space: nowrap;
   }
@@ -57,7 +58,6 @@
     color: var(--wm-ink-soft);
     font-size: inherit;
     font-weight: var(--wm-weight-text);
-    font-variant-numeric: tabular-nums;
   }
   .wide > main {
     container: sea / inline-size;

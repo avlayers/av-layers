@@ -1,9 +1,9 @@
-/** The values of the map below the mouse: of its layer, and the wind. Shown while the map pans and zooms under it too. */
+/** The values of the map below the mouse: of its layer, the wind and the altitudes. Shown while the map pans and zooms under it too. */
 import { useEffect, useState } from 'preact/hooks';
 import { useBeat, useMouse } from '../parts/hooks.ts';
 import { mapStage } from './stage.ts';
 import { onDrawn } from './scene.ts';
-import { valuesAt } from './values.tsx';
+import { useSteadyValues } from './values.tsx';
 
 /** Closer to the upper edge than this the values are below the mouse, px. */
 const ROOM = 60;
@@ -16,11 +16,10 @@ export function Pointer() {
   const [, redrawn] = useState(0);
   const isOver = mouse !== null;
   useEffect(() => (isOver ? onDrawn(() => redrawn(n => n + 1)) : undefined), [isOver]);
-  if (!mouse) return null;
-  const x = mouse.x * stage.size.w;
-  const y = mouse.y * stage.size.h;
-  const values = valuesAt(stage.toWorld(x, y));
-  if (!values) return null;
+  const x = (mouse?.x ?? 0) * stage.size.w;
+  const y = (mouse?.y ?? 0) * stage.size.h;
+  const values = useSteadyValues(mouse && stage.toWorld(x, y), [x, y]);
+  if (!mouse || !values) return null;
   return (
     <div
       class="pointed"
