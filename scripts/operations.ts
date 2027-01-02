@@ -2,7 +2,7 @@ import { HOUR_MS } from '@av/contracts/time';
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -382,6 +382,23 @@ export function pagesBuildEnv(
   if (targetEnv === 'production') env[ANALYTICS_ENV] = '1';
   else delete env[ANALYTICS_ENV];
   return env;
+}
+
+/** The dev API both apps fall back to when `AV_API_BASE` is unset (v2 main.ts, v1 app/services.ts), as `http:` or `ws:` URLs. */
+const LOCAL_API = '//localhost:8787';
+
+/**
+ * Refuse a built site that still calls the local dev API, so a build that lost `apiBase` (its `AV_API_BASE`) is not served. Source maps are
+ * skipped, since their `sourcesContent` keeps the fallback literal.
+ */
+export async function assertNoLocalApi(siteDir: string, apiBase: string | undefined): Promise<void> {
+  const found: string[] = [];
+  for (const entry of await readdir(siteDir, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile() || entry.name.endsWith('.map')) continue;
+    const file = join(entry.parentPath, entry.name), text = readFileSync(file, 'latin1'), at = text.indexOf(LOCAL_API);
+    if (at >= 0) found.push(`${relative(siteDir, file)}: ${JSON.stringify(text.slice(Math.max(0, at - 40), at + 40))}`);
+  }
+  if (found.length) throw new Error(`The site calls localhost:8787 (built with AV_API_BASE=${apiBase ?? 'unset'}). Usually a sub-build lost AV_API_BASE; otherwise a dependency carries the literal.\n${found.sort().slice(0, 10).join('\n')}${found.length > 10 ? `\n…and ${found.length - 10} more` : ''}`);
 }
 
 /** The Pages origins a deploy verifies after publishing: the canonical pages.dev host, plus the custom domain on production. */
@@ -1094,6 +1111,7 @@ export async function runOperation(command: string): Promise<void> {
   // Adds v2 (docs/swap.md).
   await pnpm(['fronts'], buildEnv);
   if (await superseded()) return;
+  await assertNoLocalApi('apps/preview/dist', buildEnv.AV_API_BASE);
   const retained = await stageRetainedAssets({
     distDir: 'apps/preview/dist',
     revision: deploymentId,

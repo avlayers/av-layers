@@ -22,7 +22,7 @@ import { uploadForecastControlPlan } from './forecast-control.js';
 import { writePlannedXcFile, writeXcFile } from './xc-file.js';
 import { assertCurrentMain, isCurrentMain, planForecast, runForecastShard, servesRevision } from './publication-workflow.js';
 import { ANALYTICS_ENV } from './analytics.js';
-import { apiCode, ASSETS_MANIFEST_PATH, newestVersion, deployPair, deployApi, deployMcp, isAirspaceLive, liveWorker, mcpOrigin, PAGES_MAX_FILES, pagesBuildEnv, parsePagesDeployUrl, readPriorPage, RETAINED_ASSET_RELEASES, stageRetainedAssets, tilesOrigin, withTilesSecrets, type LiveWorker, forecastPlanReport, deploymentMarker, PAGES_VERIFICATION_PATHS, pagesVerificationUrls, verifyPagesRevision, validateOperationInputs, loadWranglerConfig, validateCiEnvironment, validatePublicationEnvironment, validateShardEnvironment, verifyPagesProduction, runOperation, type WranglerConfig } from './operations';
+import { apiCode, assertNoLocalApi, ASSETS_MANIFEST_PATH, newestVersion, deployPair, deployApi, deployMcp, isAirspaceLive, liveWorker, mcpOrigin, PAGES_MAX_FILES, pagesBuildEnv, parsePagesDeployUrl, readPriorPage, RETAINED_ASSET_RELEASES, stageRetainedAssets, tilesOrigin, withTilesSecrets, type LiveWorker, forecastPlanReport, deploymentMarker, PAGES_VERIFICATION_PATHS, pagesVerificationUrls, verifyPagesRevision, validateOperationInputs, loadWranglerConfig, validateCiEnvironment, validatePublicationEnvironment, validateShardEnvironment, verifyPagesProduction, runOperation, type WranglerConfig } from './operations';
 
 const temp = useTempDirs();
 
@@ -1754,4 +1754,30 @@ it('reads the newest Worker version from the list Wrangler prints after its bann
   const output = ` ⛅️ wrangler 4.156.0\n────\n${JSON.stringify([version('b', '2027-01-01T17:00:00Z'), version('c', '2027-01-01T18:00:00Z'), version('a', '2027-01-01T16:00:00Z')], null, 2)}\n`;
   expect(newestVersion(output)).toBe('c');
   expect(() => newestVersion('no versions')).toThrow();
+});
+
+describe('local API scan of the built site', () => {
+  async function site(files: Record<string, string>): Promise<string> {
+    const dir = await temp.dir();
+    for (const [name, text] of Object.entries(files)) {
+      mkdirSync(join(dir, name, '..'), { recursive: true });
+      writeFileSync(join(dir, name), text);
+    }
+    return dir;
+  }
+
+  it('passes a site built with AV_API_BASE', async () => {
+    await expect(assertNoLocalApi(await site({ 'index.html': '<p>', 'v2/assets/main.js': 'fetch("https://api.windmark.app")' }), 'https://api.windmark.app')).resolves.toBeUndefined();
+  });
+
+  it('fails a site whose app or headers still call localhost:8787, naming each file', async () => {
+    const dir = await site({ '_headers': 'connect-src http://localhost:8787', 'v2/assets/main.js': 'fetch("http://localhost:8787/v1")', 'assets/ok.js': '' });
+    const error = await assertNoLocalApi(dir, 'https://api.windmark.app').then(() => null, (failure: unknown) => String(failure));
+    expect(error).toContain('built with AV_API_BASE=https://api.windmark.app');
+    expect(error?.split('\n').slice(1)).toEqual(['_headers: "connect-src http://localhost:8787"', 'v2/assets/main.js: "fetch(\\"http://localhost:8787/v1\\")"']);
+  });
+
+  it('ignores the literal in source maps', async () => {
+    await expect(assertNoLocalApi(await site({ 'assets/main.js': '', 'assets/main.js.map': '{"sourcesContent":["?? \'http://localhost:8787\'"]}', 'v2/assets/w.js.map': 'ws://localhost:8787' }), 'https://api.windmark.app')).resolves.toBeUndefined();
+  });
 });
