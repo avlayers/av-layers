@@ -7,6 +7,7 @@ import {
   solarDayWindow,
   valueOf,
   whole,
+  type Feed,
   type Field,
   type FieldId,
   type LineId,
@@ -83,7 +84,8 @@ export function heightKey(): string {
   return 'metres' in height ? `${height.kind}${height.metres}` : height.kind;
 }
 /* the feed is asked again in every draw, so it knows which data are visible */
-const windFields = new Cache<string, Reading<WindField>>(12);
+type WindReading = ReturnType<Feed['wind']>;
+const windFields = new Cache<string, WindReading>(12);
 const fields = new Cache<string, Reading<Field>>(40);
 beforeDraw(() => {
   windFields.clear();
@@ -97,7 +99,7 @@ export function windArea(): Area {
   const area = viewArea();
   return shownLayer() === 'speed' ? area : { ...area, step: gridStep(viewScale(), WINDS) };
 }
-function windField(t: number, area = windArea(), warm = false): Reading<WindField> {
+function windField(t: number, area = windArea(), warm = false): WindReading {
   const read = () => viewFeed().wind(S.map.height, msOf(t), area.box, chosen(), area.step, !warm && !!scrubAxis());
   const reading = warm ? read() : windFields.of(`${heightKey()}|${t}|${keyOf(area)}`, read);
   /* A map-only redraw can reuse the reading without calling the live sampler, even after expiry. */
@@ -165,7 +167,7 @@ export function scalesOf(
 }
 /** The values of a layer at the current time, or why it has none. */
 export const layerReading = (id: Colour): Reading<Field> => layerAt(id, id === 'xc' ? xcHour() : mapHour());
-export const windReading = (t = mapHour()): Reading<WindField> => windField(t);
+export const windReading = (t = mapHour()): WindReading => windField(t);
 export const linesReading = (id: LineId, t = mapHour()): Reading<Lines> =>
   viewFeed().lines(id, fullHour(t), viewBox(), chosen());
 

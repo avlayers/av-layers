@@ -2,17 +2,17 @@ import { fineCellMetres, type MosaicViewRequest } from './client-numeric-mosaic.
 import { frameChunkPath, runRoot } from '@av/contracts/paths';
 import { nearerContributor, normalizeLon, prepareGridGeometry, withinGeographicBounds, type GeographicBounds, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
-import { FINE_CELL, FINE_CELL_OUTPUT, fineCellOffset, windSlot, OVERVIEW_TERRAIN_FIELD, decodeLift, encodeWindByte, WIND_CHUNK_LIMIT, WIND_FRAME_LIMIT, WIND_OVERVIEW_TILE_SIZE, overviewChunkId, overviewMode, overviewStatus, overviewU, overviewV, windOverviewLayout, type TileMask } from '@av/contracts/wind-data';
+import { WIND_HEADER_BYTES, WIND_VECTOR_BYTES, WIND_SURFACE, WIND_TOL, topWindRatio, FINE_CELL, FINE_CELL_OUTPUT, fineCellOffset, windSlot, OVERVIEW_TERRAIN_FIELD, decodeLift, encodeWindByte, WIND_CHUNK_LIMIT, WIND_FRAME_LIMIT, WIND_OVERVIEW_TILE_SIZE, overviewChunkId, overviewMode, overviewStatus, overviewU, overviewV, windOverviewLayout, type TileMask } from '@av/contracts/wind-data';
 import { decodePackedWindChunk, encodeWindColumns, samplePackedWindColumns, type PackedWindChunk } from '@av/records/wind';
 import { FieldMapSource, sampleFieldMosaic, type FieldMosaic } from './client-field-map.ts';
 import type { PinnedBuild } from './client-types.ts';
 import type { PreparationBudget } from './client-preparation-budget.ts';
 import type { RequestPriority } from './client-request-scheduler.ts';
-import { MAX_CHUNKS, chunks, flags, offsets, overviewCoordinate, samplingPlan, targetHeight, tilesForBounds, tilesForSamples, validateChunk, values, type WindSampleGrid } from './client-wind-sampling.ts';
+import { MAX_CHUNKS, chunks, flags, offsets, overviewCoordinate, samplingPlan, targetHeight, tileCellsForBounds, tilesForBounds, tilesForSamples, validateChunk, values, type WindSampleGrid } from './client-wind-sampling.ts';
 import { WIND_FIELD_SAMPLER_BYTES, WIND_FIELD_SLOTS, WIND_NUMERIC_BYTES, WIND_WINDOW_ENTRIES, WindCapacityError, WindDataCache } from './client-wind-cache.ts';
 import { loadWindFrame } from './client-wind-descriptor.ts';
 import { DEFAULT_PREPARED_GRID_SIZE, WindPreparedGrids, finishPreparation, finishPreparationSliced, type WindPreparationOptions, type WindPreparationTask, type WindPreparedGrid, type WindRowFiller } from './client-wind-preparation.ts';
-import { WindTransport, waitForWind, type WindChunkTask, type WindTransportOptions } from './client-wind-transport.ts';
+import { UnsupportedProjection, WindTransport, waitForWind, type WindChunkTask, type WindTransportOptions } from './client-wind-transport.ts';
 
 export type { WindSampleGrid } from './client-wind-sampling.ts';
 export { FramePacks, isTransientNumericError } from './client-wind-transport.ts';
@@ -75,10 +75,11 @@ interface WindViewRequest {
   overview?: boolean; detailGrids?: readonly WindSampleGrid[];
   /** Inner bounds of a flat map. Only native wind columns use this smaller margin. */
   windBounds?: GeographicBounds;
+  /** Flat-map surface or native top-of-lift only. Other heights require a new view with full columns. */
+  compact?: boolean;
   /** A surface view also needs these AGL heights (m), terrain or published top-of-lift wind. */
   stack?: { readonly heights: readonly number[]; readonly withGround?: boolean; readonly withLift?: boolean };
-  /** A foreground surface view can load just the rows over these latitudes and start a second read for the same bounds with the pan margin. */
-  screen?: { south: number; north: number; fill: () => void };
+
 }
 
 interface WindSourceOptions extends WindTransportOptions, Pick<MosaicViewRequest, 'onPromote'> {
@@ -96,7 +97,7 @@ interface WindSourceOptions extends WindTransportOptions, Pick<MosaicViewRequest
  */
 export class WindSampler {
   private controller?: AbortController;
-  protected current?: { build: PinnedBuild; hasOverviewTerrain: boolean; bounds: GeographicBounds; tileSize: number; fineTileSize: number; native: Grid; fineGrid: Grid; nativeGeometry: GridGeometry; fineGeometry: GridGeometry; wind: Map<number, PackedWindChunk>; fine: Map<number, DataView>; windMask?: TileMask; fineMask?: TileMask; overview?: Overview; seam?: SeamOverviewState };
+  protected current?: { compact: boolean; build: PinnedBuild; hasOverviewTerrain: boolean; bounds: GeographicBounds; tileSize: number; fineTileSize: number; native: Grid; fineGrid: Grid; nativeGeometry: GridGeometry; fineGeometry: GridGeometry; wind: Map<number, PackedWindChunk>; fine: Map<number, DataView>; windMask?: TileMask; fineMask?: TileMask; overview?: Overview; seam?: SeamOverviewState };
   protected generation = 0;
   private disposed = false;
   private pending: Promise<unknown> = Promise.resolve();
@@ -134,6 +135,11 @@ export class WindSampler {
       preparedBytes: this.prepared?.bytes ?? 0,
       numericBytes: this.cache.allocatedBytes,
       horizonNumericRemaining: this.horizonResources ? this.cache.horizonScan(this.horizonResources.root)(this.horizonResources.tasks, horizon).remaining : null };
+  }
+
+  /** This online map can use a compact native product. */
+  get compact(): boolean {
+    return !!this.current?.compact;
   }
 
   get isOverview(): boolean | undefined {
@@ -291,7 +297,7 @@ export class WindSampler {
     const frameLayout = await loadWindFrame(this.transport, this.cache, { run: runRoot(this.baseUrl, build), frame, build, native: native.grid, fine: fine.grid, signal: baseSignal });
     if (!frameLayout) return 'unavailable';
     const { root, entry: descEntry, descriptor, windMask, fineMask, windBytes, fineBytes } = frameLayout;
-    let box = bounds, firstBox: GeographicBounds | undefined;
+    let box = bounds;
     const detailTiles = (grid: Grid, size: number, mask?: TileMask) => detailGrids
       ? tilesForSamples(grid, detailGrids, size, mask) : tilesForBounds(grid, bounds, size, 2, mask);
     let winds = detailTiles(native.grid, descriptor.tileSize, windMask);
@@ -353,7 +359,7 @@ export class WindSampler {
       return chosen;
     };
 
-    const fetchTasks = async (tasks: WindChunkTask[], targetOverview?: Overview, onWindTail?: () => void, pack: 'rows' | 'stack' = 'rows') => {
+    const fetchTasks = async (tasks: WindChunkTask[], targetOverview?: Overview, pack: 'rows' | 'stack' = 'rows') => {
       const decode = (kind: string, bytes: Uint8Array) => {
         const measure = this.onDecode;
         const start = measure ? performance.now() : 0;
@@ -362,8 +368,8 @@ export class WindSampler {
         return chunk;
       };
       // Native detail needs every chunk, so a view past what the device holds falls back to the overview, which draws what it has.
-      for (const chunk of await this.transport.fetchChunks(root, build.expiresAtMs, tasks, baseSignal, decode, !!targetOverview, !build.fromDevice && !onWindTail && pack, cost, onWindTail)) {
-        if (chunk.kind === 'wind') wind.set(chunk.tile, chunk.decoded as PackedWindChunk);
+      for (const chunk of await this.transport.fetchChunks(root, build.expiresAtMs, tasks, baseSignal, decode, !!targetOverview, !build.fromDevice && pack, cost)) {
+        if (!targetOverview && chunk.kind !== 'fine') wind.set(chunk.tile, chunk.decoded as PackedWindChunk);
         else if (targetOverview) {
           const mode = Math.floor(chunk.tile / targetOverview.tileCount);
           let tiles = targetOverview.modes.get(mode);
@@ -373,7 +379,7 @@ export class WindSampler {
       }
     };
 
-    let selected: ReturnType<typeof selectOverview>, coreNarrowed = false;
+    let selected: ReturnType<typeof selectOverview>, compact = false, coreNarrowed = false;
     const detailBudget = descriptor.overview?.length ? DETAIL_MAX_BYTES : SINGLE_VIEW_MAX_BYTES;
     const admits = (windTiles: number[] | null, fineTiles: number[] | null) => !!windTiles && !!fineTiles
       && windTiles.length + fineTiles.length <= MAX_CHUNKS && windBytes <= WIND_CHUNK_LIMIT
@@ -390,42 +396,45 @@ export class WindSampler {
         && !native.grid.wrapLongitude && bounds[0] < bounds[2] && bounds[0] > -180 && bounds[2] < 180) {
         winds = tilesForBounds(native.grid, bounds, descriptor.tileSize, 1, windMask) ?? winds;
       }
+      const quarters = new Map<number, string>();
       const inner = request.stack?.withLift && request.windBounds;
       if (inner && validExtent(inner) && bounds[0] <= inner[0] && inner[0] < inner[2] && inner[2] <= bounds[2]
         && bounds[1] <= inner[1] && inner[3] <= bounds[3] && native.grid.kind === 'regular-latlon' && !native.grid.wrapLongitude) {
         // The full extent still determines admission. Keep every bilinear donor within one cell of the inner bounds.
-        const columns = tilesForBounds(native.grid, inner, descriptor.tileSize, 1, windMask);
+        const columns = tileCellsForBounds(native.grid, inner, descriptor.tileSize, 1, windMask, MAX_CHUNKS, quarters);
         if (columns) {
-          winds = columns;
+          winds = columns.map(c => c.slot);
           box = inner;
         }
       }
-      let detailTasks = [...winds.map(tile => ({ kind: 'wind', tile, bytes: windBytes })), ...fines.map(tile => ({ kind: 'fine', tile, bytes: fineBytes }))];
-      const screen = request.screen;
-      let fill: (() => void) | undefined;
-      if (screen && !core && !detailGrids && !build.fromDevice && height === 'surface'
-        && native.grid.kind === 'regular-latlon' && !native.grid.wrapLongitude && bounds[0] < bounds[2]) {
-        const visible: GeographicBounds = [bounds[0], Math.max(screen.south, bounds[1]), bounds[2], Math.min(screen.north, bounds[3])];
-        const rows = validExtent(visible) ? tilesForBounds(native.grid, visible, descriptor.tileSize, 2, windMask) : null;
-        const first = new Set(rows);
-        if (this.transport.canStage(root, winds, windBytes, first, fines.length) && cost(detailTasks, 1, WIND_FIELD_SAMPLER_BYTES * 2).fits) {
-          detailTasks = detailTasks.filter(task => task.kind !== 'wind' || first.has(task.tile));
-          // Guarantee the visible rows, but use every resident donor during a pan.
-          // sample() rejects a point if even one contributing tile has yet to arrive.
-          firstBox = visible;
-          fill = screen.fill;
-        }
-      }
+      // Decide resolution and extent with the ordinary columns first. Only the flat map opts
+      // in. A TOL projection is specific to this frame's native lift and cloud-base brackets.
+      const projected = request.compact && !build.fromDevice && !core && !detailGrids && !this.cache.fullWindOnly && height === 'surface';
+      const surface = !request.stack;
+      compact = !!projected && (surface || !!request.stack?.withLift && !!topWindRatio(native.grid, fine.grid));
+      const tops = compact && surface && this.cache.retainedTops(root);
+      const column = (tile: number): WindChunkTask => {
+        const ready = (kind: string) => this.cache.hasReady(frameChunkPath(root, kind, tile), windBytes);
+        if (!compact || ready('wind')) return { kind: 'wind', tile, bytes: windBytes };
+        // TOL always includes the original surface. A surface tile never supplies a height.
+        const clip = quarters.get(tile);
+        const kind = tops ? tops.get(tile) : clip && !ready(WIND_TOL) ? `${WIND_TOL}-${clip}` : WIND_TOL;
+        if (kind) return { kind, tile, bytes: windBytes, sourceBytes: windBytes + fineBytes };
+        return { kind: WIND_SURFACE, tile, bytes: WIND_HEADER_BYTES + descriptor.tileSize ** 2 * WIND_VECTOR_BYTES, sourceBytes: windBytes };
+      };
+      const detailTasks = [...winds.map(column), ...fines.map(tile => ({ kind: 'fine', tile, bytes: fineBytes }))];
       this.horizonResources = { root, tasks: detailTasks };
       try {
-        const start = () => { fill?.(); fill = undefined; };
-        await fetchTasks(detailTasks, undefined, fill && start);
-        start(); // Shared fills can finish without a new request.
+        await fetchTasks(detailTasks);
       } catch (error) {
         for (const entry of [...this.transport.held]) if (entry !== descEntry) this.transport.release(entry);
+        if (compact && error instanceof UnsupportedProjection && !baseSignal.aborted) {
+          this.cache.fullWindOnly = true;
+          this.transport.releaseAll();
+          return this.loadView(request, controller, baseSignal);
+        }
+        compact = false;
         wind.clear(); fineData.clear();
-        fill = undefined;
-        firstBox = undefined;
         const eligible = !baseSignal.aborted && ((this.options.overviewForHorizon && error instanceof WindCapacityError) || (error instanceof Error && error.message === 'Numeric chunk missing') || Boolean(build.fromDevice));
         if (eligible) cost = this.cache.horizonScan(root);
         selected = eligible ? selectOverview() : undefined;
@@ -447,7 +456,7 @@ export class WindSampler {
         // A saved area may lack a whole mode. Mark it loaded only when one of its tiles arrives.
         const modes = new Set(heights.map(height => overviewMode(height)));
         const tasks = [...modes].flatMap(mode => mode < 0 || overview.modes.has(mode) ? [] : this.overviewTasks(native.grid, overview, mode));
-        return tasks.length && fetchTasks(tasks, overview, undefined, pack);
+        return tasks.length && fetchTasks(tasks, overview, pack);
       };
       try {
         await Promise.all([
@@ -473,8 +482,8 @@ export class WindSampler {
       if (levels.length) seam = { root, outerBounds: bounds, levels };
     }
     this.generation++;
-    this.admitted = detailGrids && !overview ? null : firstBox ?? box;
-    this.current = { build, hasOverviewTerrain, bounds: box, tileSize: descriptor.tileSize, fineTileSize: descriptor.fineTileSize, native: native.grid, fineGrid: fine.grid, nativeGeometry: prepareGridGeometry(native.grid), fineGeometry: prepareGridGeometry(fine.grid), wind, fine: fineData, windMask, fineMask, overview, seam };
+    this.admitted = detailGrids && !overview ? null : box;
+    this.current = { compact, build, hasOverviewTerrain, bounds: box, tileSize: descriptor.tileSize, fineTileSize: descriptor.fineTileSize, native: native.grid, fineGrid: fine.grid, nativeGeometry: prepareGridGeometry(native.grid), fineGeometry: prepareGridGeometry(fine.grid), wind, fine: fineData, windMask, fineMask, overview, seam };
     return 'ready';
   }
 

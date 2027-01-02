@@ -7,6 +7,18 @@ import { fixedMetrics } from '../../scripts/fixed-metrics.js';
 import { bundledNotices } from '../../scripts/licenses.js';
 import { localTiles } from '../../scripts/local-tiles.js';
 
+// Reuse common letters across chunks for better gzip compression without moving lazy screens into startup.
+// Terser skips reserved names and names already in scope.
+function shortName(n: number): string {
+  const letters = 'etnarsoilcdumfhp';
+  let name = '';
+  do {
+    name += letters.charAt(n % letters.length);
+    n = Math.floor(n / letters.length) - 1;
+  } while (n >= 0);
+  return name;
+}
+
 /** The oldest supported browsers, the same as for v1. src/main.ts checks for them. */
 const BROWSER_FLOOR = ['safari17.4', 'chrome116', 'firefox124'];
 /** Modules that load right after the entry: forecast, weather overlays, map tiles and time zones. */
@@ -101,7 +113,12 @@ export default defineConfig(({ command, mode }) => ({
   build: {
     modulePreload: { polyfill: false },
     minify: 'terser',
-    terserOptions: { ecma: 2020, safari10: false, compress: { passes: 3, inline: 1 } },
+    terserOptions: {
+      ecma: 2020,
+      safari10: false,
+      compress: { passes: 2, inline: 1 },
+      mangle: { nth_identifier: { get: shortName } }
+    },
     target: BROWSER_FLOOR,
     cssTarget: BROWSER_FLOOR,
     sourcemap: 'hidden',

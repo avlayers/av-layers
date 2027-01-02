@@ -114,10 +114,31 @@ What the map draws, in binary tiles sent as gzip. Hosted builds always have it. 
 | Kind | Holds |
 |---|---|
 | `wind` | Wind at 10 m and at every level of the model |
+| `wind-surface` | Exact 10 m vectors and statuses, as WND2 with zero upper levels |
+| `wind-tol` | WND2 columns for the native top-of-lift map, including the surface and cloud-cap interpolation levels |
+| `wind-tol-{x0}{x1}{y0}{y1}` | The same product with upper air limited to fixed quarters of a tile |
 | `overview-{stride}` | Wind at set heights above ground and sea, for wider views |
 | `fine` | Ground and lift on the terrain grid |
+| `fine-top` | Top of lift in metres above sea level and its flags |
 | `lift-{stride}` | Lift for wider views |
 | `field-{layer}` | A weather layer, at every zoom |
 
-A wider view merges cells so that what matters to a pilot survives: the strongest ascent, gust
-and storm, the poorest visibility, and the second-best stars with the share of hazards.
+The API derives `wind-surface`, `wind-tol` and `fine-top` from verified chunks on a cache miss.
+The build, frame, product and tile span identify a response. A pack can include any of the
+three. The source byte limit (512 KiB per pack, 1 MiB per span) includes any extra fine tiles
+required for top of lift. Each requested wind tile requires at most one such tile.
+
+`wind-tol` keeps the full decoded size. Gzip compresses runs of unused levels marked unavailable.
+Trimming requires aligned regular grids with one or two fine intervals per native interval.
+Inside the requested footprint, columns with incomplete terrain or lift coverage, including
+unresolved seams, keep every level. The four optional digits select an inclusive rectangle
+on a 4 × 4 grid in storage order. Each digit is from 0 through 3. For example, `wind-tol-1203`
+keeps the middle half of columns across all rows. The whole tile uses `wind-tol` alone.
+The surface always covers the entire tile. The client rounds the view and its bilinear donors
+outward before selecting quarters, so neighbouring views can share URLs. Different upper-air
+rectangles have distinct cache keys. A surface read can reuse any of them.
+The map uses this product only for native lift sampling. Other altitudes and coarser lift maps
+still need the ordinary wind columns or an overview.
+
+A wider view merges cells while preserving the strongest ascent, gust and storm,
+the poorest visibility, and the second-best stars with the share of hazards.

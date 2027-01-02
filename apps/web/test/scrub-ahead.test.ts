@@ -1,6 +1,6 @@
 /** Motion-time prediction for the selected layers of the time bar. */
 import { describe, expect, it } from 'vitest';
-import type { Feed } from '@av/feed';
+import { LOADING, mapReading, type Feed } from '@av/feed';
 import { scaleOf } from '@av/pilot';
 import { clockNow, endScrub, firstHour, holdDays, lastHour, pickDay, S, scrubTo, startScrub } from '@av/state/testing';
 import { scrubHours } from '../src/map/ahead.ts';
@@ -12,6 +12,7 @@ function predictions(options: Partial<Feed> = {}) {
   const requests = new Set<string>();
   use(
     changed({
+      ...options,
       ahead(read) {
         hidden = true;
         try {
@@ -22,13 +23,12 @@ function predictions(options: Partial<Feed> = {}) {
       },
       field(id, ms, ...args) {
         if (hidden) requests.add(`${id}/${clockNow().t(ms)}`);
-        return feed.field(id, ms, ...args);
+        return (options.field ?? feed.field)(id, ms, ...args);
       },
       wind(height, ms, ...args) {
         if (hidden) requests.add(`wind-${height.kind}/${clockNow().t(ms)}`);
-        return feed.wind(height, ms, ...args);
-      },
-      ...options
+        return (options.wind ?? feed.wind)(height, ms, ...args);
+      }
     })
   );
   return () => {
@@ -48,6 +48,66 @@ describe('preparing the next part of a drag', () => {
     expect(scrubHours(firstHour(), 'hour', -1, false, -1)).toEqual([lastHour() - 24, firstHour() + 1]);
     expect(scrubHours(10.25, 'day', -1, false, -1)).toEqual([10.25 - 24, 10.25 + 24]);
     expect(scrubHours(10.25, 'day', -1, false, 0)).toEqual([10.25 + 24]);
+    expect(scrubHours(10, 'day', 1, true, 0)).toEqual([34, 58]);
+  });
+  it.each(['surface', 'top'] as const)(
+    'queues the next hour and day while native %s wind and rain load',
+    async kind => {
+      Object.assign(navigator, { connection: { type: 'cellular' } });
+      await open('layer:top', 'over:wind', 'over:rain');
+      S.map.k = scaleOf(11);
+      S.map.height = { kind };
+      const take = predictions({
+        canCompare: true,
+        wind: () => ({ state: 'loading', compact: true }),
+        field: () => LOADING
+      });
+      await settle();
+      expect(take()).toEqual(['top/14', `wind-${kind}/14`, 'top/37', `wind-${kind}/37`]);
+    }
+  );
+  it.each([true, false])('bounds mobile compact reads to comparison room (%s)', async canCompare => {
+    Object.assign(navigator, { connection: { type: 'cellular' } });
+    await open('layer:top', 'over:wind', 'over:rain');
+    S.map.k = scaleOf(11);
+    S.map.height = { kind: 'top' };
+    const take = predictions({
+      canCompare: false,
+      canPrime: canCompare,
+      wind: (...args) => mapReading(feed.wind(...args), wind => ({ ...wind, compact: true })),
+      field: (id, ...args) => (id === 'rain' ? LOADING : feed.field(id, ...args))
+    });
+    await settle();
+    const reads = take();
+    expect(reads.some(read => read.startsWith('rain/'))).toBe(false);
+    expect(reads.filter(read => read.startsWith('wind-'))).toEqual(
+      (canCompare ? [14, 37, 15, 61, 16, 17, 12, 18] : [14]).map(t => `wind-top/${t}`)
+    );
+  });
+  it('retains only the last two selected days while the next compact pair loads', async () => {
+    Object.assign(navigator, { connection: { type: 'cellular' } });
+    await open('layer:top', 'over:wind');
+    S.map.k = scaleOf(11);
+    S.map.height = { kind: 'top' };
+    const take = predictions({ canCompare: true, wind: () => ({ state: 'loading', compact: true }) });
+    await settle();
+    take();
+    holdDays(true);
+    try {
+      for (const day of [1, 2, 3]) {
+        pickDay((day + 0.5) / 7);
+        await pass(50);
+        const reads = take();
+        expect(reads).toContain(`wind-top/${NOON + 24 * (day - 1)}`);
+        expect(reads).toContain(`wind-top/${NOON + 24 * (day + 1)}`);
+        if (day === 3) {
+          expect(reads).toContain(`wind-top/${NOON + 24}`);
+          expect(reads).not.toContain(`wind-top/${NOON}`);
+        }
+      }
+    } finally {
+      holdDays(false);
+    }
   });
   it('uses the current bracket, speed and reversal for only the selected colour and height', async () => {
     await open('layer:top', 'over:wind', 'over:rain');

@@ -117,7 +117,10 @@ export function connectServer({ baseUrl, fetchImpl: outside, now, memory }: Serv
     api: new ForecastClient({ baseUrl, fetchImpl, budget, now, requestTimeoutMs: MAX_REQUEST_MS }),
     /** Leave room for both neighbours before starting the mobile comparison. */
     get canCompare() {
-      return cache.allocatedBytes <= wide && budget.canReserve(2 * wide, 'background');
+      return cache.allocatedBytes <= wide && this.canPrime;
+    },
+    get canPrime() {
+      return budget.canReserve(2 * wide, 'background');
     },
     /** For single requests. */
     source: { baseUrl, fetchImpl, now },

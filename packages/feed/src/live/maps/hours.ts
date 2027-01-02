@@ -102,7 +102,7 @@ async function loadReaders(
     layer('wind-gust-10m'),
     layer('cloud-cover-total'),
     layer('cloud-cover-low'),
-    loadLift(maps, mapView, signal, hold, optional),
+    loadLift(maps, mapView, signal, hold, { optional, climb: true }),
     maps.surfaceWinds(mapView, { heights: HEIGHTS, withGround: true, isAveraged: true }, signal, hold)
   ]);
   if (!winds) return blank('failed');
@@ -114,7 +114,7 @@ async function loadReaders(
     storm: bits(rain, PRECIP_STORM_MASK, PRECIP_STORM_SHIFT),
     cover: converted(numbers(cover), shareOf),
     lowCover: converted(numbers(lowCover), shareOf),
-    lift
+    lift: lift.at
   };
 }
 

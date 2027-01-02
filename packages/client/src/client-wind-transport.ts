@@ -13,7 +13,11 @@ interface ChunkSource {
   /** Static chunks use a build-wide cache key but are always fetched from the requested frame. */
   cacheRoot?: string;
 }
-export interface WindChunkTask { kind: string; tile: number; bytes: number }
+export interface WindChunkTask {
+  kind: string; tile: number; bytes: number;
+  /** Upper bound on the source bytes read by the server for a projected chunk. */
+  sourceBytes?: number;
+}
 type Decode = (kind: string, bytes: Uint8Array) => PackedWindChunk | DataView;
 interface Tile extends WindChunkTask { entry: CachedBytes; decode: Decode }
 const rowSpan = (row: Tile[]) => frameSpan(row[0]!.kind, row[0]!.tile, row.at(-1)!.tile);
@@ -78,9 +82,9 @@ export class FramePacks {
 }
 
 /** Winds with every height. One row can be five times the tiles of the first colours, which would wait for a shared body. */
-const isColumns = (item: WindChunkTask) => item.kind === 'wind';
+const isColumns = ({ kind }: WindChunkTask) => kind.startsWith('wind');
 /** The API verifies and bills projections against the full source span. */
-const sourceBytes = (item: WindChunkTask) => item.kind === FINE_TOP ? WIND_FINE_CELL_BYTES * WIND_FINE_TILE_SIZE ** 2 : item.bytes;
+const sourceBytes = (item: WindChunkTask) => item.kind === FINE_TOP ? WIND_FINE_CELL_BYTES * WIND_FINE_TILE_SIZE ** 2 : item.sourceBytes ?? item.bytes;
 export class UnsupportedProjection extends Error {}
 export interface WindTransportOptions {
   fetchImpl?: typeof fetch;
@@ -103,8 +107,6 @@ const FOREGROUND_LANES = 12, BACKGROUND_LANES = 4;
 /** Tiles per aligned span stripe for chunks of `bytes` bytes. */
 export const spanStripe = (bytes: number): number => 2 ** Math.floor(Math.log2(Math.max(1, Math.min(WIND_SPAN_MAX_TILES, Math.floor(WIND_SPAN_MAX_BYTES / bytes)))));
 const sameSpan = (left: number, right: number | undefined, bytes: number) => left + 1 === right && right % spanStripe(bytes) !== 0;
-/** Start pan coverage here so the last fifth of a visible row overlaps the next round trip (#2609). */
-const WIND_MARGIN_START = 0.8;
 /** Cancel reason for a queued request moved behind newer work; it re-runs without spending a retry. */
 const DEMOTED_REQUEST = new Error('Demoted wind request');
 
@@ -196,7 +198,7 @@ export class WindTransport implements WindOwner {
   }
 
   /** Stream `url` into `targets` in order, retrying transient failures and demotions. */
-  async read(url: string, type: string, targets: CachedBytes[], pending: PendingBytes, onTail?: () => void): Promise<WindReadResult> {
+  async read(url: string, type: string, targets: CachedBytes[], pending: PendingBytes): Promise<WindReadResult> {
     const attemptSignal = pending.controller.signal;
     attemptSignal.throwIfAborted();
     if (this.cache.failureRemaining(url) > 0) throw new WindTransientError('Numeric resource is cooling down');
@@ -207,7 +209,7 @@ export class WindTransport implements WindOwner {
     let spent = 0;
     for (;;) {
       try {
-        return await retryAttempt(() => this.readOnce(url, type, targets, pending, onTail), {
+        return await retryAttempt(() => this.readOnce(url, type, targets, pending), {
           retries: Math.max(0, retries - spent), minTimeout, factor: 4, randomize: true, signal: attemptSignal,
           shouldRetry: ({ error }) => transient(error),
           onFailedAttempt: ({ error, retriesLeft }) => {
@@ -230,24 +232,6 @@ export class WindTransport implements WindOwner {
     return (this.options.coalesceSpans ?? !this.options.fetchImpl) && !this.cache.spansUnsupported;
   }
 
-  /** Two overlapping reads must fit one load's lanes and preserve each cold, aligned span. Count fine tiles singly. */
-  canStage(root: string, tiles: readonly number[], bytes: number, visible: ReadonlySet<number>, fineCount: number): boolean {
-    if (!this.foreground || !this.coalesce || !visible.size || visible.size >= tiles.length) return false;
-    let lanes = fineCount, count = 0;
-    for (let i = 0; i < tiles.length; i++) {
-      const tile = tiles[i]!, previous = tiles[i - 1];
-      if (this.cache.has(frameChunkPath(root, 'wind', tile))) return false;
-      const first = visible.has(tile);
-      if (first) count++;
-      if (previous === undefined || !sameSpan(previous, tile, bytes)) {
-        if (++lanes > FOREGROUND_LANES) return false;
-        // A single tile can finish too soon to overlap the next round trip.
-        if (first && !sameSpan(tile, tiles[i + 1], bytes)) return false;
-      } else if (first !== visible.has(previous)) return false;
-    }
-    return count === visible.size;
-  }
-
   /**
    * Hold, fetch and decode `rawTasks` under `root`. Adjacent tiles coalesce into span requests
    * when the server supports them. Returns every task's decoded chunk once all fills settle.
@@ -255,7 +239,7 @@ export class WindTransport implements WindOwner {
    * while at least one chunk loads: a view at the edge of what a device holds draws the rest.
    * `cost` is a `horizonScan` of `root` taken in the caller's current synchronous pass.
    */
-  async fetchChunks(source: string | ChunkSource, expiresAtMs: number, rawTasks: WindChunkTask[], signal: AbortSignal, decode: Decode, allowMissing = false, pack: false | 'rows' | 'stack' | 'stack-spans' = false, cost?: ReturnType<WindDataCache['horizonScan']>, onWindTail?: () => void): Promise<Array<WindChunkTask & { decoded: PackedWindChunk | DataView }>> {
+  async fetchChunks(source: string | ChunkSource, expiresAtMs: number, rawTasks: WindChunkTask[], signal: AbortSignal, decode: Decode, allowMissing = false, pack: false | 'rows' | 'stack' | 'stack-spans' = false, cost?: ReturnType<WindDataCache['horizonScan']>): Promise<Array<WindChunkTask & { decoded: PackedWindChunk | DataView }>> {
     const { root, cacheRoot = root } = typeof source === 'string' ? { root: source } : source;
     const scan = cost ?? this.cache.horizonScan(cacheRoot);
     const admission = scan(rawTasks, 1);
@@ -303,7 +287,7 @@ export class WindTransport implements WindOwner {
             // A server may support spans but not packs. Every reader re-plans its own rows on the normal lanes.
             if (used === 'unsupported-span' || used === 'retry-single') return 'retry-single';
           } else if (spans !== 'singles' && batch.length > 1 && !this.cache.spansUnsupported) {
-            used = await this.read(frameChunkPath(root, first.kind, first.tile, batch.at(-1)!.tile), 'application/octet-stream', entries, owner, first.kind === 'wind' ? onWindTail : undefined);
+            used = await this.read(frameChunkPath(root, first.kind, first.tile, batch.at(-1)!.tile), 'application/octet-stream', entries, owner);
             if (used === 'unsupported-span') this.cache.recordSpanResult(false);
             else if (used !== 'retry-single') this.cache.recordSpanResult(true);
           }
@@ -313,7 +297,7 @@ export class WindTransport implements WindOwner {
               if (entries.every(entry => [...entry.owners].every(reader => reader.cache !== this.cache))) owner.controller.abort();
             }
             for (const item of batch) {
-              const single = await this.read(frameChunkPath(root, item.kind, item.tile), 'application/octet-stream', [item.entry], owner, item.kind === 'wind' ? onWindTail : undefined);
+              const single = await this.read(frameChunkPath(root, item.kind, item.tile), 'application/octet-stream', [item.entry], owner);
               if (single === null && allowMissing) item.entry.missing = true;
               else check(single, item.bytes);
             }
@@ -408,7 +392,7 @@ export class WindTransport implements WindOwner {
     });
   }
 
-  private async readOnce(url: string, type: string, targets: CachedBytes[], pending: PendingBytes, onTail?: () => void): Promise<WindReadResult> {
+  private async readOnce(url: string, type: string, targets: CachedBytes[], pending: PendingBytes): Promise<WindReadResult> {
     const attemptSignal = pending.controller.signal;
     attemptSignal.throwIfAborted();
     const limit = targets.reduce((sum, item) => sum + item.capacity, 0);
@@ -465,7 +449,9 @@ export class WindTransport implements WindOwner {
         if (attemptSignal.aborted) cancel();
       }
       const res = await (handle ? handle.response : (this.options.fetchImpl ?? fetch)(url, init));
-      if (res.status === 400 && url.includes(`/${FINE_TOP}/`)) {
+      // A rejected compact span should not disable span support for the full product.
+      if ((res.status === 400 && url.includes(`/${FINE_TOP}/`)) ||
+        ((res.status === 400 || res.status === 404) && /\/wind-(?:surface|tol(?:-\d{4})?)\/\d/.test(url))) {
         await res.body?.cancel();
         throw new UnsupportedProjection();
       }
@@ -502,7 +488,7 @@ export class WindTransport implements WindOwner {
             pos += take; used += take; slotOffset += take;
             if (slotOffset === dest.length) { slot++; slotOffset = 0; }
           }
-          if (onTail && used >= limit * WIND_MARGIN_START) { onTail(); onTail = undefined; }
+
         }
       } finally { attemptSignal.removeEventListener('abort', abort); await (cancellation ?? reader.cancel().catch(() => {})); reader.releaseLock(); }
       if (declared !== null && identity && used !== Number(declared)) throw new Error('Numeric response length mismatch');

@@ -9,6 +9,7 @@ import {
   beginLoad,
   isDue,
   kindOf,
+  keepLoading,
   trimInactive,
   mapScrub,
   refreshAt,
@@ -58,7 +59,7 @@ export class RequestCache {
   readonly #pinned = new Set<Entry>();
   /** Non-null during `ahead`. */
   #aheadPass: number | null = null;
-  #batchHours = false;
+  #batchHours: boolean | 'keep' = false;
   /** The latest pass of `ahead`. */
   #pass = NaN;
   readonly #lost = { any: 0, room: 0 };
@@ -88,9 +89,8 @@ export class RequestCache {
    * themselves. Their loads come after those of the screen, and a new pass cancels them. Once loaded they are kept for 30 s after their last pass,
    * and during the pass. A failed one is tried again in the next pass, or at once when the screen shows it.
    */
-  ahead<T>(read: () => T, pass: number, batchHours = false): T {
-    const before = this.#aheadPass;
-    const previous = this.#batchHours;
+  ahead<T>(read: () => T, pass: number, batchHours: boolean | 'keep' = false): T {
+    const [before, previous] = [this.#aheadPass, this.#batchHours];
     this.#batchHours = batchHours;
     this.#pass = pass;
     this.#aheadPass = pass;
@@ -103,7 +103,7 @@ export class RequestCache {
   }
   /** Only adjacent hours on an unmetered link may share a forecast read. */
   get batchHours(): boolean {
-    return this.#batchHours;
+    return this.#batchHours === true;
   }
   /** Answers loaded ahead that were removed once complete: all of them, and those removed to make room. */
   get aheadLost(): { readonly any: number; readonly room: number } {
@@ -171,6 +171,7 @@ export class RequestCache {
   read<T>(name: string, key: string, load: Load<T>, options: ReadOptions<T> = {}): Reading<T> {
     if (this.isPeeking) return this.known<T>(name, key) ?? (this.#peeking ? LOADING : blank('offline'));
     const now = this.#readTime();
+    if (this.#batchHours === 'keep') return keepLoading(this.#entriesOf(name).get(key), this.#pass, now);
     let kind = this.#kinds.get(name);
     if (!kind) this.#kinds.set(name, (kind = kindOf(options as ReadOptions<unknown>)));
     const { entries } = kind;

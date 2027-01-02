@@ -1,12 +1,13 @@
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE } from '@av/contracts/layers';
-import { FINE_CELL, FINE_CELL_OUTPUT, FINE_TOP_BYTES, WIND_FINE_TILE_SIZE, validLiftFlags, fineTerrainSlots, sampleFineTerrain, validFineTerrain, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, WIND_SPAN_MAX_BYTES, assertWindFrameLayout, decodeTileMask, interleaveBytePlanesInPlace, parseFrameLayout, windFrameParts, windDataSchema, windLayout, parseWindFrame, type WindFrame } from '@av/contracts/wind-data';
+import { FINE_CELL, FINE_CELL_OUTPUT, FINE_TOP, FINE_TOP_BYTES, WIND_SURFACE, WIND_TOL, WIND_FINE_TILE_SIZE, validLiftFlags, fineTerrainSlots, sampleFineTerrain, validFineTerrain, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, WIND_SPAN_MAX_BYTES, assertWindFrameLayout, decodeTileMask, interleaveBytePlanesInPlace, parseFrameLayout, windFrameParts, windDataSchema, windLayout, parseWindFrame, type WindFrame } from '@av/contracts/wind-data';
 import { planPreparedSample } from '@av/contracts/sample-reduction';
 import { hexSlice, prepareGridGeometry, sha256Hex, type ManifestV5, type StoredModelPointer } from '@av/contracts';
 import { renderedFrames } from '@av/contracts/publication';
+import { planTopWind, projectSurface } from './wind-projection';
 import { ensureLive } from './http';
 import { fail, UNREADABLE_MAP_DATA } from './problem';
 import { optionalMapData, requireMapData } from './publication';
-import { binaryRead, ByteCache, ISOLATE_CACHE_BUDGETS, perBucket, countCacheHit, mapBounded, reserveOptionalAllocation, MaterializedReads, MAX_BINARY_READ_WAITERS, parseBoundedJson, readVerifiedObject, readVerifiedRange, type WaitContext } from './resources';
+import { binaryRead, ByteCache, ISOLATE_CACHE_BUDGETS, perBucket, countCacheHit, mapBounded, reserveAllocation, reserveOptionalAllocation, MaterializedReads, MAX_BINARY_READ_WAITERS, parseBoundedJson, readVerifiedObject, readVerifiedRange, type WaitContext } from './resources';
 import { matchStorageBytes, storeStorageBytes } from './storage-cache';
 
 type Entry = StoredModelPointer['retained'][number];
@@ -20,7 +21,7 @@ interface ParsedRoot {
 }
 interface ParsedFrame { descriptor: WindFrame; parts: Map<string, WindFrame['wind']> }
 const caches = new WeakMap<R2Bucket, ByteCache<string, Uint8Array>>();
-export const windObjects = (bucket: R2Bucket) => perBucket(caches, bucket, () => new ByteCache(128, ISOLATE_CACHE_BUDGETS.windObjects));
+const windObjects = (bucket: R2Bucket) => perBucket(caches, bucket, () => new ByteCache(128, ISOLATE_CACHE_BUDGETS.windObjects));
 const parsedRoots = new WeakMap<R2Bucket, ByteCache<string, ParsedRoot>>();
 const parsedFrames = new WeakMap<R2Bucket, ByteCache<string, ParsedFrame>>();
 const layouts = new WeakMap<R2Bucket, ByteCache<string, Uint8Array>>();
@@ -155,17 +156,94 @@ export async function frameLayout(bucket: R2Bucket, m: ManifestV5, entry: Entry,
   return bytes.length ? bytes.slice() : differ();
 }
 
-/** The bytes the chunk spans of one frame hold together and each span's chunk size, from the frame's descriptor alone; 404 for a span the frame lacks. */
-export async function windSpanBytes(bucket: R2Bucket, m: ManifestV5, entry: Entry, frame: string, spans: ReadonlyArray<{ kind: string; start: number; count: number }>, ctx: WaitContext, signal: AbortSignal): Promise<{ bytes: number; chunkBytes: number[] }> {
-  const { parts } = await loadFrame(bucket, m, entry, frame, ctx, signal), chunkBytes: number[] = [];
+/**
+ * R2 reads one frame pack keeps in flight. A download settles at about six packs at once, measured, and a pack names about
+ * ten groups: six reads each stay near the isolate's 32 at once. At the client's limit of twelve packs the rest wait in the
+ * isolate's queue of 128.
+ */
+const PACK_READS = 6;
+/** The longest range one pack read covers when it joins spans of one shard: what lies between them is read and dropped. */
+const PACK_RANGE_BYTES = 256 * 1024;
+
+interface FrameSpan {
+  name: string;
+  kind: string;
+  start: number;
+  count: number;
+}
+
+/**
+ * Charge stored bytes before any range read. A TOL projection needs at most one fine tile
+ * per wind tile. Join missing fine tiles to the same bounded pack, sharing any already asked for.
+ */
+export async function windPack(bucket: R2Bucket, m: ManifestV5, entry: Entry, frame: string, requested: FrameSpan[], limit: number, ctx: WaitContext, signal: AbortSignal) {
+  const { parts, descriptor } = await loadFrame(bucket, m, entry, frame, ctx, signal);
+  const spans = [...requested], chunkBytes: number[] = [], fineAt = new Map<number, number>();
   let bytes = 0;
   for (const { kind, start, count } of spans) {
     const shard = parts.get(kind)?.[Math.floor(start / WIND_INDEX_ENTRIES)];
     if (!shard || start % WIND_INDEX_ENTRIES + count > shard.count) return fail(404, 'unknown-resource', 'Unknown wind chunk');
-    chunkBytes.push(shard.bytes / shard.count);
-    bytes += count * chunkBytes.at(-1)!;
+    const size = shard.bytes / shard.count;
+    if (kind === 'fine') for (let i = 0; i < count; i++) fineAt.set(start + i, bytes + i * size);
+    chunkBytes.push(size);
+    bytes += count * size;
   }
-  return { bytes, chunkBytes };
+  if (bytes > limit) fail(400, 'invalid-parameter', 'Wind pack exceeds byte budget');
+  const projected = spans.some(span => span.kind === 'wind' && span.name !== span.kind);
+  const jobs: ((body: Uint8Array) => void)[] = [];
+  if (spans.some(span => span.name.startsWith(WIND_TOL))) {
+    const { native, fine } = gridsOf(m);
+    const plan = planTopWind(native.grid, fine.grid, descriptor);
+    const tileBytes = WIND_FINE_CELL_BYTES * WIND_FINE_TILE_SIZE ** 2;
+    let from = 0;
+    for (const [i, span] of requested.entries()) {
+      const size = chunkBytes[i]!;
+      if (span.name.startsWith(WIND_TOL)) for (let k = 0; k < span.count; k++) {
+        const tile = plan(span.start + k);
+        if (!tile) continue;
+        if (!fineAt.has(tile.fineSlot)) {
+          spans.push({ name: 'fine', kind: 'fine', start: tile.fineSlot, count: 1 });
+          chunkBytes.push(tileBytes);
+          fineAt.set(tile.fineSlot, bytes);
+          bytes += tileBytes;
+          if (bytes > limit) fail(400, 'invalid-parameter', 'Wind pack exceeds byte budget');
+        }
+        const start = from + k * size, fine = fineAt.get(tile.fineSlot)!;
+        jobs.push(body => tile.apply(body.subarray(start, start + size), body.subarray(fine, fine + tileBytes), span.name));
+      }
+      from += span.count * size;
+    }
+  }
+  const groups = windSpanRanges(spans, chunkBytes, { maxRangeBytes: PACK_RANGE_BYTES, ...(projected && { maxGapBytes: 0 }) });
+  // Small projections can overlap each cold index with its range within the same six-read cap.
+  const overlap = projected && groups.length * 2 <= PACK_READS;
+  const release = reserveAllocation(bytes);
+  let body: Uint8Array<ArrayBuffer>;
+  try {
+    body = new Uint8Array(bytes);
+    await mapBounded(groups, PACK_READS, signal, (group, reads) =>
+      windSpans(bucket, m, entry, frame, group.kind, group.spans, ctx, reads, { body, at: group.at, overlap }));
+  } finally { release(); }
+  // Every donor still refers to its original offset. Compact only after reading them all.
+  for (const project of jobs) project(body);
+  let from = 0, at = 0;
+  for (const [i, span] of requested.entries()) {
+    const size = chunkBytes[i]!;
+    if (span.name === FINE_TOP) at = projectTops(body, from, at, span.count);
+    else if (span.name === WIND_SURFACE) {
+      for (let j = 0; j < span.count; j++) {
+        const start = from + j * size;
+        const projected = projectSurface(body.subarray(start, start + size));
+        body.set(projected, at);
+        at += projected.length;
+      }
+    } else {
+      if (at !== from) body.copyWithin(at, from, from + size * span.count);
+      at += size * span.count;
+    }
+    from += size * span.count;
+  }
+  return body.subarray(0, at);
 }
 
 interface WindSpan {
@@ -273,7 +351,7 @@ function coldWind(bucket: R2Bucket, key: string, length: number, index: (abort: 
  * to `into.body` at `into.at`.
  */
 export async function windSpans(bucket: R2Bucket, m: ManifestV5, entry: Entry, frame: string, kind: string, spans: ReadonlyArray<{ start: number; count: number }>, ctx: WaitContext, signal: AbortSignal,
-  into?: { body: Uint8Array; at: number }): Promise<Uint8Array<ArrayBuffer> & { etag?: string }> {
+  into?: { body: Uint8Array; at: number; overlap?: boolean }): Promise<Uint8Array<ArrayBuffer> & { etag?: string }> {
   const { parts, prefix } = await loadFrame(bucket, m, entry, frame, ctx, signal);
   const first = spans[0]!, last = spans.at(-1)!, page = Math.floor(first.start / WIND_INDEX_ENTRIES), shard = parts.get(kind)?.[page];
   const base = page * WIND_INDEX_ENTRIES, from = first.start - base, to = last.start + last.count - base;
@@ -300,8 +378,9 @@ export async function windSpans(bucket: R2Bucket, m: ManifestV5, entry: Entry, f
     rangeDigests.set(result, digests);
     return result;
   }, ctx, abort);
-  // Packs and estimates already fan out. Keep cached indexes on the single-read path.
-  const cold = kind === 'wind' && !into && !ctx.limitIO && !windObjects(bucket).get(objectKey(indexKey, ref, WIND_INDEX_ENTRIES * 32));
+  // Large packs and estimates already fan out. Keep cached indexes on the single-read path.
+  const pair = into ? into.overlap && (kind === 'wind' || kind === 'fine') : kind === 'wind';
+  const cold = pair && !ctx.limitIO && !windObjects(bucket).get(objectKey(indexKey, ref, WIND_INDEX_ENTRIES * 32));
   const [indexes, bytes] = cold ? await coldWind(bucket, rangeKey, length, index, range, ctx, signal) : [await index(signal), await range(signal)];
   const expected = wanted.map(i => hexSlice(indexes, i * 32, (i + 1) * 32));
   const digests = rangeDigests.get(bytes)!;

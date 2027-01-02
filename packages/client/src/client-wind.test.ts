@@ -13,7 +13,7 @@ import { createForecastRequestScheduler } from './client-request-scheduler.ts';
 import { LiftMapSource } from './client-lift-map.ts';
 import { isTransientNumericError, WindTransport } from './client-wind-transport.ts';
 import { createStallTimeout, STALL_MS } from './client-timeout.ts';
-import { bytesResponse, deferred, fakeFetch, jsonResponse, streamResponse } from '~tests/client-fetch.ts';
+import { bytesResponse, deferred, fakeFetch, jsonResponse } from '~tests/client-fetch.ts';
 
 const TERRAIN_SAMPLE_SPEC = { supportsNoLift: false, noLiftSampleValue: null, supportsLiftFlags: false, zeroOnNoLiftInterpolation: false } as const;
 
@@ -245,6 +245,79 @@ it('reads resident terrain independent of lift, retaining zero, negative and unm
   expect(source.groundAt(1, 0)).toBe(-75);
   expect(source.groundAt(1, 1)).toBe(0);
   expect(fetchImpl).toHaveBeenCalledTimes(3);
+});
+
+function compactFixture(unsupported?: number) {
+  const pinned = build(), frame = pinned.manifest.frames[0].id, cache = new WindDataCache();
+  const surface = new Uint8Array(12 + 256 * 9);
+  surface.set(wind.subarray(0, 12));
+  new DataView(surface.buffer).setUint16(6, 0, true);
+  for (let i = 0; i < 256; i++) surface.set(wind.subarray(12 + i * 35, 21 + i * 35), 12 + i * 9);
+  const reads: string[] = [];
+  const fetchImpl = fakeFetch(url => {
+    if (url.endsWith('/data-layout')) return new Response(null, { status: 404 });
+    if (url.endsWith('/data/' + frame)) return jsonResponse(descriptor(frame));
+    const kind = url.split('/').at(-2)!;
+    reads.push(kind);
+    if (kind === 'wind-surface') return unsupported === 200 ? reply(surface.slice(1))
+      : unsupported ? new Response(null, { status: unsupported }) : reply(surface);
+    return reply(kind === 'fine' ? fine : wind);
+  });
+  return { cache, view: { build: pinned, frame, bounds, compact: true }, source: () => src({ cache, fetchImpl }), reads };
+}
+
+it('keeps compact surface tiles across views without using them for lift or a full profile', async () => {
+  const { view, source, reads } = compactFixture();
+  for (let i = 0; i < 2; i++) {
+    const surface = source();
+    expect(await surface.load(view)).toBe('ready');
+    expect(surface.sample(0.5, 0.5, 'surface')).toEqual({ status: 'valid', u: 1, v: 2 });
+    expect(surface.sample(0.5, 0.5, 450).status).toBe('unavailable');
+  }
+  const lift = source();
+  await lift.load({ ...view, stack: { heights: [20, 100], withLift: true, withGround: true } });
+  expect(lift.sample(0.5, 0.5, 'lift')).toEqual({ status: 'valid', u: 3, v: 6 });
+  const full = source();
+  await full.load({ ...view, compact: false });
+  expect(full.sample(0.5, 0.5, 450)).toEqual({ status: 'valid', u: 3, v: 6 });
+  expect(reads.sort()).toEqual(['fine', 'wind', 'wind-surface', 'wind-tol']);
+});
+
+it.each([false, true])('uses a retained column for surface wind (TOL projection %s)', async compact => {
+  const { view, source, reads } = compactFixture();
+  await source().load({ ...view, compact, stack: { heights: [20], withLift: true } });
+  const surface = source();
+  await surface.load(view);
+  expect(surface.sample(0.5, 0.5, 'surface')).toEqual({ status: 'valid', u: 1, v: 2 });
+  expect(reads.sort()).toEqual(['fine', compact ? 'wind-tol' : 'wind']);
+});
+
+it('reuses a clipped tile for surface but never for full TOL outside its quarters', async () => {
+  const { view, source, reads } = compactFixture();
+  const stack = { heights: [20], withLift: true };
+  await source().load({ ...view, stack, windBounds: bounds });
+  await source().load(view);
+  expect(reads.sort()).toEqual(['fine', 'wind-tol-0000']);
+  await source().load({ ...view, stack });
+  expect(reads.sort()).toEqual(['fine', 'wind-tol', 'wind-tol-0000']);
+});
+
+it.each([400, 404])('retries the standard product on an older server (%s)', async status => {
+  const { cache, view, source, reads } = compactFixture(status);
+  const surface = source();
+  expect(await surface.load(view)).toBe('ready');
+  expect(surface.sample(0.5, 0.5, 'surface')).toEqual({ status: 'valid', u: 1, v: 2 });
+  expect(reads.sort()).toEqual(['fine', 'wind', 'wind-surface']);
+  expect(cache.fullWindOnly).toBe(true);
+  surface.dispose();
+  cache.clear();
+  expect(cache.fullWindOnly).toBe(false);
+});
+
+it('rejects a truncated projection without silently changing products', async () => {
+  const { view, source, reads } = compactFixture(200);
+  await expect(source().load(view)).rejects.toThrow();
+  expect(reads).not.toContain('wind');
 });
 
 it('loads once per view and samples surface, AGL, and lift without requests', async () => {
@@ -569,81 +642,6 @@ function globalBuild(wrapLongitude: boolean) {
 
 const globalWind = encodeWindColumns(Array.from({ length: 256 }, () => column));
 const globalFine = fineTile(100, 550);
-
-it('opens the pan margin during a visible span, sharing its donors, and skips the split on a warm view', async () => {
-  const pinned = build(), frame = pinned.manifest.frames[0].id, cache = new WindDataCache();
-  reshape(pinned, [0, 0, 127, 47], { width: 128, height: 48, lat0: 47, dy: -1 });
-  const transfers = new Map<string, ReturnType<typeof streamResponse>>();
-  const fetchImpl = fakeFetch(url => {
-    if (url.endsWith(`/data/${frame}`)) return jsonResponse(layoutDescriptor(pinned, JSON.parse(descriptor(frame))));
-    if (!url.includes('/wind/')) return spanReply(url);
-    const read = streamResponse({ headers: { 'content-type': 'application/octet-stream' } });
-    transfers.set(url.split('/').at(-1)!, read);
-    return read.response;
-  });
-  const make = () => src({ cache, fetchImpl, coalesceSpans: true });
-  const visible = make(), whole = make(), request = { build: pinned, frame, bounds: [1, 3, 25, 46] as const };
-  const fill = vi.fn(() => whole.load(request));
-  const screen = { south: 20, north: 46, fill };
-  const first = visible.load({ ...request, screen });
-  await waitFor(() => expect([...transfers.keys()]).toEqual(['0-1', '8-9']));
-  const row = transfers.get('0-1')!.stream;
-  row.enqueue(globalWind);
-  await new Promise(resolve => setTimeout(resolve, 0));
-  expect(fill).not.toHaveBeenCalled();
-  row.enqueue(globalWind);
-  await waitFor(() => expect(transfers.has('16-17')).toBe(true));
-  row.close();
-  const finish = (key: string) => {
-    const { stream } = transfers.get(key)!;
-    stream.enqueue(globalWind); stream.enqueue(globalWind); stream.close();
-  };
-  finish('8-9');
-  expect(await first).toBe('ready');
-  expect(visible.sample(20, 25, 'surface')).toEqual({ status: 'valid', ...column.surface });
-  expect(visible.admitted).toEqual([1, 20, 25, 46]);
-  expect(visible.sample(16.5, 25, 'surface')).toEqual({ status: 'valid', ...column.surface });
-  expect(visible.sample(15.5, 25, 'surface').status).toBe('unavailable');
-  expect(visible.sample(12, 25, 'surface').status).toBe('unavailable');
-  expect(visible.sample(2, 25, 'surface').status).toBe('outside');
-  visible.dispose();
-  finish('16-17');
-  expect(await fill.mock.results[0]!.value).toBe('ready');
-  expect(whole.sample(12, 25, 450)).toEqual({ status: 'valid', u: 3, v: 6 });
-  const warm = make();
-  expect(await warm.load({ ...request, screen })).toBe('ready');
-  expect(warm.admitted).toEqual(request.bounds);
-  expect(fill).toHaveBeenCalledOnce();
-  expect(fetchImpl).toHaveBeenCalledTimes(5);
-  warm.dispose(); whole.dispose(); cache.evictUnreferenced();
-  expect(cache.allocatedBytes).toBe(0);
-});
-
-it('stages only new foreground rows with enough lanes for the full view', () => {
-  const cache = new WindDataCache(), transport = new WindTransport(cache, undefined, {});
-  const rows = [0, 1, 8, 9, 16, 17], first = new Set(rows.slice(0, 4));
-  const eligible = () => transport.canStage(API, rows, globalWind.length, first, 1);
-  expect(eligible()).toBe(true);
-  expect(transport.canStage(API, rows, globalWind.length, first, 10)).toBe(false);
-  expect(transport.canStage(API, rows.slice(1), globalWind.length, new Set([1, 8, 9]), 1)).toBe(false);
-  transport.setPriority('background');
-  expect(eligible()).toBe(false);
-  transport.setPriority('foreground');
-  const pending = cache.take(`${API}/wind/8`, globalWind.length, Date.now() + 60_000);
-  expect(eligible()).toBe(false);
-  cache.release(pending);
-});
-
-it('keeps adjacent rows in a single span across the screen edge', async () => {
-  const pinned = build(), frame = pinned.manifest.frames[0].id;
-  reshape(pinned, [0, 0, 31, 47], { width: 32, height: 48, lat0: 47, dy: -1 });
-  const fetchImpl = fakeFetch(url => url.endsWith(`/data/${frame}`)
-    ? jsonResponse(layoutDescriptor(pinned, JSON.parse(descriptor(frame)))) : spanReply(url));
-  const source = src({ fetchImpl, coalesceSpans: true }), fill = vi.fn();
-  await source.load({ build: pinned, frame, bounds: [1, 3, 25, 46], screen: { south: 20, north: 46, fill } });
-  expect(fill).not.toHaveBeenCalled();
-  expect(fetchImpl.mock.calls.map(([url]) => String(url).split('/').at(-1))).toContain('0-5');
-});
 
 it('loads both seam edges for wrapping grids and keeps regional grids unwrapped', async () => {
   const pinned = globalBuild(true), frame = pinned.manifest.frames[0].id;

@@ -23,6 +23,17 @@ export const WIND_SPEED_SCALE = 100;
  * Each upper level adds a Float32 height before its vector. */
 export const MAX_WIND_LEVELS = 256, MAX_WIND_TILE_SIZE = 16, MAX_WIND_FRAMES = 256;
 export const WIND_HEADER_BYTES = 12;
+/** Online views of the authenticated columns. Surface omits every upper level. TOL preserves the
+ * sampling brackets for the native lift map and marks unused levels unavailable before gzip. */
+export const WIND_SURFACE = 'wind-surface';
+export const WIND_TOL = 'wind-tol';
+/** One native donor's horizontal support is exactly one or two fine cells on these aligned grids. */
+export function topWindRatio(native: Grid, fine: Grid): 1 | 2 | undefined {
+  if (native.kind !== 'regular-latlon' || fine.kind !== 'regular-latlon' || native.wrapLongitude || fine.wrapLongitude
+    || native.lon0 !== fine.lon0 || native.lat0 !== fine.lat0) return;
+  if (native.dx === fine.dx && native.dy === fine.dy) return 1;
+  if (native.dx === 2 * fine.dx && native.dy === 2 * fine.dy) return 2;
+}
 export const WIND_VECTOR_BYTES = 2 * Float32Array.BYTES_PER_ELEMENT + 1;
 export const WIND_LEVEL_BYTES = Float32Array.BYTES_PER_ELEMENT + WIND_VECTOR_BYTES;
 export const windColumnBytes = (levels: number): number => WIND_VECTOR_BYTES + levels * WIND_LEVEL_BYTES;

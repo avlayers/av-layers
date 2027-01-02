@@ -74,35 +74,34 @@ export const cloudBase = (tiles: LayerTiles | null): Pick<Thermals, 'base' | 'ti
   base: lowest(tiles),
   tier: bits(tiles, CLOUD_TIER_MASK, CLOUD_TIER_SHIFT)
 });
-/** Loads the lift over a view. Without one of its tiles it is not known, unless they are `optional`. */
+/**
+ * Height, including the cloud limit, does not depend on thermal velocity. Only
+ * climb and a full hour need it. Only explicit no-lift selects surface wind.
+ */
 export async function loadLift(
   maps: MapSource,
   mapView: MapView,
   signal: AbortSignal,
   hold: Hold,
-  optional: Optional = part => part
-): Promise<RisingAt> {
+  {
+    optional = part => part,
+    climb = false,
+    topOnly = false
+  }: { optional?: Optional; climb?: boolean; topOnly?: boolean }
+) {
   const [tops, thermal, cloud] = await Promise.all([
-    optional(maps.lift(mapView, signal, hold)),
-    optional(maps.layer('thermal-velocity', mapView, signal, hold)),
+    optional(maps.lift(mapView, signal, hold, topOnly)),
+    climb ? optional(maps.layer('thermal-velocity', mapView, signal, hold)) : null,
     optional(maps.layer('surface-lcl-msl', mapView, signal, hold))
   ]);
   const spreads = bits(thermal, SUPPORT_OVERDEVELOPED, 0);
-  return liftFrom({ dry: dryLift(tops), velocity: numbers(thermal), spreads, ...cloudBase(cloud) });
-}
-
-/** Top-wind selection needs the cap and its actual base, including equality in clear air.
- * Velocity cannot change a known top. Without one only an explicit no-lift cell selects the surface. */
-export async function loadWindTop(maps: MapSource, view: MapView, signal: AbortSignal, hold: Hold, averaged: boolean) {
-  const [tops, cloud] = await Promise.all([
-    maps.lift(view, signal, hold, averaged),
-    maps.layer('surface-lcl-msl', view, signal, hold)
-  ]);
-  const dry = dryLift(tops);
-  const { base, tier } = cloudBase(cloud);
-  return (lat: number, lon: number) => {
-    const at = base(lat, lon);
-    const lift = usable({ ...dry(lat, lon), velocity: null, base: limit(cloudsOf(tier(lat, lon)), at) });
-    return { top: topOf(lift), base: at };
-  };
+  const at = liftFrom({ dry: dryLift(tops), velocity: numbers(thermal), spreads, ...cloudBase(cloud) });
+  /* Compact upper wind levels cover only a native bilinear dry lift. */
+  const native =
+    tops?.mosaic.stride === 1 &&
+    !tops.top.nearest &&
+    !tops.top.noLiftUnknown &&
+    !tops.top.zeroOnNoLiftInterpolation &&
+    tops.top.noLiftSampleValue === null;
+  return { at, native };
 }

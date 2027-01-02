@@ -79,7 +79,7 @@ it('has no tiles of a layer that is not in the build', async () => {
 });
 
 describe('the winds', () => {
-  const { surfaceWinds } = createLoaders({ baseUrl: 'https://api.test', cache: new WindDataCache() });
+  const { surfaceWinds, winds } = createLoaders({ baseUrl: 'https://api.test', cache: new WindDataCache() });
   type Use = Omit<Parameters<typeof surfaceWinds>[1], 'heights'>;
   /** Whether averages are requested for a use. */
   async function requested(use: Use) {
@@ -95,6 +95,18 @@ describe('the winds', () => {
     expect(load.mock.lastCall![0]).toMatchObject({ stack, height: 'surface', signal });
     expect(source).toMatchObject({ priority: isVisible ? 'foreground' : 'background' });
     source?.dispose();
+  });
+  it('only requests compact projections for active native online maps', async () => {
+    const load = vi.spyOn(WindSampler.prototype, 'load').mockResolvedValue('unavailable');
+    const stored = { ...mapView, frame: { ...mapView.frame, run: { ...mapView.frame.run, isStored: true } } };
+    const top = { heights: [100], withGround: true, withLift: true, compact: true };
+    await winds(mapView, { height: 'surface', compact: true }, signal, () => {});
+    await surfaceWinds(mapView, top, signal, () => {});
+    await surfaceWinds(stored, top, signal, () => {});
+    await surfaceWinds(mapView, { ...top, isAveraged: true }, signal, () => {});
+    await surfaceWinds(mapView, { heights: [100], withGround: true }, signal, () => {});
+    expect(load.mock.calls.map(([request]) => request.compact)).toEqual([true, true, false, false, false]);
+    expect(load.mock.calls[1]![0].stack).not.toHaveProperty('compact');
   });
   it('are averages where that is enough', async () => {
     expect([await requested({}), await requested({ isAveraged: true })]).toEqual([false, true]);

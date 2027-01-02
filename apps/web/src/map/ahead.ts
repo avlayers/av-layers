@@ -1,6 +1,6 @@
 /**
  * Loads hours of the map in advance, so that time moves through them at once: the next and previous hours, the same hour on other days, nearest
- * first and on the side time was last moved to first. One or two hours load at a time, after the visible map, in the memory it leaves.
+ * first and on the side time was last moved to first. Compact winds and the selected colour lead other overlays.
  * A failure ends it until the map or the hour changes.
  */
 import { hasFailed, lackOf, valueOf, type Feed } from '@av/feed';
@@ -15,6 +15,7 @@ import {
   isMapMoving,
   isSavingData,
   isMeteredLink,
+  isWindShown,
   shownLayer,
   viewBox,
   viewScale,
@@ -27,7 +28,7 @@ import {
 } from '@av/state';
 import { isLoading, isMapLoading, readMap } from './loading.ts';
 import { drawnOverlays } from './overlays.ts';
-import { heightKey, scrubPair, scrubReadings, xcKey } from './fields.ts';
+import { heightKey, scrubPair, scrubReadings, windReading, xcKey } from './fields.ts';
 import { mapHour, mapMoment, openTool } from './tools.ts';
 
 /** The inputs shared by all hours of a map read. Changing one retires speculative loads. */
@@ -58,8 +59,10 @@ interface Reach {
 export const FREE_REACH: Reach = { forward: 6, back: 3, days: 6 };
 /** On a link that can cost data. */
 const METERED_REACH: Reach = { forward: 2, back: 1, days: 1 };
+/** Eight neighbours and the selected time fit the ten map winds retained by the feed. */
+const COMPACT_REACH: Reach = { forward: 5, back: 1, days: 2 };
 /** Wide maps cost more per hour. Reserve other days for comparisons, not each step through a day. */
-const WIDE_ZOOM = 10;
+const closeView = () => zoomOf(S.map.k) >= 10;
 const COMPARISON: Reach = { forward: 1, back: 0, days: 1 };
 const HOLD: Reach = { forward: 0, back: 0, days: 0 };
 const NEXT_REACH: Reach = { forward: 1, back: 0, days: 0 };
@@ -70,7 +73,13 @@ export const SETTLE_MS = 300;
  * The hours to load, nearest first, taking turns: forward, the same hour on another day, back. Pilots step back least, so back starts after the
  * first turn. Days follow the side of the last change of day.
  */
-export function hoursAround(t: number, step: Step, dayStep: Step, { forward, back, days }: Reach): readonly number[] {
+export function hoursAround(
+  t: number,
+  step: Step,
+  dayStep: Step,
+  { forward, back, days }: Reach,
+  backAt = 1
+): readonly number[] {
   const day = dayOf(t);
   const onBar = weekDays(day);
   const others: number[] = [];
@@ -82,13 +91,13 @@ export function hoursAround(t: number, step: Step, dayStep: Step, { forward, bac
   let ahead: number | null = t;
   let behind: number | null = t;
   const order: number[] = [];
-  for (let i = 0; i < Math.max(forward, days, back + 1); i++) {
+  for (let i = 0; i < Math.max(forward, days, back + backAt); i++) {
     if (i < forward && ahead !== null) {
       ahead = nextHour(ahead, step);
       if (ahead !== null) order.push(ahead);
     }
     if (i < days && i < others.length) order.push(others[i]! * 24 + barHour(t));
-    if (i > 0 && i <= back && behind !== null) {
+    if (i >= backAt && i < back + backAt && behind !== null) {
       behind = nextHour(behind, step === 1 ? -1 : 1);
       if (behind !== null) order.push(behind);
     }
@@ -101,7 +110,9 @@ type Axis = NonNullable<ReturnType<typeof scrubAxis>>;
 export function scrubHours(t: number, axis: Axis, direction: Step, fast: boolean, first: number): number[] {
   const other = direction === 1 ? -1 : 1;
   if (axis === 'day')
-    return [t + direction * 24, t + other * 24].filter(h => dayOf(h) >= first && dayOf(h) < first + DAYS);
+    return [t + direction * 24, t + (fast ? direction * 2 : other) * 24].filter(
+      h => dayOf(h) >= first && dayOf(h) < first + DAYS
+    );
   const low = Math.floor(t);
   const high = Math.ceil(t);
   const forward = nextHour(direction > 0 ? high : low, direction, first);
@@ -134,6 +145,9 @@ let settleTimer: ReturnType<typeof setTimeout> | undefined;
 /** Hours of this pass that are complete or loading. */
 const done = new Set<number>();
 let inFlight: readonly number[] = [];
+let compact = false;
+/** The gesture can begin on a compact grid and cross into a different model. */
+let keepAxis: Axis | undefined;
 let hasEnded = false;
 /** Hours loaded ahead that were removed since, as last seen. */
 let lost = { any: 0, room: 0 };
@@ -143,7 +157,7 @@ let grownIn = 0;
 
 let reach = NEXT_REACH;
 function reachFor(t: number, sameView: boolean, metered: boolean): Reach {
-  if (zoomOf(S.map.k) >= WIDE_ZOOM) return metered ? METERED_REACH : FREE_REACH;
+  if (closeView()) return metered ? METERED_REACH : FREE_REACH;
   /* Warm both choices on opening. A pan on a metered link gets just the next hour. */
   if (!sameView) return metered && Number.isFinite(hour) ? NEXT_REACH : COMPARISON;
   /* Hold a day comparison. On returning to an earlier hour, the following hour is already warm. */
@@ -156,7 +170,7 @@ function reachFor(t: number, sameView: boolean, metered: boolean): Reach {
 function follow(axis: Axis, t: number, metered: boolean) {
   const now = performance.now();
   const elapsed = now - changedAt;
-  if (!drag || elapsed >= SETTLE_MS || dayOf(t) !== dayOf(position)) speed = 0;
+  if (!drag || elapsed >= SETTLE_MS || (axis === 'hour' && dayOf(t) !== dayOf(position))) speed = 0;
   else if (position !== t) speed = Math.abs(t - position) / Math.max(1, elapsed);
   if (position !== t) {
     const direction = t < position ? -1 : 1;
@@ -165,24 +179,20 @@ function follow(axis: Axis, t: number, metered: boolean) {
     changedAt = now;
     position = t;
   }
-  const distance = (step > 0 ? Math.ceil(t) - t : t - Math.floor(t)) || 1;
-  const order = scrubHours(t, axis, axis === 'day' ? dayStep : step, speed * SETTLE_MS >= distance, firstBarDay());
-  if (metered || zoomOf(S.map.k) < WIDE_ZOOM || share < 1) order.splice(1);
-  if (
-    metered &&
-    order.length &&
-    dayOf(order[0]!) !== dayOf(t) &&
-    !viewFeed().canCompare &&
-    !inFlight.includes(order[0]!)
-  )
-    return [];
+  const distance = axis === 'day' ? 24 : (step > 0 ? Math.ceil(t) - t : t - Math.floor(t)) || 1;
+  const direction = axis === 'day' ? dayStep : step;
+  const order = scrubHours(t, axis, direction, speed * SETTLE_MS >= distance, firstBarDay());
+  if ((metered && !compact) || !closeView() || share < 1) order.splice(1);
   return order;
 }
-const readAhead = (t: number) => (drag ? scrubReadings(t, true) : readMap(t));
+const readAhead = (t: number) => (drag || compact ? scrubReadings(t, true) : readMap(t));
 function paused(feed: Feed) {
   if (source !== feed) {
     stop();
     source = feed;
+    // A new feed has no gesture history or memory pressure from the old one.
+    hour = NaN;
+    step = dayStep = share = 1;
     lost = feed.aheadLost;
   }
   return (
@@ -194,11 +204,6 @@ function paused(feed: Feed) {
     (scrubAxis() && (S.play || openTool()?.time?.() != null))
   );
 }
-function visiblePair(t: number) {
-  const pair = scrubPair(t);
-  return pair.length && !pair.some(r => valueOf(r)?.from.isStored) ? pair : null;
-}
-
 function checkRoom(now: Feed['aheadLost']) {
   if (now.room !== lost.room) {
     share = Math.max(share / 2, 1 / FREE_REACH.forward);
@@ -208,13 +213,28 @@ function checkRoom(now: Feed['aheadLost']) {
   if (now.any !== lost.any) done.clear();
   lost = now;
 }
-/** Follow selections from the first frame. Only a complete map starts new reads. */
+function compactWind(t: number) {
+  if (!isWindShown() || !closeView()) return false;
+  const wind = windReading(t);
+  return !!(wind.state === 'loading' ? wind.compact : valueOf(wind)?.compact);
+}
+function activeMap(t: number, pair: boolean) {
+  if (pair) {
+    const screen = scrubPair(t);
+    if (!screen.length || screen.some(r => valueOf(r)?.from.isStored)) return null;
+    return { screen, complete: !screen.some(lackOf) };
+  }
+  const screen = readMap();
+  return { screen, complete: !isMapLoading(screen) && !screen.some(hasFailed) };
+}
+/** The compact pair can warm neighbours before launch verdicts and other overlays arrive. */
 export function lookAhead(enabled = true): void {
   const feed = viewFeed();
   const axis = scrubAxis();
   if (!enabled || paused(feed)) return stop();
   const t = mapHour();
   const { key, metered } = mapInputs();
+  compact = compactWind(t);
   const order = axis ? follow(axis, mapMoment(), metered) : undefined;
   const turn = order ? [axis, Math.floor(position), Math.ceil(position), ...order].join() : '';
   if (!pageDraw && order) {
@@ -223,13 +243,14 @@ export function lookAhead(enabled = true): void {
     render();
   }
   pageDraw = false;
-  const screen = order ? visiblePair(position) : readMap();
-  if (!screen) return stop();
-  const complete = order ? !screen.some(lackOf) : !isMapLoading(screen) && !screen.some(hasFailed);
+  const visible = activeMap(order ? position : t, !!order || compact);
+  if (!visible) return stop();
+  const { screen, complete } = visible;
   trackView(key, t, complete ? screen.map(valueOf) : shown, metered, turn, order);
   checkRoom(feed.aheadLost);
   if (hasEnded) return;
-  if (complete) walk(t, metered, !!drag || performance.now() - changedAt >= SETTLE_MS);
+  if (complete || (compact && !screen.some(hasFailed)))
+    walk(t, metered, !!drag || performance.now() - changedAt >= SETTLE_MS, complete);
   else feed.ahead(() => inFlight.forEach(readAhead), pass);
 }
 function settleAt(t: number, sameView: boolean, metered: boolean): void {
@@ -262,18 +283,32 @@ function trackView(
       settleAt(t, wanted === view, metered);
       position = t;
     }
+    if (wanted !== view || (!drag && !order)) keepAxis = undefined;
     previous = wanted === view ? hour : NaN;
   }
   const around = order ?? hoursAround(t, step, dayStep, reach);
   inFlight = wanted === view && (order || drag || same) ? inFlight.filter(h => around.includes(h)) : [];
   [view, hour, shown, drag, slots] = [wanted, t, values, order, turn];
-  viewFeed().ahead(() => null, ++pass);
+  viewFeed().ahead(keepNearby, ++pass, 'keep');
   done.clear();
   hasEnded = false;
+}
+/** Finish work on the active axis through small speed changes and reversals. This pass cannot start a request. */
+function keepNearby() {
+  if (compact && drag) keepAxis = scrubAxis() ?? undefined;
+  if (keepAxis && share === 1) {
+    const nearby =
+      keepAxis === 'day'
+        ? [-48, -24, 24, 48].map(delta => hour + delta)
+        : hoursAround(hour, step, dayStep, { forward: 5, back: 4, days: 0 });
+    nearby.forEach(h => scrubReadings(h, true));
+  }
 }
 /** What loads ahead for a view that is left stops, and starts again once it rests. */
 function stop(): void {
   drag = undefined;
+  keepAxis = undefined;
+  compact = false;
   if (!view) return;
   clearTimeout(settleTimer);
   source?.ahead(() => null, ++pass);
@@ -296,16 +331,26 @@ function restingOrder(t: number, mobile: boolean, isSettled: boolean) {
   };
   return hoursAround(t, step, dayStep, window);
 }
-function walk(t: number, metered: boolean, isSettled: boolean): void {
+/** Queue the first hour and day behind the selected compact pair. Expand when it arrives. */
+function plan(t: number, metered: boolean, settled: boolean, complete: boolean) {
+  const room = compact ? viewFeed().canPrime : !metered || viewFeed().canCompare;
+  if (compact && room && share === 1) {
+    const limits = metered ? COMPACT_REACH : FREE_REACH;
+    const wanted = drag ?? hoursAround(t, step, dayStep, complete ? limits : COMPARISON, 3);
+    return { wanted, most: drag || !complete ? 2 : 3 };
+  }
   const mobile = metered && reach === COMPARISON;
-  /* During contact finish the closer slot before starting the second one. */
-  const most = drag || (metered && !mobile) ? 1 : 2;
-  const order = drag ?? restingOrder(t, mobile, isSettled);
+  const order = drag ?? restingOrder(t, mobile, settled);
+  const wanted = order.filter(
+    (h, i) => inFlight.includes(h) || ((!i || settled) && (!(drag || compact) || room || dayOf(h) === dayOf(t)))
+  );
+  return { wanted, most: drag || (metered && !mobile) ? 1 : 2 };
+}
+function walk(t: number, metered: boolean, isSettled: boolean, complete: boolean): void {
+  const { most, wanted } = plan(t, metered, isSettled, complete);
   const loading: number[] = [];
-  for (const [i, h] of order.entries()) {
+  for (const h of wanted) {
     if (!done.has(h)) {
-      /* before time and the map have been still for a moment, only the next hour and what already loads */
-      if (i && !isSettled && !inFlight.includes(h)) continue;
       const readings = viewFeed().ahead(() => readAhead(h), pass, !metered && dayOf(h) === dayOf(t));
       if (readings.some(hasFailed)) {
         hasEnded = true;

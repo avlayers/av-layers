@@ -44,7 +44,7 @@ const fromLayer = (layer: LayerId, read: Read): Recipe => ({
 const fromLift = (layer: LayerId, value: (lift: Rising) => number | null | undefined): Recipe => ({
   layer,
   async load(maps, mapView, signal, hold) {
-    const lift = await loadLift(maps, mapView, signal, hold);
+    const { at: lift } = await loadLift(maps, mapView, signal, hold, { climb: layer === 'thermal-velocity' });
     return (lat, lon) => value(lift(lat, lon));
   }
 });

@@ -44,10 +44,11 @@ export function encodeWindColumns(columns: readonly (WindColumn | null)[], level
 
 export interface PackedWindChunk { view: DataView; count: number; levels: number }
 
-export function decodePackedWindChunk(bytes: Uint8Array): PackedWindChunk {
+/** Zero-level records are legal only on the dedicated surface endpoint. */
+export function decodePackedWindChunk(bytes: Uint8Array, surfaceOnly = false): PackedWindChunk {
   if (!(bytes instanceof Uint8Array) || bytes.byteLength < WIND_HEADER_BYTES || bytes.byteLength > WIND_CHUNK_LIMIT) throw new RangeError('Invalid wind chunk length');
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), levels = view.getUint16(6, true), count = view.getUint32(8, true);
-  if (view.getUint32(0, true) !== CHUNK_MAGIC || view.getUint16(4, true) !== CHUNK_VERSION || levels < 1 || levels > MAX_WIND_LEVELS || count < 1 || WIND_HEADER_BYTES + count * windColumnBytes(levels) !== bytes.byteLength) throw new RangeError('Invalid wind chunk header');
+  if (view.getUint32(0, true) !== CHUNK_MAGIC || view.getUint16(4, true) !== CHUNK_VERSION || (surfaceOnly ? levels !== 0 : levels < 1) || levels > MAX_WIND_LEVELS || count < 1 || WIND_HEADER_BYTES + count * windColumnBytes(levels) !== bytes.byteLength) throw new RangeError('Invalid wind chunk header');
   let offset = WIND_HEADER_BYTES;
   const validateVector = (): number => {
     const u = view.getFloat32(offset, true), v = view.getFloat32(offset + 4, true), status = view.getUint8(offset + VECTOR_STATUS); offset += WIND_VECTOR_BYTES;

@@ -159,9 +159,11 @@ it('allows a mobile comparison only with room for both neighbours and the foregr
   expect(server.canCompare).toBe(true);
   expect(used.resize(used.bytes + 1)).toBe(true);
   expect(server.canCompare).toBe(false);
+  expect(server.canPrime).toBe(false);
   used.release();
   const large = cache.take('large', wide + 1, Infinity);
   expect(server.canCompare).toBe(false);
+  expect(server.canPrime).toBe(true);
   cache.release(large);
   server.dispose();
 });

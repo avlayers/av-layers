@@ -138,6 +138,12 @@ export function mapScrub(wait: number, notify: () => void) {
   };
 }
 
+/* A recent selection can finish, but never retry or reload it to retain it. */
+export function keepLoading<T>(held: Entry | undefined, pass: number, now: number): Reading<T> {
+  if (held?.running) [held.keptPass, held.keptAt] = [pass, now];
+  return (held?.reading as Reading<T> | undefined) ?? LOADING;
+}
+
 /** Grace against trimming, ms. Hidden answers still yield to memory pressure. */
 const KEEP_MS = 30_000;
 
