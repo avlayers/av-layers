@@ -621,7 +621,7 @@ async function topUp(deps: PackDownloadDeps, pack: Pack, runs: Map<string, Build
 async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSignal, onProgress: (progress: PackProgress) => void, planRoute: RoutePackPlanner, optional?: typeof topUp): Promise<Pack> {
   const now = deps.now ?? Date.now;
   const first = await deps.store.get('packs', id);
-  if (!first) throw new PackChangedError(id);
+  if (!first) throw new PackChangedError('Pack changed');
   let pack = first;
   // A peer can keep the previous route active after a complete download, including across a rollback.
   const replacing = !!(first.moved || first.coveredLine);
@@ -634,9 +634,9 @@ async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSig
     const [current, text] = await Promise.all([store.get(id), tx.objectStore('meta').get('withdrawn')]);
     signal.throwIfAborted();
     const blocked = withdrawn(text);
-    if (!current || current.createdAt !== first.createdAt || areaKey(current) !== areaKey(first)) throw new PackChangedError(id);
+    if (!current || current.createdAt !== first.createdAt || areaKey(current) !== areaKey(first)) throw new PackChangedError('Pack changed');
     const next = builds(current.builds.filter(b => !blocked.has(b.buildId)));
-    if (next.some(b => blocked.has(b.buildId)) || [...required].some(id => !next.some(b => b.buildId === id && b.held))) throw new PackChangedError(id);
+    if (next.some(b => blocked.has(b.buildId)) || [...required].some(id => !next.some(b => b.buildId === id && b.held))) throw new PackChangedError('Pack changed');
     pack = { ...current, builds: next, ...patch };
     await Promise.all([store.put(pack), tx.done]).catch(quota);
   };
@@ -730,7 +730,7 @@ async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSig
         const staged = missing ? { ...build, missing } : build;
         // Promote once required hourly chunks and points pass; keep a complete eligible fallback active otherwise.
         await save(current => {
-          if (!current.some(b => b.buildId === build.buildId)) throw new PackChangedError(id);
+          if (!current.some(b => b.buildId === build.buildId)) throw new PackChangedError('Pack changed');
           const wait = missing && hasFallback(current, build);
           if (wait) unpromoted = true;
           else required.add(build.buildId);
@@ -817,7 +817,7 @@ export async function createPack(store: PackStore, area: Pick<Pack, 'name' | 'bo
 }
 
 /** The requested box joins the saved ones once its tiles finish. The previous box counts until released. */
-async function updateZoom(cache: Cache, tileJson: { maxzoom?: number }, packs: readonly Pack[], ready?: string, fresh = false) {
+async function updateZoom(cache: Cache, tileJson: { maxzoom?: number }, packs: readonly Pack[], ready?: string, fresh?: boolean) {
   let maxzoom = Infinity;
   for (const pack of packs) {
     if (pack.id === ready || packBasemap(pack)) maxzoom = Math.min(maxzoom, vectorMaxZoom(pack.bounds));
