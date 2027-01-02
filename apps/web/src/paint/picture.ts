@@ -1,7 +1,7 @@
 /** The picture of an hour at a place, with the units, limits and verdict of the pilot. */
 import { callText, directionCheck, isWarning, limitsOver, signed, type CheckId, type Spot } from '@av/pilot';
 import { paintField, paintNow, shapes, type NowFrame } from '@av/sky';
-import { drawing, rect, words, type Hits } from '@av/sky/svg';
+import { drawingParts, rect, words, type DrawingParts, type Hits } from '@av/sky/svg';
 import { airspaceAt, format, heightText, isAbove, strainNow, verdictAtLaunch, type Assessment } from '@av/state';
 import { iconAt } from '@av/ui';
 import { PICTURE_H, wing, zoneChip, zoneWords } from '@av/charts';
@@ -86,8 +86,8 @@ export function pictureArt(spot: Spot, t: number, assessment: Assessment, style:
     : paintNow(air, place, frame);
   return art + closedAirspace(spot, w, h, style);
 }
-export function picture(spot: Spot, t: number, assessment: Assessment, style: PictureStyle = {}): string {
+export function picture(spot: Spot, t: number, assessment: Assessment, style: PictureStyle = {}): DrawingParts {
   const { w = 390, h = PICTURE_H } = style;
   const label = `${spot.name}: ${callText(assessment.call)}`;
-  return drawing('', { width: w, height: h, label }, pictureArt(spot, t, assessment, style));
+  return drawingParts('', { width: w, height: h, label }, pictureArt(spot, t, assessment, style));
 }

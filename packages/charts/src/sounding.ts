@@ -2,7 +2,7 @@
 import { NAMES, paintColumn, shapes, type Column } from '@av/sky';
 import { RULES, type Air } from '@av/air';
 import { f } from '@av/air/math';
-import { drawing, group, path, placed, rect, words, type Hits } from '@av/sky/svg';
+import { drawingParts, group, path, placed, rect, words, type DrawingParts, type Hits } from '@av/sky/svg';
 import { chartIcons } from '@av/tokens/icons';
 import { artAt } from '@av/ui';
 import { axisButton } from './axis.ts';
@@ -58,7 +58,7 @@ interface SoundingStyle {
   readonly w: number;
   readonly h: number;
 }
-export function sounding(view: View, { t, z, w, h, hits }: SoundingStyle): string {
+export function sounding(view: View, { t, z, w, h, hits }: SoundingStyle): DrawingParts {
   const { spot, place, format } = view;
   const air = view.airAt(t);
   const paper = paperOf(view, w, h, hits);
@@ -94,7 +94,7 @@ export function sounding(view: View, { t, z, w, h, hits }: SoundingStyle): strin
     beside
   ];
   /* the ring is over the button of the scale */
-  return drawing(
+  return drawingParts(
     'sky-art',
     { width: w, height: h, label },
     parts.join('') + axisButton(paper) + ring(GUTTER, +at, hits)

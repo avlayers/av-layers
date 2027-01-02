@@ -3,6 +3,7 @@ import { flyRoute, step, xy, type Pos } from '@av/pilot';
 import type { Hour } from '@av/air';
 import { noon } from '../../../../packages/pilot/test/noon.ts';
 import { country, GROUND, lift, options, over } from '../../../../packages/pilot/test/routes.ts';
+import { drawingText } from '@av/sky/svg';
 import { metresUnder, routeProfile } from './profile.ts';
 
 const W = 390;
@@ -18,7 +19,7 @@ it('has the weather at its place, also between legs of different lengths', () =>
     options,
     country(([x]) => (x < rainEnds ? wet : dry))
   );
-  const svg = routeProfile(flown, { points, relief: { at: () => GROUND }, zones: [] }, W).svg;
+  const svg = drawingText(routeProfile(flown, { points, relief: { at: () => GROUND }, zones: [] }, W).svg);
   const [, left, width] = /class="warning" data-verdict="no" x="([\d.]+)" y="[\d.]+" width="([\d.]+)"/.exec(svg)!;
   expect(metresUnder(Number(left) + Number(width), W, flown.metres) / 1000).toBeCloseTo(3, 1);
 });
@@ -32,7 +33,7 @@ it('has the climb rate by height, in the bands of the windgram', () => {
       options,
       country(() => over(noon({ lift: { ...noon().lift, climb } })))
     );
-    const svg = routeProfile(flown, { points, relief: { at: () => GROUND }, zones: [] }, W).svg;
+    const svg = drawingText(routeProfile(flown, { points, relief: { at: () => GROUND }, zones: [] }, W).svg);
     return [...svg.matchAll(/class="climb-band" data-lift="(\d)"/g)].map(([, band]) => band!);
   };
   expect([bandsAt(0.5), bandsAt(2.4)]).toEqual([['1'], ['1', '2', '3']]);
@@ -49,7 +50,7 @@ it('has an outline as the mark of an incomplete stretch', () => {
       country(() => over(weak))
     );
     return /<svg[^>]*class="mark"[^>]*>/.exec(
-      routeProfile(flown, { points, relief: { at: () => GROUND }, zones: [] }, W).svg
+      drawingText(routeProfile(flown, { points, relief: { at: () => GROUND }, zones: [] }, W).svg)
     )![0];
   };
   expect(([null, 'outlook'] as const).map(rough => markOf(rough).includes('data-soft'))).toEqual([false, true]);
@@ -65,7 +66,7 @@ it('is hatched where there is no forecast, without the line of a flight', () => 
       options,
       country(([east]) => (isKnown(east) ? over() : null))
     );
-    const svg = routeProfile(flown, { points, relief: { at: () => GROUND }, zones: [] }, W).svg;
+    const svg = drawingText(routeProfile(flown, { points, relief: { at: () => GROUND }, zones: [] }, W).svg);
     return ['class="route-line"', 'fill="url(#route-blank', 'data-hold="No data"'].map(
       part => svg.split(part).length - 1
     );
@@ -85,7 +86,7 @@ it('has the wing where it was moved to, on the ground without a forecast', () =>
     country(([east]) => (east < middle ? over() : null))
   );
   const wingAt = (along: number | null): readonly number[] => {
-    const svg = routeProfile(flown, { points, relief: { at: () => GROUND }, zones: [] }, W).wing(along);
+    const svg = drawingText(routeProfile(flown, { points, relief: { at: () => GROUND }, zones: [] }, W).wing(along));
     const [, x, y] = /translate\(([\d.]+) ([\d.]+)\) rotate\(6\)"><g class="wing"/.exec(svg) ?? [];
     return [Number(x), Number(y)];
   };
@@ -105,7 +106,7 @@ it('has the wind at several heights above the ground if the picture is high', ()
     country(([east]) => (east < middle ? over(noon({ speed: 20 })) : null))
   );
   const feet = (h?: number): readonly (readonly number[])[] => {
-    const svg = routeProfile(flown, { points, relief: { at: () => GROUND }, zones: [] }, W, h).svg;
+    const svg = drawingText(routeProfile(flown, { points, relief: { at: () => GROUND }, zones: [] }, W, h).svg);
     return [...svg.matchAll(/translate\(([\d.]+) ([\d.]+)\) rotate\([\d.-]+\)"><path class="barb halo"/g)].map(
       ([, x, y]) => [Number(x), Number(y)]
     );
@@ -121,7 +122,7 @@ it('holds its ground and flight line in high mountains without lift', () => {
   /* from 3,450 m at the start to 4,300 m at the end */
   const groundAt = ([east]: Pos): number => 3450 + (850 * (east - START[0])) / (points[1]![0] - START[0]);
   const flown = flyRoute(points, 13, options, country(over(lift(null, null)), groundAt));
-  const svg = routeProfile(flown, { points, relief: { at: (...at) => groundAt(at) }, zones: [] }, W).svg;
+  const svg = drawingText(routeProfile(flown, { points, relief: { at: (...at) => groundAt(at) }, zones: [] }, W).svg);
   const h = Number(/height="([\d.]+)"/.exec(svg)![1]);
   /* the points in the picture: the ground closes below it, left of x = 0 */
   const ys = [...svg.matchAll(/class="(?:ground|route-line)" d="([^"]+)"/g)].flatMap(([, d]) =>

@@ -15,6 +15,7 @@ import {
   type Bars,
   type Lack
 } from '@av/state';
+import type { DrawingParts } from '@av/sky/svg';
 import { durations } from '@av/tokens';
 import { isHill } from '../paint/hills.ts';
 import { dayArt, nowStep, tabArt } from './art.ts';
@@ -30,7 +31,7 @@ interface Page {
   readonly w: number;
   readonly now: number;
   readonly hours: string;
-  readonly tab: string;
+  readonly tab: DrawingParts;
 }
 const sameBar = (a: Bar, b: Bar): boolean =>
   a.verdict === b.verdict &&
@@ -123,7 +124,7 @@ export class Pages {
     if (!isGrowing) return this.pages[i]?.hours ?? '';
     return dayArt(this.shape(i), this.w, this.first + i, null);
   }
-  tab(i: number): string {
-    return this.pages[i]?.tab ?? '';
+  tab(i: number): DrawingParts | null {
+    return this.pages[i]?.tab ?? null;
   }
 }

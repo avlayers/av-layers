@@ -1,7 +1,7 @@
 /** The time bar: the hours of one day, and below them the days as tabs. Hours and days can be dragged. */
 import { useMemo } from 'preact/hooks';
 import { clamp, f } from '@av/air/math';
-import { asSlider, drawing } from '@av/sky/svg';
+import { asSlider, drawingParts, type DrawingParts } from '@av/sky/svg';
 import {
   dayHours,
   dayLabel,
@@ -48,7 +48,7 @@ function HoursOfDays({ rail }: RailProps) {
             style={{ '--x': `${f(i * step)}px`, '--marker': i === open ? f(rail.x) : undefined }}
           >
             {i > 0 && <i class="gap" />}
-            <Svg of={drawing('strip', { width: dayW, height: HIGH }, pages.hours(i))} />
+            <Svg of={drawingParts('strip', { width: dayW, height: HIGH }, pages.hours(i))} />
           </div>
         ))}
       </div>
@@ -58,7 +58,7 @@ function HoursOfDays({ rail }: RailProps) {
 interface Tab {
   readonly day: number;
   readonly open: boolean;
-  readonly art: string;
+  readonly art: DrawingParts | null;
 }
 function DayTab({ day, open, art }: Tab) {
   const turn = trendOf(day);
@@ -75,7 +75,7 @@ function DayTab({ day, open, art }: Tab) {
       {useMemo(
         () => (
           <>
-            <Svg of={art} />
+            {art && <Svg of={art} />}
             <b>
               {name}
               {turn !== 0 && <i data-turn={turn > 0 ? 'up' : 'down'} />}
@@ -108,7 +108,7 @@ function Passing({ rail }: RailProps) {
   if (t === null || dayOf(t) !== dayOf(S.t)) return null;
   return (
     <span class="marker" style={{ '--x': `${f(rail.xAt(hourOf(t)) - 30)}px` }}>
-      <Svg of={drawing('', { width: 60, height: HIGH, view: [-30, 0, 60, HIGH] }, passingArt(hourOf(t), FLOOR))} />
+      <Svg of={drawingParts('', { width: 60, height: HIGH, view: [-30, 0, 60, HIGH] }, passingArt(hourOf(t), FLOOR))} />
     </span>
   );
 }
@@ -135,7 +135,7 @@ export function TimeBar({ name = 'main' }: { readonly name?: Name }) {
       >
         <HoursOfDays rail={rail} />
         <span class="marker" style={{ '--x': `${f(rail.x - 30)}px` }}>
-          <Svg of={drawing('', { width: 60, height: HIGH, view: [-30, 0, 60, HIGH] }, rail.marker())} />
+          <Svg of={drawingParts('', { width: 60, height: HIGH, view: [-30, 0, 60, HIGH] }, rail.marker())} />
         </span>
         <Passing rail={rail} />
       </div>

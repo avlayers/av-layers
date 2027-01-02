@@ -2,7 +2,7 @@
 import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import type { Topic } from '@av/sky';
-import { asSlider, circle, drawing } from '@av/sky/svg';
+import { asSlider, circle, drawingParts } from '@av/sky/svg';
 import { isStill, S } from '@av/state/view';
 import { Icon, Svg } from '@av/ui';
 import { AirValues, timeLine } from '@av/charts';
@@ -45,7 +45,7 @@ function OpenPicture({ sky, view, topic }: PictureProps) {
         data-slide={`probe:${key}`}
         {...asSlider({ label: 'Values at the cursor', now: Math.round(hour), range: [from, to] })}
       >
-        <Svg of={drawing('sky-art', { width: w, height: h }, paintSky(sky, paper) + marker)} />
+        <Svg of={drawingParts('sky-art', { width: w, height: h }, paintSky(sky, paper) + marker)} />
       </div>
       <div class="guide-read">
         <time>{Math.round(hour)}</time>
@@ -56,7 +56,7 @@ function OpenPicture({ sky, view, topic }: PictureProps) {
 }
 function SmallPicture({ sky, view }: Pick<PictureProps, 'sky' | 'view'>) {
   const paper: Paper = { ...view, ...SMALL, ...(view.isWindy && { barbs: ON_CARD }) };
-  return <Svg of={drawing('sky-art', { width: SMALL.w, height: SMALL.h }, paintSky(sky, paper))} />;
+  return <Svg of={drawingParts('sky-art', { width: SMALL.w, height: SMALL.h }, paintSky(sky, paper))} />;
 }
 interface ExampleProps extends PictureProps {
   readonly id: string;

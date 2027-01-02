@@ -5,7 +5,7 @@
  */
 import type { NowGeo } from '@av/sky';
 import { mix, smoothstep } from '@av/air/math';
-import { clipShape, drawing, group, placed, rect, type Hits } from '@av/sky/svg';
+import { clipShape, drawingParts, group, placed, rect, type DrawingParts, type Hits } from '@av/sky/svg';
 import { axis, axisButton, launchLine } from './axis.ts';
 import { cameraAt, stripAt, type Camera, type Change, type Shot, type Span, type Strip } from './camera.ts';
 import { daysIn, weatherOn, type Field } from './days.ts';
@@ -140,8 +140,8 @@ function lineOfNow(
 const NAMES: Readonly<Record<Span, string>> = { 1: 'the day', 2: 'two days', 3: 'three days' };
 /** The drawing, and what moves with the time over it. */
 interface SkyArt {
-  readonly still: string;
-  readonly now: string;
+  readonly still: DrawingParts;
+  readonly now: DrawingParts | null;
   /** What the drawing shows: `Elfer, the day.` */
   readonly label: string;
   /** Where the days are while others come in. */
@@ -160,8 +160,8 @@ export function sky(view: View, { t, z, h: height, change, picture, hits, ...sty
   const what = open < 0.5 ? 'the hour' : NAMES[shown.span];
   const label = `${view.spot.name}, ${what}.`;
   return {
-    still: drawing('sky-art', { width: w, height: h, label }, parts.join('')),
-    now: texts ? drawing('sky-now', { width: w, height: h }, lineOfNow(scene, texts, { t, z, change })) : '',
+    still: drawingParts('sky-art', { width: w, height: h, label }, parts.join('')),
+    now: texts && drawingParts('sky-now', { width: w, height: h }, lineOfNow(scene, texts, { t, z, change })),
     label,
     strip: before && change && stripAt(before, camera, day, change.share)
   };

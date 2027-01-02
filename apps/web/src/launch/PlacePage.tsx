@@ -2,7 +2,7 @@
 import { pointName, type Spot } from '@av/pilot';
 import { NO_DATA } from '@av/air';
 import { rose } from '@av/sky';
-import { drawing, words } from '@av/sky/svg';
+import { drawingParts, words, type DrawingParts } from '@av/sky/svg';
 import { sunriseSunsetOfDay } from '@av/solar';
 import { assess, clockNow, dayOf, format, isOnline, momentText, runAt, S } from '@av/state/view';
 import type { IconRef } from '@av/tokens/icons';
@@ -25,14 +25,14 @@ const CARDINALS = [
   { name: 'S', x: 0, y: 1 },
   { name: 'W', x: -1, y: 0 }
 ] as const;
-function compass(spot: Spot): string {
+function compass(spot: Spot): DrawingParts {
   const wind = assess(spot, S.t).facts?.wind ?? null;
   const letters = CARDINALS.map(({ name, x, y }) =>
     words('label', MIDDLE + x * LETTERS, MIDDLE + DROP + y * LETTERS, name, { size: 'sm', anchor: 'middle' })
   );
   const { sectors, guessed } = spot;
   const art = rose(MIDDLE, MIDDLE, 46, { sectors, guessed, wind }) + letters.join('');
-  return drawing('', { width: SIZE, height: SIZE, label: sectorText(spot) }, art);
+  return drawingParts('', { width: SIZE, height: SIZE, label: sectorText(spot) }, art);
 }
 const sectorsName = (guessed: boolean): string =>
   guessed ? 'Launch sector estimated from the terrain' : 'Launch sectors';

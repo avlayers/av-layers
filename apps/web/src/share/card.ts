@@ -1,6 +1,16 @@
 /** The picture on the page of a shared link: a head with the place, the time and the verdict, and the launch at that hour. */
 import { VERDICTS, type Spot, type Verdict } from '@av/pilot';
-import { clipShape, drawing, group, placed, rect, widthOf, words } from '@av/sky/svg';
+import {
+  clipShape,
+  drawingParts,
+  drawingText,
+  group,
+  placed,
+  rect,
+  widthOf,
+  words,
+  type DrawingParts
+} from '@av/sky/svg';
 import { assess, timeText } from '@av/state';
 import type { DrawnSize } from '@av/tokens';
 import { markSvg } from '@av/ui';
@@ -57,7 +67,7 @@ function head(content: HeadText): string {
   return mark + left(30, place, 'xl', { strong: true }) + left(51, time, 'md', {}) + call;
 }
 /** For a page with a time bar below it. */
-export function launchCard(spot: Spot, t: number): string {
+export function launchCard(spot: Spot, t: number): DrawingParts {
   const now = assess(spot, t);
   const { call } = now;
   const place = placeName(spot);
@@ -65,10 +75,10 @@ export function launchCard(spot: Spot, t: number): string {
   const text = { place, time, verdict: call.verdict, soft: call.soft, why: whyOf({ call }) };
   const top = headHeight(text);
   const sheet = { width: SHOT_W, height: top + PICTURE_H };
-  const hour = picture(spot, t, now, { w: SHOT_W, h: PICTURE_H, id: 'shot', hasUnits: true });
+  const hour = drawingText(picture(spot, t, now, { w: SHOT_W, h: PICTURE_H, id: 'shot', hasUnits: true }));
   const clipped =
     clipShape('shot-clip', rect('', { ...sheet, round: 14 })) +
     group('', rect('plate', sheet) + head(text) + placed({ y: top }, hour), { clip: 'shot-clip' });
   const label = sentence({ call, place, time, facts: [] });
-  return drawing('', { ...sheet, label }, clipped, { look: 'light' });
+  return drawingParts('', { ...sheet, label }, clipped, { look: 'light' });
 }

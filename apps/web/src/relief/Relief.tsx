@@ -1,7 +1,7 @@
 /** The 3D view: unified `@av/route3d` explorer & fly-along for every V2 3D view (route, launch, glide, map). */
 import './commands.ts';
 import { useEffect, useState } from 'preact/hooks';
-import { drawing, path, placed } from '@av/sky/svg';
+import { drawingParts, path, placed } from '@av/sky/svg';
 import { Svg } from '@av/ui';
 import { setNeedle } from './bridge.ts';
 import { Route3DStage } from './route3d.tsx';
@@ -20,7 +20,7 @@ function Compass() {
   );
   return (
     <button class="fab" data-act="north" aria-label="North up">
-      <Svg of={drawing('', { width: 26, height: 26, view: [0, 0, 24, 24] }, needle)} />
+      <Svg of={drawingParts('', { width: 26, height: 26, view: [0, 0, 24, 24] }, needle)} />
     </button>
   );
 }

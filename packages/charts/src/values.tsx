@@ -2,7 +2,7 @@
 import { groundAir, probe, UNKNOWN, verdictOf, type Day, type Wind } from '@av/air';
 import { NAMES, type Topic } from '@av/sky';
 import { chartIcons } from '@av/tokens/icons';
-import { artSvg, Svg } from '@av/ui';
+import { artParts, Svg } from '@av/ui';
 import { climbAndMore, nearestAir, type Finding } from './finding.ts';
 import { writtenWind } from './texts.ts';
 import { heightText, type LaunchWind, type Reader } from './view.ts';
@@ -58,7 +58,7 @@ export function AirValues({ reader, day, hour, z, ground, topic }: AirProps) {
       {lift && (
         <span>
           <span class="sr-only">{NAMES.lift} </span>
-          <Svg of={artSvg(chartIcons.lift, 'sm')} />
+          <Svg of={artParts(chartIcons.lift, 'sm')} />
           {lift}
         </span>
       )}
@@ -77,7 +77,7 @@ function More({ topic, amount }: Finding) {
   return sign ? (
     <span data-verdict={isStorm(topic) ? 'no' : undefined}>
       <span class="sr-only">{NAMES[topic]}</span>
-      <Svg of={artSvg(sign, 'sm')} />
+      <Svg of={artParts(sign, 'sm')} />
     </span>
   ) : (
     <em>

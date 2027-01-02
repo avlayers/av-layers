@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { IMPERIAL, kmh, METRIC } from '@av/pilot';
 import { act, beat, endScrub, firstHour, lastHour, S, scrubTo, setDayHours, startScrub } from '@av/state/testing';
 import { axis, cameraAt, sky, stripAt } from '@av/charts';
+import { drawingText } from '@av/sky/svg';
 import { viewOf } from '../src/paint/view.ts';
 import { eachHour, find, findAll, go, has, nameOf, NOON, open, pass, settle, textOf, textsOf, use } from './app.ts';
 import { SEEGRUBE, TOW_FIELD } from './screens.ts';
@@ -140,7 +141,9 @@ describe('the windgram', () => {
     const shot = { open: 1, w: 720, h: 300, t: NOON, z: 0, shown: { from: 0, span: 3 }, change: null } as const;
     const columnsIn = (from: number, to: number): readonly number[] => {
       setDayHours(from, to);
-      const page = Object.assign(document.createElement('div'), { innerHTML: sky(viewOf(S.site!), shot).still });
+      const page = Object.assign(document.createElement('div'), {
+        innerHTML: drawingText(sky(viewOf(S.site!), shot).still)
+      });
       return [...page.querySelectorAll('.sky-names > g')].map(day => {
         const barbs = [...day.querySelectorAll('.barb:not(.halo)')];
         return new Set(
