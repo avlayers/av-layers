@@ -1,8 +1,10 @@
 import { fileURLToPath } from 'node:url';
 import { ESLint } from 'eslint';
+import tseslint from 'typescript-eslint';
 import { expect, it } from 'vitest';
 
-const eslint = new ESLint({ cwd: fileURLToPath(new URL('..', import.meta.url)) });
+/** The snippets belong to no TypeScript project. */
+const eslint = new ESLint({ overrideConfig: tseslint.configs.disableTypeChecked, cwd: fileURLToPath(new URL('..', import.meta.url)) });
 const VIEW = 'apps/web/src/launch/Launch.tsx';
 async function problems(code: string, filePath = VIEW) {
   const [result] = await eslint.lintText(code, { filePath });
