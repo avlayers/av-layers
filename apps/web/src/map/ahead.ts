@@ -21,6 +21,8 @@ export const FREE_REACH: Reach = { forward: 6, back: 3, days: 6 };
 const METERED_REACH: Reach = { forward: 2, back: 1, days: 1 };
 /** Wide maps cost more per hour. Reserve other days for comparisons, not each step through a day. */
 const WIDE_ZOOM = 10;
+const COMPARISON: Reach = { forward: 1, back: 0, days: 1 };
+const HOLD: Reach = { forward: 0, back: 0, days: 0 };
 const NEXT_REACH: Reach = { forward: 1, back: 0, days: 0 };
 /** Hours that load at once, beyond the next one. */
 const AT_ONCE = { free: 2, metered: 1 };
@@ -61,6 +63,7 @@ let dayStep: Step = 1;
 /** The map and the layers that load ahead, and the hour they are around. */
 let view = '';
 let hour = NaN;
+let previous = NaN;
 /** What the screen shows at that hour: other values come from another run. */
 let shown: readonly unknown[] = [];
 let pass = 0;
@@ -79,10 +82,12 @@ let grownIn = 0;
 let reach = NEXT_REACH;
 function reachFor(t: number, sameView: boolean, metered: boolean): Reach {
   if (zoomOf(S.map.k) >= WIDE_ZOOM) return metered ? METERED_REACH : FREE_REACH;
-  if (metered || (sameView && (Math.abs(t - hour) === 1 || (crossed !== undefined && crossed !== t))))
-    return NEXT_REACH;
-  /* After jumping within a day the previous hour is as useful as the next one. */
-  return { forward: 1, back: Number(sameView && dayOf(t) === dayOf(hour)), days: 1 };
+  /* Warm both choices on opening. A pan on a metered link gets just the next hour. */
+  if (!sameView) return metered && Number.isFinite(hour) ? NEXT_REACH : COMPARISON;
+  /* Hold a day comparison. On returning to an earlier hour, the following hour is already warm. */
+  if (dayOf(t) !== dayOf(hour) || (t === previous && t === hour - 1)) return HOLD;
+  if (metered || Math.abs(t - hour) === 1 || (crossed !== undefined && crossed !== t)) return NEXT_REACH;
+  return { ...COMPARISON, back: 1 };
 }
 const sameValues = (a: readonly unknown[], b: readonly unknown[]): boolean =>
   a.length === b.length && a.every((value, i) => value === b[i]);
@@ -119,10 +124,15 @@ function trackView(wanted: string, t: number, values: readonly unknown[], metere
   const same = sameValues(values, shown);
   if (moved || !same) {
     if (t !== hour) {
-      step = t < hour ? -1 : 1;
-      if (dayOf(t) !== dayOf(hour)) dayStep = step;
+      const direction = t < hour ? -1 : 1;
+      if (dayOf(t) !== dayOf(hour)) dayStep = direction;
+      /* A jump sets a new starting point. Only a step or drag predicts a backward scrub. */
+      step = metered && crossed === undefined && Math.abs(t - hour) > 1 ? 1 : direction;
     }
-    if (moved) reach = reachFor(t, wanted === view, metered);
+    if (moved) {
+      reach = reachFor(t, wanted === view, metered);
+      previous = wanted === view ? hour : NaN;
+    }
     const keep = wanted === view && same ? inFlight : [];
     [view, hour, shown] = [wanted, t, values];
     /* Retire the previous pass even at the ends of the time bar, where walk can be empty. */
@@ -149,12 +159,19 @@ function stop(): void {
   if (inFlight.length || hasEnded) render();
   [view, inFlight] = ['', []];
 }
+/** On mobile, wait for the opening hour to settle and check memory even at the last hour of the week. */
+export const openingReach = (settled: boolean, fits: boolean): Reach => (settled && fits ? COMPARISON : NEXT_REACH);
+
 function walk(t: number, metered: boolean, isSettled: boolean): void {
   const most = metered ? AT_ONCE.metered : AT_ONCE.free;
+  const mobile = metered && reach === COMPARISON;
+  const days = mobile
+    ? openingReach(isSettled, viewFeed().canCompare || inFlight.some(h => barHour(h) === barHour(t))).days
+    : reach.days;
   const window = {
-    forward: Math.max(1, Math.floor(reach.forward * share)),
+    forward: reach.forward && Math.max(1, Math.floor(reach.forward * share)),
     back: Math.floor(reach.back * share),
-    days: Math.floor(reach.days * share)
+    days: Math.floor(days * share)
   };
   const loading: number[] = [];
   for (const [i, h] of hoursAround(t, step, dayStep, window).entries()) {

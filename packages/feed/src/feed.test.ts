@@ -143,6 +143,7 @@ describe('the feed before the live one has loaded', () => {
       endDraw,
       ahead,
       aheadLost,
+      canCompare,
       retry,
       online,
       clock,
@@ -156,7 +157,7 @@ describe('the feed before the live one has loaded', () => {
     expect(clock({ lat: 0, lon: 0 }).zone).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
     expect([online, finds, savesAreas, invented]).toEqual([true, ['launch'], false, undefined]);
     expect([subscribe(() => {})(), beginDraw(), endDraw(), retry()]).toEqual(Array(4).fill(undefined));
-    expect([ahead(() => 1, 0), aheadLost]).toEqual([1, { any: 0, room: 0 }]);
+    expect([ahead(() => 1, 0), aheadLost, canCompare]).toEqual([1, { any: 0, room: 0 }, true]);
   });
 });
 describe('XC polar presets parity', () => {

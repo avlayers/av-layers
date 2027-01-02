@@ -56,12 +56,18 @@ interface ServerOptions {
 }
 export function connectServer({ baseUrl, fetchImpl: outside, now, memory }: ServerOptions) {
   const room = roomFor(memory);
-  const budget = createPreparationBudget(room.all);
+  /* Leave space for one wide foreground hour even during a mobile comparison. */
+  const wide = 4 * MB;
+  const budget = createPreparationBudget(room.all, { foregroundReserveBytes: wide });
   const requests = createForecastRequestScheduler({ fetchImpl: outside, budget, maxActive: AT_ONCE });
   const { fetch: fetchImpl } = requests;
   const cache = new WindDataCache(room.tiles, undefined, budget);
   return {
     api: new ForecastClient({ baseUrl, fetchImpl, budget, now, requestTimeoutMs: MAX_REQUEST_MS }),
+    /** The opening map and its neighbour together should cost at most two wide hours. */
+    get canCompare() {
+      return cache.allocatedBytes <= 2 * wide && budget.canReserve(wide, 'background');
+    },
     /** For single requests. */
     source: { baseUrl, fetchImpl, now },
     /** For XC tiles and route estimates: preserves caller foreground/background priority and shares the budget. */
