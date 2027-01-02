@@ -470,3 +470,10 @@
     transform: translateX(-50%);
   }
 }
+/* PROTOTYPE altitude row */
+.pointed:has(> .alt-row) { flex-direction: column; align-items: center; gap: 1px; }
+.pointed > .alt-vals { display: flex; align-items: center; gap: var(--wm-space-md); }
+.pointed > .alt-vals:empty { display: none; }
+.pointed > .alt-row { font-weight: 500; opacity: 0.72; font-variant-numeric: tabular-nums; }
+.pointed .alt-under { color: var(--wm-warn, #b35900); opacity: 1; }
+.pointed > .alt-vals > span { display: flex; align-items: center; gap: var(--wm-space-2xs); }
