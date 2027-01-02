@@ -205,6 +205,7 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
     connection?: { saveData?: boolean; effectiveType?: string; type?: string };
     model?: ModelId | null;
     storage?: Record<string, string>;
+    add?: Packs['add'];
   }) {
     vi.useFakeTimers();
     vi.setSystemTime(options.now);
@@ -270,7 +271,7 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
         pointSize: vi.fn(async () => 100),
         addPoint,
         estimate,
-        add: vi.fn(async () => {}),
+        add: options.add ?? vi.fn(async () => {}),
         launch: vi.fn(async () => {}),
         progress: () => null,
         remove: vi.fn(async () => {}),
@@ -705,6 +706,34 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
     expect(project).toHaveBeenCalledTimes(12);
     expect(width).toHaveBeenCalledTimes(2);
     expect(height).toHaveBeenCalledTimes(2);
+    env.fakeMap.emit('remove');
+  });
+
+  it('lets a failed Download reach the reporter, and still says Not downloaded', async () => {
+    const broken = new DOMException('The database connection is closing.', 'InvalidStateError');
+    // A plain function: a spy would handle the promise it returns.
+    const env = await mountSession({ now: Date.parse('2026-12-03T12:00:00.000Z'), packs: [], online: true, add: async () => Promise.reject(broken) });
+    const hint = vi.fn();
+    const session = env.panelMod.createPackSession({
+      root: env.root as unknown as HTMLElement, map: env.fakeMap as never, launch: () => null,
+      launches: () => ({ saved: [], recent: [] }), opened: () => {}, progress: env.progress, hint
+    });
+    session.toggle();
+    env.host.querySelector('.packs-frame')!.getBoundingClientRect = () => new env.dom.DOMRect(0, 0, 100, 100);
+    env.fakeMap.emit('moveend');
+    await vi.advanceTimersByTimeAsync(400);
+    const download = env.host.querySelector('.packs-download') as unknown as HTMLButtonElement;
+    expect(download.disabled).toBe(false);
+    const seen: unknown[] = [], vitest = process.listeners('unhandledRejection');
+    process.removeAllListeners('unhandledRejection').on('unhandledRejection', reason => void seen.push(reason));
+    try {
+      download.click();
+      await vi.waitFor(() => expect(seen).toEqual([broken]), { timeout: 1000 });
+    } finally {
+      process.removeAllListeners('unhandledRejection');
+      for (const listener of vitest) process.on('unhandledRejection', listener);
+    }
+    expect(hint).toHaveBeenCalledWith('Not downloaded');
     env.fakeMap.emit('remove');
   });
 

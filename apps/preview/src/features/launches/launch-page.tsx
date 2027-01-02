@@ -758,7 +758,8 @@ export function LaunchPage({
       <LaunchBar
         displayName={displayName} dirUrl={dirUrl} onBack={navTo(dirUrl)}
         isSaved={isSaved} sessionOnly={sessionOnly} onToggleSaved={() => {
-          if (isSaved && packsSupported()) void import('../packs/launch-offline').then(module => module.forgetLaunch(apiBaseUrl, site)).catch(() => {});
+          // A failed delete reaches the reporter; a chunk that does not load offline does not.
+          if (isSaved && packsSupported()) void import('../packs/launch-offline').then(module => module.forgetLaunch(apiBaseUrl, site), () => {});
           setStarred(!isSaved);
           onToggleSaved({ name: displayName, lat: site.lat, lon: site.lon, ...(site.own ? { own: true as const } : {}) });
         }}

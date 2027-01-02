@@ -678,7 +678,7 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
           const name = placeName(area, deps.launch);
           // Outlined and marked from the press: the worker and the first requests can take seconds on a weak connection.
           pending.value = { id, name, bounds: area, detail: [], createdAt: Date.now(), builds: [] };
-          void packs.add({ id, name, bounds: area }, saved()).then(dropped, dropped);
+          void packs.add({ id, name, bounds: area }, saved()).finally(dropped);
           // The map comes back with the area outlined and its percent at the corner: the download needs no watching.
           show(false);
         }}
