@@ -40,7 +40,7 @@ export class FramePacks {
     const bytes = sourceBytes(first) * row.length;
     if (bytes > WIND_PACK_MAX_BYTES) { start(row); return; }
     for (const pack of this.open) {
-      if (pack.root !== root || pack.cache !== reader.cache || pendingForeground(pack.pending) !== reader.foreground
+      if (pack.root !== root || isColumns(pack.tiles[0]!) !== isColumns(first) || pack.cache !== reader.cache || pendingForeground(pack.pending) !== reader.foreground
         || pack.pending.controller.signal.aborted || pack.spans.length >= WIND_PACK_MAX_SPANS
         || pack.bytes + bytes > WIND_PACK_MAX_BYTES || pack.chars + 1 + span.length > WIND_PACK_MAX_QUERY_CHARS) continue;
       const budget = reader.cache.preparationBudget;
@@ -62,6 +62,8 @@ export class FramePacks {
   }
 }
 
+/** Winds with every height. One row can be five times the tiles of the first colours, which would wait for a shared body. */
+const isColumns = (item: WindChunkTask) => item.kind === 'wind';
 /** The API verifies and bills projections against the full source span. */
 const sourceBytes = (item: WindChunkTask) => item.kind === FINE_TOP ? WIND_FINE_CELL_BYTES * WIND_FINE_TILE_SIZE ** 2 : item.bytes;
 export class UnsupportedProjection extends Error {}
@@ -335,7 +337,8 @@ export class WindTransport implements WindOwner {
     const packs = this.options.packRows;
     if (coalesce && batches.length && (pack === 'stack' || (pack === 'rows' && packs))
       && (!this.budget || scan(rawTasks, 1, bytesOf(batches) + reserve).fits)) {
-      if (packs instanceof FramePacks) for (const row of batches) packs.send(this, root, row, start);
+      // A stack of heights makes its own packs, so the first colours do not wait for it.
+      if (packs instanceof FramePacks && !stack) for (const row of batches) packs.send(this, root, row, start);
       else send(batches);
     } else for (const row of batches) start(row);
     const fills = (items: typeof tasks) => new Set(items.flatMap(item => item.entry.pending ? [item.entry.pending] : []));

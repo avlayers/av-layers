@@ -508,7 +508,7 @@ it.each(['publication-unavailable', 'publication-invalid'])('keeps shared backof
     status: 503, headers: { 'content-type': 'application/problem+json', 'retry-after': '1' }
   }));
   const options = { fetchImpl, coalesceSpans: true, packRows: new FramePacks(), retries: 0 };
-  const replies = await Promise.allSettled(['fine', 'wind'].map(kind =>
+  const replies = await Promise.allSettled(['fine', 'field-thermal-velocity'].map(kind =>
     new WindTransport(cache, undefined, options).fetchChunks(root, later(), [{ ...fine(0), kind }], signal, decode, true, 'rows')));
   expect(replies.map(reply => reply.status)).toEqual(['rejected', 'rejected']);
   expect(fetchImpl).toHaveBeenCalledOnce();
@@ -538,6 +538,22 @@ it('keeps an overlapped pack alive and promotable when the caller that started i
   expect(request).toHaveBeenCalledOnce();
   b.releaseAll();
   expect(cache.evictUnreferenced()).toBe(3 * bytes);
+});
+
+it('sends the winds of many heights apart from the smaller tiles of the first colours', async () => {
+  const cache = new WindDataCache(), signal = new AbortController().signal, options = { packRows: new FramePacks(), coalesceSpans: true };
+  const fetchImpl = fakeFetch(url => bytesResponse(new Uint8Array(url.includes('/pack?') ? 2 * bytes : bytes)));
+  const load = (tasks: ReturnType<typeof fine>[], pack: 'rows' | 'stack') =>
+    new WindTransport(cache, undefined, { ...options, fetchImpl }).fetchChunks(root, later(), tasks, signal, decode, true, pack);
+  await Promise.all([
+    load([fine(0)], 'rows'),
+    load([{ ...fine(0), kind: 'wind' }], 'rows'),
+    load([{ ...fine(0), kind: 'overview-2' }, { ...fine(9), kind: 'overview-2' }], 'stack'),
+    load([{ ...fine(0), kind: 'field-thermal-velocity' }], 'rows')
+  ]);
+  expect(fetchImpl.mock.calls.map(([url]) => String(url).slice(root.length)).sort()).toEqual([
+    '/pack?spans=fine:0,field-thermal-velocity:0', '/pack?spans=overview-2:0,overview-2:9', '/wind/0'
+  ]);
 });
 
 it('keeps different frames and priorities apart and caps each mixed response', async () => {
