@@ -2,7 +2,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Window } from 'happy-dom';
 import { heights } from '@av/tokens';
-import { SCALE_H } from '@av/charts';
 import { disposePointWindgram, renderPointWindgram, showPointPanel, type PointCompareView } from './point-windgram.ts';
 import type { ChartLaunch } from './view.ts';
 import { resolveStitchedDayWindow } from './point-view-mode.ts';
@@ -48,7 +47,7 @@ describe('Point windgram panel', () => {
       Object.defineProperty(host, 'clientWidth', { configurable: true, value: width });
       render();
       const [w, h] = sizeOf(host)!;
-      return [w, h! + heights.values + SCALE_H];
+      return [w, h! + heights.values];
     };
     expect(sized(350)).toEqual([350, 350]);
     expect(sized(900)).toEqual([900, 400]);

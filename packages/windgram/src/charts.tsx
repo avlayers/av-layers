@@ -3,7 +3,7 @@
 import { render } from 'preact';
 import { perObject } from '@av/air/cache';
 import { clamp } from '@av/air/math';
-import { AirValues, cameraAt, climbText, EDGE, GUTTER, heightText, hourRow, scaleOf, SCALE_H, sky, sounding, touchedAt, type Shown } from '@av/charts';
+import { AirValues, cameraAt, climbText, EDGE, GUTTER, heightText, scaleOf, sky, sounding, touchedAt, type Shown } from '@av/charts';
 import { dayOf, heldTo, hourOf, isInDay, nearestHour, noonOf } from '@av/feed';
 import type { Hits } from '@av/sky/svg';
 import { heights } from '@av/tokens';
@@ -66,7 +66,7 @@ type Kind = 'windgram' | 'sounding';
 /** An hour and a height in a chart. */
 interface Position { readonly t: number; readonly z: number | null }
 
-const drawnHeight = (kind: Kind, { h, shown }: ChartFrame) => h - heights.values - (kind === 'windgram' && shown.span === 1 ? SCALE_H : 0);
+const drawnHeight = ({ h }: ChartFrame) => h - heights.values;
 const isDrawn = ({ view, shown }: ChartFrame, t: number) =>
   dayOf(t) >= shown.from && dayOf(t) < shown.from + shown.span && isInDay(view.hours, hourOf(t));
 const cameraOf = perObject(({ view, shown, w }: ChartFrame) => cameraAt(view, { open: 1, shown, w, day: shown.from, hour: 0 }));
@@ -75,7 +75,7 @@ function Chart({ kind, frame, t, z, pointed, note, openDay }: {
   readonly kind: Kind; readonly frame: ChartFrame; readonly t: number; readonly z: number;
   readonly pointed: Position | null; readonly note: string | null; readonly openDay: ChartActions['openDay'];
 }) {
-  const { view, shown, w, dayLabel } = frame, h = drawnHeight(kind, frame);
+  const { view, shown, w, dayLabel } = frame, h = drawnHeight(frame);
   const at = { t: pointed?.t ?? t, z: pointed?.z ?? z };
   const isWindgram = kind === 'windgram', isOneDay = shown.span === 1;
   const hits: Hits = [];
@@ -95,7 +95,6 @@ function Chart({ kind, frame, t, z, pointed, note, openDay }: {
     <div class="wg-drawing">
       <Svg of={art.still} hits={hits} />
       {art.now && <Svg of={art.now} />}
-      {isWindgram && isOneDay && <Svg of={hourRow(view.hours, isDrawn(frame, t) ? hourOf(t) : null, w)} />}
       {camera && view.days.filter(day => day >= shown.from && day < shown.from + shown.span).map(day =>
         <button key={day} type="button" class="wg-day" aria-label={dayLabel?.(day) ?? view.dayText(day)} style={{ left: `${camera.leftOf(day)}px`, width: `${camera.wide}px` }}
           onClick={event => {
@@ -148,7 +147,7 @@ export function mountChart(kind: Kind, host: HTMLElement, statusNow: () => HTMLE
   const positionOf = (event: MouseEvent): Position | null => {
     const drawing = host.querySelector('.wg-drawing');
     if (!frame || !drawing) return null;
-    const { view, shown, w } = frame, h = drawnHeight(kind, frame), box = drawing.getBoundingClientRect();
+    const { view, shown, w } = frame, h = drawnHeight(frame), box = drawing.getBoundingClientRect();
     const scale = box.width > 0 ? w / box.width : 1, x = (event.clientX - box.left) * scale, y = (event.clientY - box.top) * scale;
     const z = y <= h ? touchedAt(view, clamp(y, 0, h), h) : null;
     if (!isWindgram) return { t: timeIn(frame), z };
