@@ -3,6 +3,7 @@ import { VectorTile, type VectorTileFeature } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
 import { WORLD, type AirZone, type Bound, type Pos } from '@av/pilot';
 import {
+  AIRSPACE_KINDS,
   ceilingHighM,
   nzLegacy,
   parseLimitKey,
@@ -86,8 +87,16 @@ function edgesOf(ring: readonly Dot[]): Dot[][] {
   return edges.filter(edge => edge.length > 1);
 }
 
+const KINDS: ReadonlySet<unknown> = new Set(AIRSPACE_KINDS);
+const TEXTS = ['id', 'c', 's', 'n', 'f', 't'] as const;
+/** The properties `scripts/airspace.ts` writes. A tile without them fails as a whole rather than lose an area unseen (a TypeError, so it is logged). */
+function propsOf({ properties: p }: VectorTileFeature): Props {
+  if (KINDS.has(p.k) && typeof p.lo === 'number' && TEXTS.every(key => typeof p[key] === 'string')) return p as Props;
+  throw new TypeError(`Airspace area ${String(p.id)} has unknown properties`);
+}
+
 function partFrom(feature: VectorTileFeature, place: (dot: Dot) => Pos): Part[] {
-  const props = feature.properties as unknown as Props;
+  const props = propsOf(feature);
   const kind = kindOf(props);
   const rings = feature
     .loadGeometry()

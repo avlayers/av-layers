@@ -204,6 +204,7 @@ const gap: Route3DSample = {
 };
 
 const data = (samples: readonly Route3DSample[]): Route3DData => ({
+  mode: 'route',
   routeKey: 'r',
   totalMetres: 1000,
   startMs: 0,

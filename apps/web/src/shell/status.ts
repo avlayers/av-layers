@@ -33,7 +33,7 @@ function xcStatus(): Status | null {
   if (shownLayer() !== 'xc') return null;
   const reading = layerReading('xc');
   if (reading.state === 'blank') {
-    if (reading.preparing) return { icon: 'clock', from: 'XC', label: 'Preparing XC for this run' };
+    if (reading.why === 'preparing') return { icon: 'clock', from: 'XC', label: 'Preparing XC for this run' };
     if (reading.why === 'offline') return { icon: 'nosignal', from: 'XC', label: 'XC unavailable offline' };
     if (reading.why === 'failed') return { icon: 'off', from: 'XC', label: 'XC not loaded' };
     return null;
