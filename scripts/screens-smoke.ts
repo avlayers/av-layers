@@ -127,8 +127,6 @@ const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
  * screen fails too, so the list stays true.
  */
 const AXE_KNOWN: readonly { readonly rule: string; readonly where: string; readonly issue: number }[] = [
-  { rule: 'color-contrast', where: '.values i', issue: 2703 },
-  { rule: 'color-contrast', where: '.r3d-pin-sub', issue: 2703 },
   ...[
     '[data-key-act^="day:"]',
     '.key',
