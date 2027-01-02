@@ -33,11 +33,13 @@ interface ZoneRowProps {
 /** Class, name and active hours. The verdict above is about the air at the place, so it is not beside the name. */
 function ZoneRow({ zone: { cls, name, hours }, children }: ZoneRowProps) {
   const active = hours.state === 'ready' ? hours.value : null;
+  const code = cls && (CODES[cls] ?? `Class ${cls}`);
   return (
     <div class="zone-row">
       {cls && (
-        <b class="zone-class" data-hold={CODES[cls] ?? `Class ${cls}`}>
-          {cls}
+        <b class="zone-class" data-hold={code}>
+          <span aria-hidden="true">{cls}</span>
+          <span class="sr-only">{code}</span>
         </b>
       )}
       <h2>{name}</h2>

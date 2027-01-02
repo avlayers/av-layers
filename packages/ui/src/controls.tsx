@@ -233,8 +233,10 @@ export function Blank({
   );
 }
 
-export const Loading = ({ label }: { readonly label: string }) => (
-  <div class="loading" role="status" aria-label={label}>
+/** A wait, said as text when it appears. `live={false}` inside a status that is always there, which screen readers follow better. */
+export const Loading = ({ label, live = true }: { readonly label: string; readonly live?: boolean }) => (
+  <div class="loading" role={live ? 'status' : undefined}>
     <i />
+    <span class="sr-only">{label}</span>
   </div>
 );

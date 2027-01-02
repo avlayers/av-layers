@@ -5,7 +5,7 @@ import { clockNow, msOf, routeRun, S } from '@av/state';
 import { readLink, writeLink } from '@av/state/link';
 import { landsAt, routeNow, routeSpeedNow } from '../src/route/flight.ts';
 import { writeBack } from '../src/shell/writeback.ts';
-import { changed, feed, find, go, has, open, pass, root, settle, tap, use } from './app.ts';
+import { changed, feed, find, go, has, open, pass, root, settle, tap, textsOf, use } from './app.ts';
 import { withRun } from './xc-crossing.ts';
 
 const COPY = '[aria-label="Copy link"]';
@@ -38,7 +38,7 @@ it('waits before offering a cold schedule, then opens the link with the same arr
   find(SEND).click();
   expect(writeText).not.toHaveBeenCalled();
   expect(share).not.toHaveBeenCalled();
-  expect(has('[aria-label="Checking XC schedule"]')).toBe(true);
+  expect(textsOf('.loading')).toContain('Checking XC schedule');
   const pickup = find('[data-act="show:pickup"]');
   pickup.focus();
   use(feed);

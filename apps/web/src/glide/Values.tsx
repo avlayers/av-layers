@@ -40,12 +40,16 @@ export function GlideValues({ now, line }: { readonly now: GlideNow; readonly li
         <WindValue format={format()} wind={windOnPath(now, here)} />
         <span data-hold="Ground speed">
           <Icon id={paneIcons.gauge} size="xs" />
+          <span class="sr-only">Ground speed </span>
           {line.hasWind ? (
             <>
               {wind(speed)} <small>{units.wind}</small>
             </>
           ) : (
-            '–'
+            <>
+              <span aria-hidden="true">–</span>
+              <span class="sr-only">unknown</span>
+            </>
           )}
         </span>
         <ZoneAt at={at} z={z} ground={ground} zones={now.zones} />

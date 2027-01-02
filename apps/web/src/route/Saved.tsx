@@ -28,7 +28,7 @@ const NewRoute = ({ points }: Pick<SavedRoute, 'points'>) => (
   <div class="route-row" data-here>
     <Svg of={thumb(points)} />
     <b>{format().distance(lengthOf(points))}</b>
-    <IconButton act="route-keep" icon="star" label="Save" size="sm" pressed={false} />
+    <IconButton act="route-keep" icon="star" label="Save" size="sm" />
   </div>
 );
 const callOf = (points: readonly Pos[], isOpen: boolean): Settled =>
@@ -52,7 +52,7 @@ function SavedRow({ route: { id, name, points, controlled }, isLoaded }: SavedRo
           <Mark kind={markOf(call)} soft={call.soft} />
         </span>
       </button>
-      <IconButton act={`route-forget:${id}`} icon="star" label={`Saved: ${name}`} word="" size="sm" pressed filled />
+      <IconButton act={`route-forget:${id}`} icon="star" label={`Saved: ${name}`} word="" size="sm" filled />
     </div>
   );
 }
