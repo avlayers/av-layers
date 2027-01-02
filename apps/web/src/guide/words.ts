@@ -8,7 +8,6 @@ import { BASE_ERROR, CHECKED, type Topic } from '@av/sky';
 import { RULES as R } from '@av/air';
 import { MIN_CHANGE } from '@av/state';
 import { CLIMB_RATE, SOUNDING_ROWS, TOP_OF_LIFT, type Entry, type SoundingRow } from '@av/charts';
-import { slopeLines } from '@av/tokens';
 import type { IconRef } from '@av/tokens/icons';
 import type { Colour } from '../map/layers.ts';
 import type { View } from './skies/paint.ts';
@@ -234,10 +233,15 @@ export const HATCHED: Entry = ['No data'];
 export const XC_HAZARD: Entry = ['XC hazard: strong wind, gusts, rain, storm or low cloud'];
 export const MEETING: Entry = ['Winds meet near the ground: rising air', 'Bold: strong. Not with GFS'];
 export const WIND = {
+  altitude: ['Top of lift, a height or the surface', "AGL: above the model's smoothed ground. MSL: above sea level"],
   speeds: 'Wind speed at each barb',
-  numbers: 'Value at that point',
-  peaks: 'Maximum and minimum in view'
-} as const;
+  numbers: 'Values across the map',
+  peaks: 'Maximum and minimum in view',
+  point: [
+    'Layer and wind at the ring or the pointer',
+    '▲ ground. MSL wind: its height AGL. Top of lift wind: the top there'
+  ]
+} as const satisfies Record<string, string | Entry>;
 export const ZONES = {
   roof: ['Class and lower limit, MSL', 'Below it: no clearance required. Tap: vertical section'],
   ground: ['From GND', 'Clearance required']
@@ -251,13 +255,11 @@ export const ZONE_KINDS = [
 ] as const;
 export const RELIEF = {
   sun: 'Light: sun position at the selected hour',
-  lines: [
-    [slopeLines.lift, 'Top of lift'],
-    [slopeLines.base, 'Cloud base'],
-    [slopeLines.freezing, 'Freezing level']
-  ],
-  stand: 'View from launch'
-} as const;
+  marks: [
+    ['wind', 'Arrows above the point: wind by height', 'Lowest: at the ground, with gusts'],
+    ['top', 'Ring: top of lift, in the colour of the climb rate', 'Wider: stronger climb. White ring: cloud base']
+  ]
+} as const satisfies { sun: string; marks: readonly (readonly [IconRef, ...Entry])[] };
 
 /* ---- accuracy ---- */
 export const ACCURACY = {
@@ -316,11 +318,21 @@ export const CONTROLS: readonly (readonly [title: string, rows: readonly Control
     [
       ['tap', 'Tap: forecast for the point. Tap its mark: close', 'Click: forecast for the point'],
       ['hold', 'Long press: forecast, also over a glide or route', 'Right click: forecast, also over a glide or route'],
+      ['move', 'Pan the map: values at the centre ring', 'Point at the map: values there'],
       ['move', 'Drag the altitude slider: wind at that altitude'],
+      ['tap', 'Tap below the slider: AGL or MSL', 'Click below the slider: AGL or MSL'],
       ['swipe', 'Swipe the legend: next layer', 'Drag the legend: next layer']
     ]
   ],
-  ['3D view', [['move', 'Drag: rotate. Two fingers: pan', 'Drag: rotate. Right button or Shift: pan']]],
+  [
+    '3D view',
+    [
+      ['move', 'Drag: rotate. Two fingers: pan and zoom', 'Drag: rotate. Right button or Shift: pan. Wheel: zoom'],
+      ['tap', 'Tap the ground: forecast there', 'Click the ground: forecast there'],
+      ['play', 'Play the day, or fly the route'],
+      ['eye', 'Camera: Orbit, Follow, Launch. Cockpit on a route']
+    ]
+  ],
   [
     'Glide and route',
     [
@@ -329,6 +341,13 @@ export const CONTROLS: readonly (readonly [title: string, rows: readonly Control
       ['swipe', 'Drag along the route profile: time, altitude, wind, climb rate'],
       ['swipe', 'Drag a value sideways: adjust'],
       [paneIcons.edit, 'Freehand route']
+    ]
+  ],
+  [
+    'Share and offline',
+    [
+      [paneIcons.share, 'Share: link with the forecast, pickup for the driver, the place in a maps app'],
+      ['save', "Download in a launch's Info, Keep offline in a route's Export, areas in Settings"]
     ]
   ]
 ];
