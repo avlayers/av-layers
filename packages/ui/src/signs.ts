@@ -1,5 +1,17 @@
-/** Icons, marks and areas without data as SVG text, for drawings and for `Svg`. Their look is in styles/signs.css. */
-import { circle, drawing, group, hatching, path, rect, type Box, type Data } from '@av/sky/svg';
+/** Icons, marks and areas without data as SVG text for drawings, and as parts for `Svg`. Their look is in styles/signs.css. */
+import {
+  circle,
+  drawing,
+  drawingParts,
+  drawingText,
+  group,
+  hatching,
+  path,
+  rect,
+  type Box,
+  type Data,
+  type DrawingParts
+} from '@av/sky/svg';
 import { iconSizes, markSizes, type IconSize, type MarkSize } from '@av/tokens';
 import { icons, type IconName, type IconRef } from '@av/tokens/icons';
 
@@ -10,12 +22,16 @@ export interface IconLook {
   readonly bold?: boolean;
   readonly filled?: boolean;
 }
+const artParts = (art: string, size: IconSize = 'md', look: IconLook = {}): DrawingParts =>
+  drawingParts('icon', { width: iconSizes[size], height: iconSizes[size], view: GRID }, art, { size, ...look });
 /** `art` has the strokes of an icon, for code that loads only its own icons. */
-export const artSvg = (art: string, size: IconSize = 'md', look: IconLook = {}): string =>
-  drawing('icon', { width: iconSizes[size], height: iconSizes[size], view: GRID }, art, { size, ...look });
+export const artSvg = (art: string, size?: IconSize, look?: IconLook): string => drawingText(artParts(art, size, look));
 /** The art of an icon, from its name or as it is. */
 const artOf = (icon: IconRef): string => (Object.hasOwn(icons, icon) ? icons[icon as IconName] : icon);
-export const iconSvg = (id: IconRef, size?: IconSize, look?: IconLook): string => artSvg(artOf(id), size, look);
+export const iconParts = (id: IconRef, size?: IconSize, look?: IconLook): DrawingParts =>
+  artParts(artOf(id), size, look);
+export const iconSvg = (id: IconRef, size?: IconSize, look?: IconLook): string =>
+  drawingText(iconParts(id, size, look));
 /** An icon in a drawing, centred on a point. It has the text colour of the drawing. */
 export function artAt(art: string, x: number, y: number, size: IconSize = 'md', data: Data = {}): string {
   const wide = iconSizes[size];
@@ -53,18 +69,20 @@ export interface MarkLook {
   readonly soft?: boolean;
 }
 const MARK_VIEW = [0, 0, 34, 34] as const;
-function markIn(place: Box, kind: MarkKind, { soft = false }: MarkLook, label?: string): string {
+function markIn(place: Box, kind: MarkKind, { soft = false }: MarkLook, label?: string): DrawingParts {
   const { ground, sign } = (soft && OUTLINES[kind]) || SHAPES[kind];
   const art = (ground && path('mark-ground', ground)) + (sign && path('mark-sign', sign));
   const sheet = { ...place, view: MARK_VIEW, label };
-  return drawing('mark', sheet, art, { verdict: kind, soft });
+  return drawingParts('mark', sheet, art, { verdict: kind, soft });
 }
-export const markSvg = (kind: MarkKind, size: MarkSize = 'md', look: MarkLook = {}, label?: string): string =>
+export const markParts = (kind: MarkKind, size: MarkSize = 'md', look: MarkLook = {}, label?: string): DrawingParts =>
   markIn({ width: markSizes[size], height: markSizes[size] }, kind, look, label);
+export const markSvg = (kind: MarkKind, size?: MarkSize, look?: MarkLook, label?: string): string =>
+  drawingText(markParts(kind, size, look, label));
 /** A mark in a drawing, centred on a point. */
 export function markAt(kind: MarkKind, x: number, y: number, size: MarkSize = 'md', look: MarkLook = {}): string {
   const wide = markSizes[size];
-  return markIn({ x: x - wide / 2, y: y - wide / 2, width: wide, height: wide }, kind, look);
+  return drawingText(markIn({ x: x - wide / 2, y: y - wide / 2, width: wide, height: wide }, kind, look));
 }
 
 /** The hatching of an area without data. */
