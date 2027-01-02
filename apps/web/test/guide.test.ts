@@ -41,6 +41,20 @@ it('opens every example of the sky at its topic', async () => {
     expect(textOf('.guide-card[data-open] .guide-read'), topic).toContain(NAMES[topic]);
   }
 });
+it('scrolls to a card once when it opens, and not when it closes or draws again', async () => {
+  await open('guide:windgram');
+  const seen = vi.spyOn(Element.prototype, 'scrollIntoView');
+  const opened = () => find('.guide-card[data-open]');
+  await go('guide-topic:inversion');
+  expect(seen.mock.contexts).toEqual([opened()]);
+  S.units = IMPERIAL;
+  await settle();
+  await go('guide-topic:inversion');
+  expect(seen).toHaveBeenCalledTimes(1);
+  await go('guide-topic:shear');
+  expect(seen.mock.contexts).toEqual([expect.anything(), opened()]);
+  expect(seen.mock.calls.map(([how]) => how)).toEqual(Array(2).fill(expect.objectContaining({ block: 'nearest' })));
+});
 it('has all quantities in the units of the pilot', async () => {
   const read = async (units: Units): Promise<string> => {
     let all = '';
