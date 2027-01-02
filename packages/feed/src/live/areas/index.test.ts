@@ -114,6 +114,20 @@ describe('offline areas from @av/packs', () => {
     ]);
     expect(calls.remove).not.toHaveBeenCalled();
   });
+  it('lets a failed download, update, retry or delete reach the page, which reports it', async () => {
+    const broken = new DOMException('The database connection is closing.', 'InvalidStateError');
+    /* plain functions: a spy would handle the promise it returns */
+    const fails = async (): Promise<void> => Promise.reject(broken);
+    const areas = areasOf({ ...session().packs, add: fails, sync: fails, remove: fails }, hostOf().host).read();
+    const [x, y] = [195_834, 129_502];
+    const reported = await unhandled(() => {
+      areas.keep('Natters', { box: [x, y, x + 50, y + 50] });
+      areas.refresh('a1');
+      areas.retry();
+      areas.drop('a2');
+    });
+    expect(reported).toEqual([broken, broken, broken, broken]);
+  });
   it('lists a kept frame as waiting until its area lists, and holds reloads while it downloads', () => {
     const { packs, change } = session();
     const { host } = hostOf();
@@ -312,3 +326,19 @@ describe('the engine chunk', () => {
     }
   });
 });
+
+/** The rejections nobody handles while `run` and what it starts settle: what the page's reporter receives. */
+async function unhandled(run: () => void): Promise<unknown[]> {
+  const seen: unknown[] = [];
+  const vitest = process.listeners('unhandledRejection');
+  const see = (reason: unknown): void => void seen.push(reason);
+  process.removeAllListeners('unhandledRejection').on('unhandledRejection', see);
+  try {
+    run();
+    await new Promise(settle => setTimeout(settle, 10));
+  } finally {
+    process.off('unhandledRejection', see);
+    for (const listener of vitest) process.on('unhandledRejection', listener);
+  }
+  return seen;
+}
