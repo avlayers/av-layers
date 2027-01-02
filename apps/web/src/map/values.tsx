@@ -57,7 +57,7 @@ function windAltitude(at: Pos, ground: number | null): ComponentChildren {
   );
 }
 /** The layer's value and the wind at `at`, and below them the ground and the altitude of the wind; null without any. */
-export function valuesAt(at: Pos): ComponentChildren {
+function valuesAt(at: Pos): ComponentChildren {
   const content = layerContent(at);
   const blow = isWindShown() ? windNow()?.(...at) : null;
   const ground = groundAt(at);

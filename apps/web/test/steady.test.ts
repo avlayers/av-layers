@@ -29,7 +29,7 @@ it('reads the values of a moving mouse at most every STEADY_MS, once more where 
     return textOf('.pointed > span');
   };
   const first = await moveTo(400);
-  const during = [];
+  const during: (string | undefined)[] = [];
   for (let x = 420; x < 560; x += 20) during.push(await moveTo(x));
   /* the next ones within STEADY_MS of the second reading keep it: the first one shows while the map can still settle */
   expect(during.slice(1, 5).every(text => text === during[0])).toBe(true);
