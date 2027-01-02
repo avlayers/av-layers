@@ -2,6 +2,7 @@
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { restore } from '@av/state/store';
 import { LOADING, ready } from '@av/feed';
+import { VIEW_KEY } from '@av/versions';
 import { writeLink } from '@av/state/link';
 import { distance, placeId, xy } from '@av/pilot';
 import { actText, clockNow, momentText, msOf, S } from '@av/state/testing';
@@ -44,6 +45,20 @@ it('leaves no pending save or storage listener on the next page', async () => {
   root.dispatchEvent(new Event('wheel'));
   await pass(500);
   expect(getItem).not.toHaveBeenCalled();
+});
+
+it('saves a page hidden before any command, and leaves its address without the link writer', async () => {
+  await open('open:elfer');
+  const setItem = vi.fn();
+  onTestFinished(writeBack(root, { getItem: () => null, setItem, removeItem: vi.fn() }));
+  const address = location.search;
+  S.map.x += 500;
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+  document.dispatchEvent(new Event('visibilitychange'));
+  hidden.mockRestore();
+  document.dispatchEvent(new Event('visibilitychange'));
+  expect(setItem).toHaveBeenCalledWith(VIEW_KEY, expect.any(String));
+  expect(location.search).toBe(address);
 });
 
 it.each(['button', 'keyboard', 'route'].flatMap(via => [true, false].map(pending => ({ via, pending }))))(
