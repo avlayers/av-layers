@@ -1,5 +1,6 @@
 /** The values of the map at a point: of its layer, the wind, and the altitudes there. Under the mouse on wide screens, at the centre on phones. */
 import type { ComponentChildren } from 'preact';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { valueOf } from '@av/feed';
 import { signed, type Pos } from '@av/pilot';
 import { polar } from '@av/air/math';
@@ -56,7 +57,7 @@ function windAltitude(at: Pos, ground: number | null): ComponentChildren {
   );
 }
 /** The layer's value and the wind at `at`, and below them the ground and the altitude of the wind; null without any. */
-export function valuesAt(at: Pos): ComponentChildren {
+function valuesAt(at: Pos): ComponentChildren {
   const content = layerContent(at);
   const blow = isWindShown() ? windNow()?.(...at) : null;
   const ground = groundAt(at);
@@ -78,4 +79,53 @@ export function valuesAt(at: Pos): ComponentChildren {
       )}
     </>
   );
+}
+/** Least time between two readings of the values of a moving point, ms: they change about as fast as a glance can read them. */
+export const STEADY_MS = 200;
+/** Where the point is on the screen moves more than this from one draw to the next, it has jumped, px: a pan moves the map under it, not the point. */
+const JUMP_PX = 48;
+/**
+ * The values at `at`, whose place on the screen is `on`, as they follow a moving point: read again at most every `STEADY_MS`, and
+ * once more where it rests. A still point, or one that jumps, reads at once. The times and places it keeps are refs written in render.
+ */
+export function useSteadyValues(at: Pos | null, on: Pos): ComponentChildren {
+  const read = useRef<{
+    readonly at: Pos;
+    readonly ms: number;
+    readonly values: ComponentChildren;
+    readonly isFirst: boolean;
+  }>();
+  const drawnOn = useRef(on);
+  /* set by the wake: timers may fire a fraction of a ms before the reading is due */
+  const woken = useRef(false);
+  const [, wake] = useState(0);
+  const ms = performance.now();
+  const last = read.current;
+  const isDue =
+    !at ||
+    !last?.values ||
+    /* the map can still settle in the frames after the values first show */
+    last.isFirst ||
+    woken.current ||
+    ms - last.ms >= STEADY_MS ||
+    (at[0] === last.at[0] && at[1] === last.at[1]) ||
+    Math.hypot(on[0] - drawnOn.current[0], on[1] - drawnOn.current[1]) > JUMP_PX;
+  drawnOn.current = on;
+  woken.current = false;
+  /* one wake for each reading held back */
+  const heldSince = isDue ? null : last!.ms;
+  useEffect(() => {
+    if (heldSince === null) return;
+    const late = setTimeout(
+      () => {
+        woken.current = true;
+        wake(n => n + 1);
+      },
+      heldSince + STEADY_MS - performance.now()
+    );
+    return () => clearTimeout(late);
+  }, [heldSince]);
+  if (!at) read.current = undefined;
+  else if (isDue) read.current = { at, ms, values: valuesAt(at), isFirst: !last?.values };
+  return read.current?.values ?? null;
 }
