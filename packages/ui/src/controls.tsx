@@ -77,15 +77,19 @@ export function Fab({
   );
 }
 
-interface IconButtonProps extends Act, IconLook {
-  readonly icon: IconRef;
-  readonly size?: IconSize;
-  readonly pressed?: boolean;
-  /** '' for none. The default is the label. */
-  readonly word?: string;
-}
-export const IconButton = ({ act, label, icon, pressed, word = label, ...look }: IconButtonProps) => (
-  <button class="icon-button" data-act={act} aria-label={spoken(word, label)} aria-pressed={pressed}>
+/** A command, or a change that stays in the view that draws the button. */
+type Press =
+  (Act & { readonly onPress?: never }) | { readonly act?: never; readonly label: string; readonly onPress: () => void };
+type IconButtonProps = Press &
+  IconLook & {
+    readonly icon: IconRef;
+    readonly size?: IconSize;
+    readonly pressed?: boolean;
+    /** '' for none. The default is the label. */
+    readonly word?: string;
+  };
+export const IconButton = ({ act, label, icon, pressed, word = label, onPress, ...look }: IconButtonProps) => (
+  <button class="icon-button" data-act={act} aria-label={spoken(word, label)} aria-pressed={pressed} onClick={onPress}>
     <Icon id={icon} size="lg" {...look} />
     <Word is={word} />
   </button>
