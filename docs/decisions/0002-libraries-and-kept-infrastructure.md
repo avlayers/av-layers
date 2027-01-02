@@ -1,6 +1,6 @@
 # 0002. Libraries for generic infrastructure, and what stays in the repository
 
-**Status:** accepted, 2026-11-24; updated 2026-12-15
+**Status:** accepted, 2026-11-24; updated 2027-01-02
 
 ## Context
 
@@ -41,6 +41,7 @@ Kept, with the gap that blocks the library:
 | Body leases (`createBoundedResponse`, `forkResponseForCache`) | Workers runtime limits | Workers accounts no response memory; one lease covers a body and both Cache API tee branches until every branch settles |
 | `matchStorageBytes`, `storeStorageBytes` | Cache API alone | Keeps the millisecond deadline and source ETag beside each entry, and checks each hit's SHA-256 so a poisoned or torn entry is refetched. The check costs about 3.6 ms per 4 MiB entry |
 | `sharedPointer` in `apps/api/src/pointer-copy.ts` | Workers Cache alone, `caches.default` | `caches.default` entries reach few isolates in a data center ([#2529](https://github.com/avlayers/av-layers/issues/2529)). A Workers Cache miss runs the loopback, often at an upper tier, so the read is hedged with R2 |
+| Browser forecast tiles and requests | `lru-cache`, MapLibre tile cache | Use the [MapLibre active and idle split](https://github.com/maplibre/maplibre-gl-js/blob/main/src/tile/tile_manager.ts) and [deck.gl byte limits](https://deck.gl/docs/api-reference/geo-layers/tile-layer). Only idle tiles are LRU candidates. Reclaim shares the same byte leases as active readers. MapLibre owns map tile IDs. A generic weighted LRU would still need a separate owner for pinned entries, lazy slots and shared fills. Keep the existing ordered Map and Set, with one idle eviction path in `WindDataCache`. |
 | `createForecastRequestScheduler` | `p-queue` | Admission is weighted by bytes and held until the body is read; the queue is bounded and promotes requests in place |
 | `readBytes` in the archive | SDK `transformToByteArray` and default `streamCollector` | Both collect the whole response. Archive reads enforce the caller’s byte limit during transfer and cap each listing at 16 MiB before XML decoding. |
 | R2 pagination in the batch and the archive | `paginateListObjectsV2` | The paginator sends each page itself, so a page cannot take the p-retry predicate and backoff every other R2 request uses; the loop also bounds pages and rejects a repeated token |

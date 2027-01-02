@@ -17,7 +17,6 @@ import { SITE_TILES } from '@av/client/site-version';
 import { launchHoursPath, runPath } from '@av/contracts/paths';
 import { MINUTE_MS } from '@av/air/math';
 import { perObject } from '@av/air/cache';
-import { isUnsent } from './network.ts';
 import type { LaunchTile } from '@av/contracts/launch-file';
 
 /** A map tile is optional. Give it two slow mobile round trips before yielding to the point routes. */
@@ -38,7 +37,7 @@ function roomFor(memory: number): Room {
 
 /** The client of the forecast API, with the launch files. */
 export class ForecastClient extends ApiClient {
-  /** An unpublished file is missing for the whole build. A tile with too many launches stays absent. */
+  /** Only a missing route or a structurally absent tile applies across hours. The request cache retries each pending hour. */
   readonly #availability = perObject<PinnedBuild, { retryAt: number; missing: Set<string> }>(() => ({
     retryAt: 0,
     missing: new Set()
@@ -70,10 +69,11 @@ export class ForecastClient extends ApiClient {
       assertNotExpired(manifest.expiresAt, this.now());
       return rows;
     } catch (error) {
-      if (signal.aborted || isUnsent(error)) throw error;
+      /* A refused optional fetch yields to the point reader without restarting its deadline. */
+      if (signal.aborted) throw error;
       if (error instanceof ApiError && error.status === 404) {
         if (error.code === 'no-launches') available.missing.add(tile);
-        else available.retryAt = this.now() + MINUTE_MS;
+        else if (error.code === 'not-found') available.retryAt = this.now() + MINUTE_MS;
       }
       return null;
     }

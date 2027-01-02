@@ -1,7 +1,7 @@
 /** The cache of requests and the queue of the client together: a wide map needs more tiles at once than the client takes. */
 import { expect, it, vi } from 'vitest';
 import { fixturePointSample, fixtureProfileBuild, fixtureProfileResponse } from '~tests/client-point-fixture';
-import { pointSelection } from '@av/client';
+import { ForecastCapacityError, pointSelection } from '@av/client';
 import { SITE_TILES } from '@av/client/site-version';
 import { LAUNCH_TILE_BYTES } from '@av/contracts/launch-file';
 import { buildOf, CYCLE } from '../../test/served.ts';
@@ -109,12 +109,33 @@ it('gives a stalled optional tile a short deadline and preserves cancellation', 
   }
 });
 
-it('checks an unpublished build once a minute and caches a missing tile across hours', async () => {
+it('yields to point reads when the shared queue refuses an optional tile', async () => {
+  const fetchImpl = vi.fn<typeof fetch>().mockRejectedValue(new ForecastCapacityError('queue-full', 'Full'));
+  const client = new ForecastClient({ baseUrl: API, fetchImpl, now: () => NOW });
+  expect(
+    await client.launchHours(BUILD, 'f001', 247, 163, new AbortController().signal, { priority: 'foreground' })
+  ).toBeNull();
+  expect(fetchImpl).toHaveBeenCalledOnce();
+});
+
+it('keeps other tiles and hours available during partial publication', async () => {
+  const fetchImpl = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ title: 'launches-not-ready' }, { status: 404 }))
+    .mockResolvedValueOnce(Response.json(launchResponse()));
+  const client = new ForecastClient({ baseUrl: API, fetchImpl, now: () => NOW });
+  const load = (x: number, frame: string) =>
+    client.launchHours(BUILD, frame, x, 163, new AbortController().signal, { priority: 'foreground' });
+  expect(await load(248, 'f002')).toBeNull();
+  expect(await load(247, 'f001')).toEqual(launchResponse().rows);
+});
+
+it('checks an unsupported route once a minute and caches a missing tile across hours', async () => {
   let now = NOW;
   const missing = (title: string) => Response.json({ title }, { status: 404 });
   const fetchImpl = vi
     .fn<typeof fetch>()
-    .mockResolvedValueOnce(missing('launches-not-ready'))
+    .mockResolvedValueOnce(missing('not-found'))
     .mockResolvedValueOnce(missing('no-launches'))
     .mockResolvedValueOnce(Response.json(launchResponse()));
   const client = new ForecastClient({ baseUrl: API, fetchImpl, now: () => now });

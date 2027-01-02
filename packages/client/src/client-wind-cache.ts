@@ -96,16 +96,23 @@ export class WindDataCache {
   }
 
   private registerReclaim(budget: PreparationBudget): void {
-    budget.onReclaim(needed => {
-      let freed = 0;
-      for (const entry of this.entries) {
-        if (freed >= needed) break;
-        if (!entry.references && !entry.pending && entry.bytes.length) {
-          freed += entry.bytes.length;
-          this.remove(entry);
-        }
-      }
-    });
+    budget.onReclaim(needed => this.trimIdle(this.bytes - needed));
+  }
+
+  /** Oldest idle entries first. Shared budget pressure asks only for bytes, so leave empty slots alone. */
+  private trimIdle(maxBytes: number, maxEntries?: number): boolean {
+    const fits = () => this.bytes <= maxBytes && (maxEntries === undefined || this.entries.size <= maxEntries);
+    if (fits()) return true;
+    for (const entry of this.entries) {
+      if (entry.references || entry.pending || (maxEntries === undefined && !entry.bytes.length)) continue;
+      this.remove(entry);
+      if (fits()) return true;
+    }
+    return false;
+  }
+
+  private makeRoom(bytes: number, slots = 0): void {
+    if (!this.trimIdle(this.budgetBytes - bytes, this.entryLimit - slots)) throw new WindCapacityError(undefined, 'numeric');
   }
 
   get allocatedBytes(): number {
@@ -303,11 +310,7 @@ export class WindDataCache {
         }
       }
     }
-    for (const e of this.entries) {
-      if ((lazy || this.bytes + limit <= this.budgetBytes) && this.entries.size < this.entryLimit) break;
-      if (!e.references && !e.pending) this.remove(e);
-    }
-    if ((!lazy && this.bytes + limit > this.budgetBytes) || this.entries.size >= this.entryLimit) throw new WindCapacityError(undefined, 'numeric');
+    this.makeRoom(lazy ? 0 : limit, 1);
     const entry: CachedBytes = { cache: this, url, bytes: new Uint8Array(0), capacity: limit, used: null, references: 1, owners: new Set(), expiresAt };
     this.entries.add(entry); this.byUrl.set(url, [...this.byUrl.get(url) ?? [], entry]);
     try { if (!lazy) this.allocate(entry, foreground); } catch (error) { this.remove(entry); throw error; }
@@ -317,11 +320,7 @@ export class WindDataCache {
   allocate(entry: CachedBytes, foreground: boolean): void {
     if (entry.bytes.length === entry.capacity) return;
     const limit = entry.capacity;
-    for (const e of this.entries) {
-      if (this.bytes + limit <= this.budgetBytes) break;
-      if (!e.references && !e.pending) this.remove(e);
-    }
-    if (this.bytes + limit > this.budgetBytes) throw new WindCapacityError(undefined, 'numeric');
+    this.makeRoom(limit);
     const lease = this.reserveBudget('wind-numeric', limit, foreground);
     let bytes: Uint8Array;
     try { bytes = new Uint8Array(limit); } catch (error) { lease?.release(); throw error; }
@@ -345,9 +344,9 @@ export class WindDataCache {
 
   /** Drop validated entries no owner references and return the freed bytes. */
   evictUnreferenced(): number {
-    let freed = 0;
-    for (const entry of [...this.entries]) if (!entry.references && !entry.pending) { freed += entry.bytes.length; this.remove(entry); }
-    return freed;
+    const before = this.bytes;
+    this.trimIdle(0, 0);
+    return before - this.bytes;
   }
 
   clear(): void {
@@ -356,7 +355,8 @@ export class WindDataCache {
     this.failures.clear();
     this.spanFailures = 0;
     this.rev++;
-    for (const e of this.entries) { e.expiresAt = 0; if (!e.references && !e.pending) this.remove(e); }
+    for (const entry of this.entries) entry.expiresAt = 0;
+    this.evictUnreferenced();
   }
 
   private remove(entry: CachedBytes): void {

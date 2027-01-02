@@ -141,14 +141,14 @@ export function mapScrub(wait: number, notify: () => void) {
 /** Grace against trimming, ms. Hidden answers still yield to memory pressure. */
 const KEEP_MS = 30_000;
 
-/** Cancel unused loads. Trim completed answers oldest first, charging only ready values for weighted kinds. */
+/** Cancel unused loads. Trim completed answers oldest first, charging at least one slot for every entry. */
 export function trimInactive(
   { entries, max, weight }: Kind,
   draw: { at: number; pass: number; now: number },
   needed: (entry: Entry) => boolean,
   remove: (key: string) => void
 ): void {
-  const cost = ({ reading }: Entry) => (weight && reading.state === 'ready' ? weight(reading.value) : 0);
+  const cost = ({ reading }: Entry) => (weight && reading.state === 'ready' ? Math.max(1, weight(reading.value)) : 1);
   let used = 0;
   if (weight) for (const entry of entries.values()) used += cost(entry);
   for (const [key, entry] of [...entries]) {
