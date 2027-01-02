@@ -12,6 +12,7 @@ import { apiBaseUrl } from '../../app/services';
 import { browserPacks, type BrowserPacks } from './browser-packs';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
 import { Glyph } from '../../ui/glyphs';
+import { Guard } from '../../ui/guard';
 import type { maplibregl } from '../map/map-controller';
 import { modelLabel } from '../controls/topbar-model';
 import { iosBrowserTab, keepNoted } from '@av/packs/keep';
@@ -574,7 +575,7 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
   const stopMarks = effect(() => {
     void clock.value;
     const state = packs.state.value, now = Date.now(), served = servedBuilds(state.packs, now);
-    render(<>{areas().map(pack => <Mark key={pack.id} pack={pack} state={state} pending={pack === pending.value} now={now} served={served} place={place} onRetry={() => retry(pack.id)} />)}</>, marks);
+    render(<Guard onFail={() => {}}>{areas().map(pack => <Mark key={pack.id} pack={pack} state={state} pending={pack === pending.value} now={now} served={served} place={place} onRetry={() => retry(pack.id)} />)}</Guard>, marks);
   });
 
   let drawn: readonly Pack[] | null = null, drawnModel: ModelId | null = null, drawnClock = -1;
@@ -653,7 +654,8 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
         iosHinted = true;
         deps.hint('Add to Home Screen');
       }
-      render(<Panel packs={packs} tab={tab} pin={pin} deps={deps} onPolicy={catchUp} bounds={bounds} bytes={bytes} stale={stale} kept={kept} listOpen={listOpen} picked={picked} clock={clock} onFrame={measure}
+      // A panel that throws closes; deferred, since closing unmounts this root mid-render.
+      render(<Guard onFail={() => queueMicrotask(() => { show(false); deps.hint("Couldn't load: try again"); })}><Panel packs={packs} tab={tab} pin={pin} deps={deps} onPolicy={catchUp} bounds={bounds} bytes={bytes} stale={stale} kept={kept} listOpen={listOpen} picked={picked} clock={clock} onFrame={measure}
         onDownload={() => {
           const area = bounds.value, id = crypto.randomUUID();
           if (!area) return;
@@ -669,7 +671,7 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
         }}
         onDelete={pack => { deleted.add(pack.id); if (pending.value?.id === pack.id) pending.value = null; if (kept.value?.id === pack.id) kept.value = null; if (picked.value === pack.id) picked.value = null; void packs.remove(pack.id); }}
         onClose={() => show(false)} onRetry={retry}
-        onFly={pack => { picked.value = pack.id; const [west, south, east, north] = pack.bounds; map.fitBounds([[west, south], [east < west ? east + 360 : east, north]], { padding: 40, duration: 500 }); }} />, host);
+        onFly={pack => { picked.value = pack.id; const [west, south, east, north] = pack.bounds; map.fitBounds([[west, south], [east < west ? east + 360 : east, north]], { padding: 40, duration: 500 }); }} /></Guard>, host);
       map.on('movestart', invalidate);
       map.on('moveend', measure);
       draw(); // The panel measured its frame as it drew.
