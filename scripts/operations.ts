@@ -149,7 +149,8 @@ export async function withTilesSecrets<T>(
     rmSync(dir, { recursive: true, force: true });
   }
 }
-export const PAGES_VERIFICATION_PATHS = ['/', '/launches', '/v2/'] as const;
+/** `/v1/` is v1 once v2 is in front; before that it redirects to `/`. */
+export const PAGES_VERIFICATION_PATHS = ['/', '/launches', '/v1/', '/v2/'] as const;
 /** Cloudflare Pages per-deployment file limit (https://developers.cloudflare.com/pages/platform/limits/#files). */
 export const PAGES_MAX_FILES = 20_000;
 /** Number of prior releases whose hashed `/assets/*` files are copied into the new Pages upload. */

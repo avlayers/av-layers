@@ -161,7 +161,7 @@ deploys, unless production already serves its commit or a later one.
    changed the API; forecast builds and this supersede check also read the site's marker. A
    dashboard edit of the Worker lasts until the next release that changes the API.
 5. The live app is checked against the new API when it passed step 3.
-6. The upload is staged to the `prewarm` preview branch and checked (`/`, `/launches`, `/v2/`
+6. The upload is staged to the `prewarm` preview branch and checked (`/`, `/launches`, `/v1/`, `/v2/`
    and every chunk their modules reference) so all content-hashed files exist at the edge before
    production switches. Pages is then promoted to `main` and checked again while a 1 s poller
    watches `/` and `/v2/` and their `/assets/*` files through the switch. A failure restores

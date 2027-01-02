@@ -1,7 +1,7 @@
 # `@av/preview`
 
-The web app in front (v1): the forecast map with its routes, glides and offline areas,
-and a page for every launch. [v2](../web/README.md) replaces it at
+The earlier web app (v1) at `/v1/`: the forecast map with its routes, glides and offline areas,
+and a page for every launch at `/launches`. [v2](../web/README.md) replaced it at `/` in
 [the swap](../../docs/swap.md).
 
 ```sh

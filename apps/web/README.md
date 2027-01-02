@@ -1,8 +1,8 @@
 # `@av/web`
 
 The redesigned web app (v2): a map, a time bar, and one pane for launches,
-glides, routes, airspace and layers. It is deployed with
-[v1](../preview/README.md) until [the swap](../../docs/swap.md).
+glides, routes, airspace and layers. It is at `/` since
+[the swap](../../docs/swap.md), with [v1](../preview/README.md) at `/v1/`.
 [Journeys](../../docs/journeys.md) has the taps from each question of a pilot to
 its answer.
 
