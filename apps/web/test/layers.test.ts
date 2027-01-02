@@ -310,7 +310,7 @@ it('the models fold tells loading and failed models from no models, and retries 
   const shows = async (runs: Feed['runs']): Promise<readonly (string | null)[]> => {
     use({ ...changed({ runs }), retry });
     await settle();
-    return [nameOf('.layers .loading'), ...textsOf('.layers .blank')];
+    return [textOf('.layers .loading') ?? null, ...textsOf('.layers .blank')];
   };
   expect(await shows(() => LOADING)).toEqual(['Loading']);
   expect(await shows(() => blank('failed'))).toEqual([null, 'Not loaded']);

@@ -26,12 +26,14 @@ import {
   open,
   pass,
   press,
+  root,
   setLine,
   settle,
   textOf,
   use,
   withHours
 } from './app.ts';
+import { faults } from './faults.ts';
 import { finger } from './hand.ts';
 import { calm, calmWeek, fly, STORM } from './weather.ts';
 
@@ -116,6 +118,7 @@ describe('the wing', () => {
     const heights = [0.1, 0.5, 0.9].map(share => passingAt(routeNow()!, stretch.metres + share * stretch.length).z!);
     expect(z).toBeGreaterThanOrEqual(Math.max(...heights));
     expect(find('.values em').dataset['verdict']).toBe('care');
+    expect(faults(root)).toEqual([]);
   });
   it('moves with the arrow keys, and along the line on the map', async () => {
     await fly();

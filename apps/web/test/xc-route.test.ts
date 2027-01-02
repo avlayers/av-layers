@@ -146,7 +146,7 @@ describe('XC route finder in Route pane', () => {
     resize(PHONE);
     await open('route', 'route-page:xc');
     await putFeed({ xcRoutes: () => LOADING });
-    expect(has('[aria-label="Finding XC routes"]')).toBe(true);
+    expect(textOf('.picture-wait .loading')).toBe('Finding XC routes');
     await putFeed({ xcRoutes: () => blank('offline') });
     expect(textOf('.wave-blank')).toContain('No signal');
     await putFeed({ xcRoutes: () => blank('failed') });
@@ -420,7 +420,7 @@ describe('XC route finder in Route pane', () => {
       eq([starts, xcSpy.mock.calls.every(([o]) => o.lat === spot.lat)], [[], true]);
       vi.clearAllMocks();
       await panTo(far, 8);
-      eq([has('[aria-label="Finding XC routes"]'), xcSpy.mock.calls.length, relSpy.mock.calls.length], [true, 0, 0]);
+      eq([has('.picture-wait .loading'), xcSpy.mock.calls.length, relSpy.mock.calls.length], [true, 0, 0]);
     } finally {
       Reflect.deleteProperty(stage, 'busy');
       stage.redraw();

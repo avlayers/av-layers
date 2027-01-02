@@ -33,6 +33,7 @@ export function ZoneAt({ at, z, ground, zones, isWarning = false }: ZoneAtProps)
       <button data-act={`zone:${zone.id};${placeText(at)}`} data-hold={zone.name}>
         {zoneWords(format(), zone, limits, limits[0] <= ground)}, {format().rise(Math.abs(inside))}{' '}
         {inside > 0 ? 'inside' : side}
+        <span class="sr-only">, {zone.name}</span>
       </button>
     </em>
   );

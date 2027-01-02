@@ -338,12 +338,14 @@ it('shows at once which button waits for its code', async () => {
   const button = find('[data-act="show:search"]');
   button.dataset['act'] = 'slow';
   const isBusy = (): boolean => 'busy' in button.dataset;
+  /* a status that is there before the wait, so screen readers say it */
+  const region = find('.app > [role=status]:last-child');
   await tap('[data-act=slow]');
-  expect(isBusy()).toBe(true);
+  expect([isBusy(), region.isConnected, region.textContent]).toEqual([true, true, 'Loading']);
   await tap('[data-act=play]');
   expect([isBusy(), findAll('[data-busy]').length]).toEqual([true, 1]);
   arrive();
   await settle();
-  expect(isBusy()).toBe(false);
+  expect([isBusy(), region.textContent]).toEqual([false, '']);
   button.dataset['act'] = 'show:search';
 });

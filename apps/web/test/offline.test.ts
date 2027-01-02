@@ -143,7 +143,7 @@ describe('the offline page', () => {
     const page = async (reading: Reading<Areas>) => {
       use(changed({ savesAreas: true, areas: () => reading }, fullFeed));
       await open('show:offline');
-      return nameOf('.page [data-scroll] [aria-label]');
+      return nameOf('.page [data-scroll] [aria-label]') ?? textOf('.page [data-scroll] .loading') ?? null;
     };
     expect([await page(blank('failed')), await page(LOADING)]).toEqual([
       "Couldn't read offline areas. Retry",

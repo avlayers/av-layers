@@ -232,10 +232,10 @@ describe('the cut through the airspace', () => {
     expect(textOf('.zone-row h2')).toBe('Over');
     inZones([zone(), zone({ id: 'two', cls: 'E', floor: fromGround(900) })]);
     await openCut('two');
-    const classes = [textOf('.zone-class')];
+    const classes = [textOf('.zone-class [aria-hidden]')];
     for (const _ of [1, 2]) {
       await go('zone-next:1');
-      classes.push(textOf('.zone-class'));
+      classes.push(textOf('.zone-class [aria-hidden]'));
     }
     expect(classes).toEqual(['E', 'D', 'E']);
   });

@@ -163,7 +163,9 @@ async function draw(app: Demo, action: string | Start): Promise<string | null> {
       if (
         !draws ||
         draws !== previous ||
-        root.querySelector('.app > .loading, .page > .loading, .picture-wait > .loading')
+        root.querySelector(
+          '.app > .loading, .app > [role=status] > .loading, .page > .loading, .picture-wait > .loading'
+        )
       )
         continue;
       if (before !== null && JSON.stringify(app.S) === before) continue;
