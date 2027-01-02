@@ -1744,6 +1744,7 @@ The API serves its [OpenAPI document](reference/openapi.json) at `/openapi.json`
 - `GET /v1/models/{model}/runs/{buildId}/data/{frame}`.
 - `GET /v1/models/{model}/runs/{buildId}/data/{frame}/pack`.
 - `GET /v1/models/{model}/runs/{buildId}/data/{frame}/{kind}/{tile}`.
+- `GET /v1/models/{model}/runs/{buildId}/launch-hours/{sites}/{frame}/{x}/{y}`.
 - `GET /v1/models/{model}/runs/{buildId}/launches/{z}/{x}/{y}`.
 - `GET /v1/models/{model}/runs/{buildId}/profile`.
 - `GET /v1/models/{model}/runs/{buildId}/provenance`.

@@ -28,7 +28,7 @@ interface CachedDonorFrame {
   profile: NativeProfile;
   derived: Record<string, unknown>;
 }
-const PROFILE_DIAGNOSTIC_VERSION = 'profile-v7';
+export const PROFILE_DIAGNOSTIC_VERSION = 'profile-v7';
 const PROFILE_CACHE_ENTRIES = 64;
 const donorProfiles = new WeakMap<R2Bucket, ByteCache<string, Uint8Array>>();
 function decodeDonorFrames(bytes: Uint8Array, expectedFrames: number): CachedDonorFrame[] | undefined {
@@ -40,61 +40,51 @@ function decodeDonorFrames(bytes: Uint8Array, expectedFrames: number): CachedDon
   }
 }
 const NATIVE_SOARING_METHOD_VERSION = /^native-soaring(?:-[a-z0-9-]+)?-v(\d+)$/;
-function usesStoredCloudFlags(m: ManifestV5): boolean {
+export function usesStoredCloudFlags(m: ManifestV5): boolean {
   const layer = m.descriptors.layers['thermal-velocity'];
   const match = NATIVE_SOARING_METHOD_VERSION.exec(layer?.methodId ?? '');
   return !!layer?.supportsLiftFlags && match !== null && Number(match[1]) >= 3;
 }
 
-function buildDonorFrames(
-  frames: Readonly<ManifestV5['frames']>,
-  values: Map<string, Record<string, unknown>>,
-  allValues: Map<string, Record<string, { value: number | null; status: string; support: number }>>,
-  columns: Map<string, NativeProfile>,
-  storedCloudFlags: boolean
-): CachedDonorFrame[] {
-  return frames.map(frame => {
-    const column = columns.get(frame.id)!, fields = values.get(frame.id)!, fullFields = allValues.get(frame.id)!;
-    const value = (layer: LayerId): number | null => {
-      const sample = fullFields[layer];
-      return sample?.status === 'valid' ? sample.value : null;
-    };
-    const native = { terrainM: column.modelTerrainM ?? NaN, surfacePressureHpa: column.surfacePressureHpa, surfaceTemperatureC: value('sfc-temp-c') ?? NaN,
-      surfaceDewPointC: value('sfc-dewpoint-c'), pblHeightM: value('pbl-height-agl'),
-      wind10mU: value('wind-10m-u'), wind10mV: value('wind-10m-v'),
-      levels: column.levels.map(level => ({ ...level, heightM: level.heightM ?? NaN, temperatureC: level.temperatureC ?? NaN,
-        dewPointC: Number.isFinite(level.dewPointC) ? level.dewPointC : null,
-        uMps: level.uWindMps, vMps: level.vWindMps })) };
-    const storedTopM = value('thermal-top-msl'), terrainM = column.modelTerrainM, thermalVelocityMps = value('thermal-velocity');
-    // V1 stores whole-metre terrain alongside the Float32 scalar top.
-    const thermalTopM = storedTopM !== null && terrainM !== null && Math.round(storedTopM) === terrainM && (storedTopM < terrainM || (thermalVelocityMps ?? 0) <= 0)
-      ? terrainM : storedTopM;
-    const hasConvectiveTop = thermalTopM !== null && terrainM !== null && (thermalTopM > terrainM || (thermalTopM === terrainM && (thermalVelocityMps ?? 0) > 0));
-    const layerTop = terrainM === null ? null : hasConvectiveTop ? thermalTopM
-      : native.pblHeightM !== null && native.pblHeightM >= 0 ? terrainM + native.pblHeightM : thermalTopM === terrainM ? terrainM : null;
-    const thermalTopRhPercent = thermalTopM !== null && terrainM !== null && thermalTopM >= terrainM
-      ? nativeColumnHumidityAtHeight(native, thermalTopM) : null;
-    const cloud = nativeColumnCloudDiagnostics(native, layerTop), wind = nativeColumnWindAtHeight(native, layerTop);
-    const derived = deriveSoaringViews({ terrainM, thermalTopM, thermalVelocityMps,
-      thermalTopRhPercent, surfaceLclM: value('surface-lcl-msl'), mixedLayerLclM: cloud.mixedLayerLclM,
-      effectiveCloudLimitM: cloud.effectiveCloudLimitM, wind10mU: native.wind10mU, wind10mV: native.wind10mV,
-      blMeanWindU: value('bl-mean-wind-u'), blMeanWindV: value('bl-mean-wind-v'), blTopWindU: wind.blTopWindU, blTopWindV: wind.blTopWindV });
-    const thermalVelocity = fullFields['thermal-velocity'];
-    const flag = (recomputed: boolean | null, bit: number): boolean | null =>
-      recomputed !== null || (thermalVelocity!.support & bit) !== 0 ? (thermalVelocity!.support & bit) !== 0 : null;
-    const cloudFlags = storedCloudFlags && thermalVelocity?.status === 'valid'
-      ? {
-          cumulus: flag(derived.cumulus, SUPPORT_CUMULUS),
-          overdeveloped: flag(derived.overdeveloped, SUPPORT_OVERDEVELOPED),
-          cloudCapped: flag(derived.cloudCapped, SUPPORT_CLOUD_CAPPED)
-        }
-      : {};
-    return {
-      layers: fields,
-      profile: column,
-      derived: { ...derived, ...cloudFlags, mixedLayerLclM: cloud.mixedLayerLclM, effectiveCloudLimitM: cloud.effectiveCloudLimitM }
-    };
-  });
+type ProfileFields = Record<string, { value: number | null; status: string; support: number }>;
+
+/** All diagnostics use the donor's fields, before any launch sampling. */
+export function deriveProfile(column: NativeProfile, fullFields: ProfileFields, storedCloudFlags: boolean) {
+  const value = (layer: LayerId): number | null => {
+    const sample = fullFields[layer];
+    return sample?.status === 'valid' ? sample.value : null;
+  };
+  const native = { terrainM: column.modelTerrainM ?? NaN, surfacePressureHpa: column.surfacePressureHpa, surfaceTemperatureC: value('sfc-temp-c') ?? NaN,
+    surfaceDewPointC: value('sfc-dewpoint-c'), pblHeightM: value('pbl-height-agl'),
+    wind10mU: value('wind-10m-u'), wind10mV: value('wind-10m-v'),
+    levels: column.levels.map(level => ({ ...level, heightM: level.heightM ?? NaN, temperatureC: level.temperatureC ?? NaN,
+      dewPointC: Number.isFinite(level.dewPointC) ? level.dewPointC : null,
+      uMps: level.uWindMps, vMps: level.vWindMps })) };
+  const storedTopM = value('thermal-top-msl'), terrainM = column.modelTerrainM, thermalVelocityMps = value('thermal-velocity');
+  // V1 stores whole-metre terrain alongside the Float32 scalar top.
+  const thermalTopM = storedTopM !== null && terrainM !== null && Math.round(storedTopM) === terrainM && (storedTopM < terrainM || (thermalVelocityMps ?? 0) <= 0)
+    ? terrainM : storedTopM;
+  const hasConvectiveTop = thermalTopM !== null && terrainM !== null && (thermalTopM > terrainM || (thermalTopM === terrainM && (thermalVelocityMps ?? 0) > 0));
+  const layerTop = terrainM === null ? null : hasConvectiveTop ? thermalTopM
+    : native.pblHeightM !== null && native.pblHeightM >= 0 ? terrainM + native.pblHeightM : thermalTopM === terrainM ? terrainM : null;
+  const thermalTopRhPercent = thermalTopM !== null && terrainM !== null && thermalTopM >= terrainM
+    ? nativeColumnHumidityAtHeight(native, thermalTopM) : null;
+  const cloud = nativeColumnCloudDiagnostics(native, layerTop), wind = nativeColumnWindAtHeight(native, layerTop);
+  const derived = deriveSoaringViews({ terrainM, thermalTopM, thermalVelocityMps,
+    thermalTopRhPercent, surfaceLclM: value('surface-lcl-msl'), mixedLayerLclM: cloud.mixedLayerLclM,
+    effectiveCloudLimitM: cloud.effectiveCloudLimitM, wind10mU: native.wind10mU, wind10mV: native.wind10mV,
+    blMeanWindU: value('bl-mean-wind-u'), blMeanWindV: value('bl-mean-wind-v'), blTopWindU: wind.blTopWindU, blTopWindV: wind.blTopWindV });
+  const thermalVelocity = fullFields['thermal-velocity'];
+  const flag = (recomputed: boolean | null, bit: number): boolean | null =>
+    recomputed !== null || (thermalVelocity!.support & bit) !== 0 ? (thermalVelocity!.support & bit) !== 0 : null;
+  const cloudFlags = storedCloudFlags && thermalVelocity?.status === 'valid'
+    ? {
+        cumulus: flag(derived.cumulus, SUPPORT_CUMULUS),
+        overdeveloped: flag(derived.overdeveloped, SUPPORT_OVERDEVELOPED),
+        cloudCapped: flag(derived.cloudCapped, SUPPORT_CLOUD_CAPPED)
+      }
+    : {};
+  return { ...derived, ...cloudFlags, mixedLayerLclM: cloud.mixedLayerLclM, effectiveCloudLimitM: cloud.effectiveCloudLimitM };
 }
 
 async function readDonorFrames(
@@ -106,7 +96,7 @@ async function readDonorFrames(
   const profiles = surface.profiles!;
   const storedCloudFlags = plan !== null && plan.contributors.length === 1 && usesStoredCloudFlags(m);
   const readLayers = surface.layers.filter(layer => layers.includes(layer) || PROFILE_DERIVED_LAYERS.includes(layer));
-  const values = new Map<string, Record<string, unknown>>(), allValues = new Map<string, Record<string, { value: number | null; status: string; support: number }>>(), columns = new Map<string, NativeProfile>(), jobs: ReadJob[] = [];
+  const values = new Map<string, Record<string, unknown>>(), allValues = new Map<string, ProfileFields>(), columns = new Map<string, NativeProfile>(), jobs: ReadJob[] = [];
   for (const frame of frames) {
     values.set(frame.id, Object.fromEntries(layers.map(layer => [layer, { value: null, status: 'outside-domain', support: 0, interpolated: false, surfaceId: surface.id }])));
     allValues.set(frame.id, {});
@@ -155,7 +145,10 @@ async function readDonorFrames(
     const reads = MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST - (hasFineTerrain ? 1 : 0);
     await readPackedRanges(bucket, ctx, signal, m.expiresAt, 'profile', jobs, (job, bytes) => job.apply(bytes), MAX_SAMPLE_RANGE_BYTES, reads);
   }
-  return buildDonorFrames(frames, values, allValues, columns, storedCloudFlags);
+  return frames.map(({ id }) => {
+    const profile = columns.get(id)!;
+    return { layers: values.get(id)!, profile, derived: deriveProfile(profile, allValues.get(id)!, storedCloudFlags) };
+  });
 }
 
 export async function serveProfile(

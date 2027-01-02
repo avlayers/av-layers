@@ -93,3 +93,15 @@ export const profileResponseSchema = /* @__PURE__ */ (() => {
 
 export type MultiPointSampleResponse = z.infer<typeof multiPointSampleResponseSchema>;
 export type ProfileResponse = z.infer<typeof profileResponseSchema>;
+
+/** One frame's full profiles with the launch samples already applied, ParaglidingEarth rows first. */
+export const launchHoursResponseSchema = /* @__PURE__ */ (() => {
+  const { model, buildId, lat, lon, frames } = profileResponseSchema.shape;
+  const row = z.strictObject({ lat, lon, point: frames.def.element });
+  return z.strictObject({
+    model, buildId, sites: z.string(), frame: z.string(),
+    pge: z.number().check(z.int(), z.nonnegative()),
+    rows: z.array(row).check(z.minLength(1), z.maxLength(MAX_SAMPLE_POINTS))
+  }).check(z.refine(({ pge, rows }) => pge <= rows.length));
+})();
+export type LaunchHoursResponse = z.infer<typeof launchHoursResponseSchema>;

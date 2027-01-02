@@ -41,8 +41,8 @@ export const isMissedTerrain = ({ status, headers }: Response): boolean => statu
 const LIST = /\/v1\/catalog$/;
 /** Tiles of the map. An answer can be put together without some of them. */
 const TILE = /\/data\//;
-/** Optional XC tiles of a run. A missing tile degrades to coarse or offline without tripping the connection state. */
-const XC_TILE = /\/xc\//;
+/** A missing optional tile degrades to the ordinary data source without tripping the connection state. */
+const OPTIONAL_TILE = /\/(xc|launch-hours)\//;
 /** Launch tiles of a run. A missing one is read again later (it throws), but says nothing about the connection: an area stores only some. */
 const LAUNCH_TILE = /\/launches\/\d+\//;
 /** The app counts as offline after this number of requests in a row without a response. */
@@ -82,7 +82,7 @@ export function connectNetwork({ fetchImpl, api, onChange }: NetworkOptions): Ne
   };
   /** Neither the phone nor the server has an answer. */
   const miss = (url: string): Response => {
-    if (XC_TILE.test(url)) return new Response(null, { status: 404, headers: { [MISS_HEADER]: '1' } });
+    if (OPTIONAL_TILE.test(url)) return new Response(null, { status: 404, headers: { [MISS_HEADER]: '1' } });
     if (!LAUNCH_TILE.test(url)) count(lostInARow + 1);
     if (!TILE.test(url)) throw new NoResponse('Not on the phone');
     missed++;
@@ -108,7 +108,8 @@ export function connectNetwork({ fetchImpl, api, onChange }: NetworkOptions): Ne
         const lost = error instanceof TypeError ? new NoResponse(error.message, { cause: error }) : error;
         const isLost = isNoResponse(lost);
         if (!isStored || !isLost) {
-          if (isApi && isLost) count(lostInARow + 1);
+          /* The short optional launch deadline says nothing about connectivity. */
+          if (isApi && isLost && !url.includes('/launch-hours/')) count(lostInARow + 1);
           throw lost;
         }
       }

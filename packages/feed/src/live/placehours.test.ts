@@ -1,7 +1,9 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { deferred } from '~tests/client-fetch';
-import { ApiClient, type PinnedBuild, type RequestDemand } from '@av/client';
+import { ForecastClient } from './server.ts';
+import type { PinnedBuild, RequestDemand } from '@av/client';
 import { LAYERS, type LayerId } from '@av/contracts/layers';
+import { launchTileAt } from '@av/contracts/launch-file';
 import { MAX_PROFILE_LEVELS } from '@av/contracts/format';
 import { maxProfileFrames } from '@av/contracts/point-products';
 import type { LatLon } from '@av/pilot';
@@ -49,7 +51,7 @@ const atPlace = (id: string, { lat }: LatLon) => {
 type Frames = readonly string[];
 type Request = { frames: Frames; priority?: RequestDemand };
 let isOutside = false;
-const client = new ApiClient({ baseUrl: 'https://api.test', now: () => NOW });
+const client = new ForecastClient({ baseUrl: 'https://api.test', now: () => NOW });
 const profile = vi.fn(async (_: unknown, { frames }: LatLon & Request) => ({
   frames: frames.map(id => (isOutside ? { ...frameOf(id), layers: { 'sfc-temp-c': EXCLUDED } } : frameOf(id)))
 }));
@@ -59,19 +61,22 @@ const samples = vi.fn(async (_: unknown, { points, frames }: Request & { points:
 const sample = async (_: unknown, { frames, ...place }: LatLon & { frames: Frames }) => ({
   frames: frames.map(id => atPlace(id, place))
 });
-Object.assign(client, { profile, samples, sample });
+const launchHours = vi.fn<ForecastClient['launchHours']>();
+Object.assign(client, { profile, samples, sample, launchHours });
 beforeEach(() => {
   isOutside = false;
+  launchHours.mockReset();
   for (const calls of [profile, samples]) calls.mockClear();
 });
 
 interface World {
   readonly run?: LiveRun;
+  readonly onMap?: boolean;
   readonly day?: Weeks['day'];
   /** The state of the runs that follow, such as a coarser model that is still loading. */
   readonly later?: Reading<never>;
 }
-function start({ run = RUN, day = vi.fn(), later }: World = {}) {
+function start({ run = RUN, day = vi.fn(), later, onMap }: World = {}) {
   const requests = new RequestCache();
   const runs = { chain: () => ready([run], later), leaveOut: vi.fn() } as unknown as Runs;
   const { areFew, hoursAt } = createPlaceHours({ api: client, requests, runs, weeks: { day }, clockOf: () => VIENNA });
@@ -79,7 +84,7 @@ function start({ run = RUN, day = vi.fn(), later }: World = {}) {
     ...{ places, ms, choice: { model: null } },
     repeat() {}
   });
-  const read = (ms: number, ...places: readonly LatLon[]) => hoursAt(asked(places, ms));
+  const read = (ms: number, ...places: readonly LatLon[]) => hoursAt(asked(places, ms), onMap);
   /** The hours once they have loaded. */
   const loaded = (ms: number, ...places: readonly LatLon[]): Promise<readonly Hour[]> =>
     until(() => {
@@ -91,7 +96,17 @@ function start({ run = RUN, day = vi.fn(), later }: World = {}) {
     ...{ requests, runs, clockOf: () => VIENNA },
     dayOf: createDays(client, requests, runs.leaveOut)
   });
-  return { requests, read, loaded, weeks, areFew: (places: readonly LatLon[]) => areFew(asked(places, NOON)), runs };
+  return {
+    requests,
+    read,
+    loaded,
+    weeks,
+    showMap: () => {
+      onMap = true;
+    },
+    areFew: (places: readonly LatLon[]) => areFew(asked(places, NOON)),
+    runs
+  };
 }
 const row = (count: number) => Array.from({ length: count }, (_, i) => ({ lat: 47, lon: i / 4 }));
 
@@ -308,4 +323,99 @@ it('does not widen a metered read or cross a gap and honours the sample budget',
     ...places.map(() => ['f15'])
   ]);
   expect(samples.mock.calls.map(([, { points }]) => points.length)).toEqual([2, 2, 1, 2, 2, 1]);
+});
+
+/** Three launch tiles on the NZ Alps map, including two sites in the same model cell. */
+const LAUNCHES = Array.from({ length: 38 }, (_, i) => ({
+  lat: i < 36 ? -44.8 + i / 1000 : -44.0 + i / 1000,
+  lon: i < 18 ? 168 : 169
+}));
+const launchRow = (place: LatLon, id: string) => {
+  const frame = frameOf(id, atPlace(id, place).layers);
+  return { ...place, point: { ...frame, profile: frame.profile!, derived: frame.derived! } };
+};
+it('keeps exact hot points on screen without a competing optional read', async () => {
+  const { loaded, read, showMap } = start();
+  const places = LAUNCHES.slice(0, 2);
+  const before = await loaded(NOON, ...places);
+  showMap();
+  expect(read(NOON, ...places).map(valueOf)).toEqual(before);
+  expect(launchHours).not.toHaveBeenCalled();
+});
+
+it('promotes three pending launch tiles and gets the same hours as 38 separate points', async () => {
+  const gate = deferred();
+  const promoted = vi.fn();
+  launchHours.mockImplementation(async (_, id, x, y, _signal, priority) => {
+    expect(priority.priority).toBe('background');
+    priority.promote = promoted;
+    await gate.promise;
+    expect(priority.priority).toBe('foreground');
+    return LAUNCHES.filter(place => {
+      const tile = launchTileAt(place.lat, place.lon);
+      return x === tile.x && y === tile.y;
+    }).map(place => launchRow(place, id));
+  });
+  const { read, loaded, requests } = start({ onMap: true });
+  requests.ahead(() => read(NOON, ...LAUNCHES), 1);
+  await until(() => expect(launchHours).toHaveBeenCalledTimes(3));
+  expect(read(NOON, ...LAUNCHES).every(answer => answer === LOADING)).toBe(true);
+  gate.resolve();
+  const hours = await loaded(NOON, ...LAUNCHES);
+  expect(promoted).toHaveBeenCalledTimes(3);
+  expect(read(NOON, LAUNCHES[0]!).map(valueOf)).toEqual([hours[0]]);
+  expect(launchHours).toHaveBeenCalledTimes(3);
+  expect([samples.mock.calls.length, profile.mock.calls.length]).toEqual([0, 0]);
+  expect(hours).toEqual(await start().loaded(NOON, ...LAUNCHES));
+});
+it('falls back only for exact coordinates absent from a launch tile, or an absent tile', async () => {
+  const places = LAUNCHES.slice(0, 2);
+  const shifted = { ...places[1]!, lat: places[1]!.lat + 0.000001 };
+  launchHours
+    .mockResolvedValueOnce([launchRow(places[0]!, 'f11'), launchRow(shifted, 'f11')])
+    .mockResolvedValueOnce(null);
+  const { loaded } = start({ onMap: true });
+  const noon = await loaded(NOON, ...places);
+  const next = await loaded(NOON + HOUR, ...places);
+  expect(samples.mock.calls.map(([, request]) => request.points)).toEqual([[places[1]], places]);
+  expect(noon).toEqual(await start().loaded(NOON, ...places));
+  expect(next).toEqual(await start().loaded(NOON + HOUR, ...places));
+});
+it('keeps individual requests for sparse, unsampled and two-frame selections', async () => {
+  const { read, loaded } = start({ onMap: true });
+  await loaded(NOON, LAUNCHES[0]!);
+  await loaded(LATER, ...LAUNCHES.slice(0, 2));
+  await until(() =>
+    expect(
+      read(NOON + HOUR / 4, ...LAUNCHES.slice(0, 2))
+        .map(valueOf)
+        .every(Boolean)
+    ).toBe(true)
+  );
+  expect(profile.mock.calls.at(-1)![1].frames).toEqual(['f11', 'f12']);
+  expect(launchHours).not.toHaveBeenCalled();
+});
+
+it('cancels an old tile and ignores its late answer after switching hours', async () => {
+  const places = LAUNCHES.slice(0, 2);
+  const gate = deferred();
+  launchHours.mockImplementation(async (_, id) => {
+    if (id === 'f11') await gate.promise;
+    return places.map(place => launchRow(place, id));
+  });
+  const { read, requests } = start({ onMap: true });
+  const draw = (ms: number) => {
+    requests.beginDraw();
+    const hours = read(ms, ...places).map(valueOf);
+    requests.endDraw();
+    return hours;
+  };
+  draw(NOON);
+  await until(() => expect(launchHours).toHaveBeenCalledOnce());
+  draw(NOON + HOUR);
+  expect(launchHours.mock.calls[0]![4].aborted).toBe(true);
+  gate.resolve();
+  await until(() => expect(draw(NOON + HOUR).map(hour => hour?.validAt)).toEqual(places.map(() => NOON + HOUR)));
+  expect(requests.peek(() => read(NOON, ...places))).toEqual([LOADING, LOADING]);
+  expect(launchHours).toHaveBeenCalledTimes(2);
 });

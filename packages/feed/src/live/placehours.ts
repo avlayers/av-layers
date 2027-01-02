@@ -2,16 +2,11 @@
  * One hour at some places, read like their pages: the profile of the cell of the model, which the places in it share, and the values at the place
  * itself. Only for places in many cells the tiles of the map are less to load, and they end before the forecast does.
  */
-import {
-  hasNativeProfiles,
-  hourlyFrameCount,
-  type ApiClient,
-  type FrameSample,
-  type PinnedBuild,
-  type PointFrame
-} from '@av/client';
+import { hasNativeProfiles, hourlyFrameCount, type FrameSample, type PinnedBuild, type PointFrame } from '@av/client';
+import { launchTileAt } from '@av/contracts/launch-file';
+import { MAX_SAMPLE_POINTS } from '@av/contracts/point-products';
 import { perObject } from '@av/air/cache';
-import { HOUR_MS } from '@av/air/math';
+import { HOUR_MS, MINUTE_MS } from '@av/air/math';
 import type { LatLon } from '@av/pilot';
 import type { Hour } from '@av/air';
 import type { Clock } from '../clock.ts';
@@ -24,6 +19,7 @@ import { atPlace, demandFor, layersOf, loadCell } from './point.ts';
 import { DELAY_MS, type RequestCache } from './requests.ts';
 import { beyondRuns, nameOf, runsWith, type RunAtMoment, type Runs } from './runs/index.ts';
 import { isExcluded } from './runs/reach.ts';
+import type { ForecastClient } from './server.ts';
 import { createSheets, type Samples, type SheetReading } from './sheets.ts';
 import { createHourOf, type Weeks } from './weeks.ts';
 
@@ -66,7 +62,7 @@ const isSampled = ({ run: { build }, moment: { now, next } }: RunAtMoment): bool
 const keyOf = ({ lat, lon }: LatLon): string => `${lat},${lon}`;
 
 interface Sources {
-  readonly api: Pick<ApiClient, 'profile' | 'sample' | 'samples'>;
+  readonly api: Pick<ForecastClient, 'profile' | 'sample' | 'samples' | 'launchHours'>;
   readonly requests: RequestCache;
   readonly runs: Pick<Runs, 'chain' | 'leaveOut'>;
   readonly weeks: Pick<Weeks, 'day'>;
@@ -175,6 +171,58 @@ function readFrames(
   return a && b ? ready({ now: a, next: b }, answer.rest) : blank('failed');
 }
 
+/** One full frame per launch tile. Only the exact coordinates it supplied can skip their point requests. */
+function launchFrames(sources: Sources, stands: readonly Stand[], repeat: () => unknown) {
+  const { requests, api } = sources;
+  const groups = new Map<string, { x: number; y: number; members: Stand[] }>();
+  for (const stand of stands) {
+    const {
+      run,
+      moment: { now, next },
+      place
+    } = stand;
+    if (run.isStored || now.id !== next.id || !now.shown || !hasNativeProfiles(run.build) || !isSampled(stand))
+      continue;
+    const { x, y } = launchTileAt(place.lat, place.lon);
+    const key = `${run.buildId}|${now.id}|${x}|${y}`;
+    const group = groups.get(key) ?? { x, y, members: [] };
+    group.members.push(stand);
+    groups.set(key, group);
+  }
+  const frames = new Map<Stand, Reading<Frames>>();
+  for (const [key, { x, y, members }] of groups) {
+    if (members.length > MAX_SAMPLE_POINTS) continue;
+    if (!requests.known('launch-hour', key)) {
+      if (members.length === 1 || requests.isPeeking) continue;
+      if (requests.peek(() => members.every(stand => readFrames(sources, stand, repeat).state === 'ready'))) continue;
+    }
+    const { run, moment } = members[0]!;
+    const tile = requests.read<ReadonlyMap<string, PointFrame> | undefined>(
+      'launch-hour',
+      key,
+      async (signal, _publish, _before, visible, onPromote) => {
+        const rows = await api.launchHours(run.build, moment.now.id, x, y, signal, demandFor(visible(), onPromote));
+        return rows ? new Map(rows.map(row => [keyOf(row), row.point])) : undefined;
+      },
+      {
+        /* Charge actual profiles. A sparse tile often has two sites, a dense one can have 64. */
+        max: MAX * GROUP,
+        weight: rows => rows?.size || 1,
+        refreshPendingAfter: MINUTE_MS,
+        atOnce: 4,
+        wait: DELAY_MS,
+        repeat
+      }
+    );
+    for (const stand of members) {
+      if (tile.state === 'loading') frames.set(stand, LOADING);
+      const point = valueOf(tile)?.get(keyOf(stand.place));
+      if (point) frames.set(stand, ready({ now: point, next: point }));
+    }
+  }
+  return frames;
+}
+
 export function createPlaceHours(sources: Sources) {
   const { api, requests, runs, weeks, clockOf, few = FEW } = sources;
   const standAt = standsIn({ runs, clockOf });
@@ -203,9 +251,11 @@ export function createPlaceHours(sources: Sources) {
   return {
     areFew: createAreFew(standAt, few, requests),
     /** The hour at each place, undefined while it is loading. The first places are served if they are in too many cells. */
-    hoursAt({ places, ms, choice, repeat }: PlacesAt): readonly Reading<Hour | null | undefined>[] {
+    hoursAt({ places, ms, choice, repeat }: PlacesAt, onMap = false): readonly Reading<Hour | null | undefined>[] {
       const stands = places.map(place => standAt(place, ms, choice));
-      const samples = samplesFor(stands.flatMap(stand => valueOf(stand) ?? []));
+      const known = stands.flatMap(stand => valueOf(stand) ?? []);
+      const tiled = onMap ? launchFrames(sources, known, repeat) : null;
+      const samples = samplesFor(tiled ? known.filter(stand => !tiled.has(stand)) : known);
       const cells = new Set<string>();
       return stands.map(stand => {
         if (stand.state !== 'ready') return stand;
@@ -214,6 +264,8 @@ export function createPlaceHours(sources: Sources) {
         if (run.isStored) return mapReading(weeks.day(place, choice, ms), week => week.at(ms));
         if (cells.size >= MOST && !cells.has(cell)) return unserved('map-days');
         cells.add(cell);
+        const tile = tiled?.get(stand.value);
+        if (tile) return mapReading(tile, frames => hourOf(run, frames, moment, ms, clock));
         const frames = readFrames(sources, stand.value, repeat);
         const own = samples.get(nameOf(stand.value));
         const here = own ? own.at(keyOf(place)) : null;

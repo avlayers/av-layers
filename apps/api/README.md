@@ -42,6 +42,8 @@ curl -fsS --get \
   for `derived.belowGroundBridgeExceeded`. All other fields stay the same.
 - **`/transect`** cuts through the air along `points` at one frame.
 - **`/provenance`** names the upstream files behind a build or a frame.
+- **`/launch-hours/{sites}/{frame}/{x}/{y}`** gives launch marks their exact cell profiles and
+  launch samples for one z8 tile. Read individual points for missing launches or tiles.
 - **`/launches`**, **`/xc`** and **`/series`** are written after the build goes
   live and answer 404 until then.
 

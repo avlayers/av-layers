@@ -2,12 +2,13 @@ import { readFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
 import { MAX_MANIFEST_BYTES, type ModelId } from '@av/contracts';
 import { historyKeys } from '@av/contracts/history';
-import { launchFileKey } from '@av/contracts/launch-file';
+import { launchFileKey, launchHourKey, launchHourPrefix } from '@av/contracts/launch-file';
 import { SITE_INDEX_SHA256, SITE_TILES } from '@av/client/site-version';
 import { readBuildManifest } from '../apps/archive/src/build-reader.js';
 import { buildLaunchFile } from '../apps/archive/src/launch-file.js';
 import { loadLaunchCoordinates } from '../apps/archive/src/launches.js';
 import { writeImmutable } from '../apps/batch/src/immutable-upload.js';
+import { pruneIndexedCopies } from '../apps/batch/src/indexed-copy-retention.js';
 import { sha256 } from '../apps/batch/src/local-file.js';
 import { readPointer } from '../apps/batch/src/publication.js';
 import type { ObjectStorage } from '../apps/batch/src/storage.js';
@@ -17,6 +18,8 @@ interface LaunchFileOutcome {
   status: 'written' | 'present' | 'unavailable';
   buildId?: string;
   launches?: number; tiles?: number; bytes?: number; largestTile?: number;
+  /** Files and bytes added to the live map. */
+  hourFiles?: number; hourBytes?: number;
   /** What the shards cost to read. */
   reads?: number; readBytes?: number;
   /** Files of builds no longer retained, removed. */
@@ -42,15 +45,35 @@ export async function writeLaunchFile(store: ObjectStorage, model: ModelId, opti
   if (!pointer) return { status: 'unavailable' };
   const buildId = options.buildId ?? pointer.latestBuildId;
   if (!pointer.retained.some(item => item.buildId === buildId)) throw new Error(`Launch file build is not retained: ${buildId}`);
-  const key = launchFileKey(model, buildId), written = await store.head(key, signal) ? null : await write();
+  const key = launchFileKey(model, buildId), root = launchHourPrefix(model);
+  const sites = SITE_TILES.version, indexFile = `${sites}.json`, index = `${root}${buildId}/${indexFile}`;
+  const present = await store.head(key, signal), complete = await store.head(index, signal);
+  const built = present && complete ? null : await write();
+  const { hours, ...written } = built ?? {};
   // Read again: a build published since is retained too, and only this job, one at a time a model, writes these files.
-  const retained = (await readPointer(store, model, signal)).pointer?.retained.map(item => item.buildId);
+  const after = (await readPointer(store, model, signal)).pointer;
+  const retained = after?.retained.map(item => item.buildId);
   const files = retained ? (await store.list(`launches/v1/${model}/`, signal)).map(object => object.key) : [];
   let history = 0;
   if (options.history) for (const id of retained ?? []) if (files.includes(launchFileKey(model, id))) history += await keep(id);
   const kept = retained?.map(id => launchFileKey(model, id)), old = kept ? files.filter(item => item !== key && !kept.includes(item)) : [];
   if (old.length) await store.delete(old, signal);
-  return { status: written ? 'written' : 'present', buildId, ...written, deleted: old.length, ...options.history && { history } };
+  // Each hour stands alone. A failed map copy leaves the launch history intact and the index absent for a retry.
+  let hourBytes = 0, hourFiles = 0;
+  if (!complete && retained?.includes(buildId)) {
+    const frames = [];
+    for (const { frame, bytes } of hours?.() ?? []) {
+      const receipt = await writeImmutable(store, launchHourKey(model, buildId, sites, frame), bytes,
+        { contentType: 'application/octet-stream', signal, requireDigestMetadata: true, createFirst: true });
+      frames.push({ frame, bytes: receipt.bytes, sha256: receipt.sha256 });
+      hourBytes += bytes.length; hourFiles++;
+    }
+    await writeImmutable(store, index, new TextEncoder().encode(JSON.stringify({ model, buildId, sites, frames })),
+      { contentType: 'application/json', signal, requireDigestMetadata: true });
+  }
+  const removed = await pruneIndexedCopies(store, { root, indexFile, before: pointer, after, buildId, signal });
+  return { status: built ? 'written' : 'present', buildId, ...written, ...hourFiles && { hourFiles, hourBytes },
+    deleted: old.length + removed, ...options.history && { history } };
 
   /** Copies a build's file and manifest to the launch history unless they are there; returns the bytes added. */
   async function keep(id: string): Promise<number> {
@@ -76,8 +99,8 @@ export async function writeLaunchFile(store: ObjectStorage, model: ModelId, opti
       const read = await store.get(...args);
       reads++; readBytes += read?.bytes.byteLength ?? 0;
       return read;
-    } }, manifest, await siteLaunches(), signal);
-    await writeImmutable(store, key, bytes, { contentType: 'application/octet-stream', signal, requireDigestMetadata: true });
+    } }, manifest, await siteLaunches(), signal, !complete);
+    if (!present) await writeImmutable(store, key, bytes, { contentType: 'application/octet-stream', signal, requireDigestMetadata: true });
     return { ...outcome, bytes: bytes.length, reads, readBytes };
   }
 }
