@@ -28,7 +28,7 @@ it('encodes path segments once and rejects noncanonical paths before routing', a
 
 const sample = ['/v1/events/lift-fallback', ...['sample', 'samples', 'profile', 'transect', 'route-pack', 'route-packs', 'route-estimate'].map(name => `${root}/${name}`)];
 const numeric = [historyRunsPath(run.model), history, `${history}/launches/8/1/2`,
-  ...['data-layout', 'data/f001', 'data/f001/pack', 'data/f001/wind/0', 'series', 'series/pack', 'launches/8/1/2', 'xc/0/0/0'].map(name => `${root}/${name}`)];
+  ...['data-layout', 'data/f001', 'data/f001/pack', 'data/f001/wind/0', 'series', 'series/pack', 'launches/8/1/2', 'launch-hours/a5688aa65c09/f001/1/2', 'xc/0/0/0'].map(name => `${root}/${name}`)];
 
 it('leaves the other routes unmetered', () => {
   const routes = Object.values(ROUTES);
