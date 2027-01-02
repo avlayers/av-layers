@@ -150,7 +150,7 @@ describe('the wing', () => {
   });
   it('flies from its place to the landing, and from the start the next time', async () => {
     await fly();
-    S.still = false;
+    S.hasNoMotion = false;
     const { metres } = routeNow()!;
     S.route.along = metres / 2;
     await go('play');

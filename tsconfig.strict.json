@@ -1,0 +1,8 @@
+{
+  // v2 and its packages, with an index that may be missing typed as missing. Tests and @av/forecast, which
+  // v2 does not use, stay with the other configs.
+  "extends": "./apps/web/tsconfig.json",
+  "compilerOptions": { "noUncheckedIndexedAccess": true },
+  "include": ["apps/web/src", "packages/*/src", "types"],
+  "exclude": ["packages/forecast", "**/*.test.ts", "**/*.test.tsx"]
+}

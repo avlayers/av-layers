@@ -61,5 +61,5 @@ export async function readTileFile<T extends LaunchFileIndex | XcFileIndex>(
     if (!bytes.length) return missing();
     return fail(503, 'publication-invalid', kind === 'xc' ? 'XC tile digest mismatch' : 'Launch tile digest mismatch');
   }
-  return { bytes: bytes as Uint8Array<ArrayBuffer>, sha256: tile.sha256 };
+  return { index, tile: { bytes: bytes as Uint8Array<ArrayBuffer>, sha256: tile.sha256 } };
 }

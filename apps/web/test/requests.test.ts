@@ -216,7 +216,7 @@ describe('the first look', () => {
     await settle();
     expect(launchesInView()).toEqual([]);
 
-    S.still = false;
+    S.hasNoMotion = false;
     use(changed({ field: () => LOADING, launchHours: () => LOADING }));
     const timers = watchFirstLookTimers();
     const isDone = look(true);
@@ -295,14 +295,15 @@ describe('the next hour of the map', () => {
     expect([nextHour(last, 1), nextHour(24 + first, -1)]).toEqual([24 + first, last]);
     expect([nextHour(first, -1), nextHour(6 * 24 + last, 1)]).toEqual([null, null]);
   });
-  it('is requested once the current one is complete, and not after a failure or with data saver', async () => {
+  it('waits for the visible map, even if the week loads longer, and respects failure and data saver', async () => {
     const all = ['climb', 'launches', 'meeting', 'rain', 'storm', 'wind'];
     const complete = await requested();
     expect([complete(NOON), complete(NOON + 1)]).toEqual([expect.arrayContaining(all), all]);
+    const weekPending = await requested({ week: () => LOADING });
+    expect(weekPending(NOON + 1)).toEqual(all);
     const lacks: readonly Partial<Feed>[] = [
       { launchHours: () => LOADING },
       { field: () => LOADING },
-      { week: () => LOADING },
       { launchHours: () => blank('offline') }
     ];
     for (const doors of lacks) expect((await requested(doors))(NOON + 1)).toEqual([]);

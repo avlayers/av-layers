@@ -4,6 +4,7 @@ import { KPH_PER_MPS } from '@av/contracts/units';
 import { read } from '@av/air';
 import { heightAt, sky, windBetween } from '@av/charts';
 import { hourFrom } from '@av/feed/hour';
+import { drawingText, type DrawingParts } from '@av/sky/svg';
 import { REAL_DAYS } from '../../air/test/skies.ts';
 import { fixtureProfileBuild, hourlyOutlookPointBuild, outlookPointBuild } from '~tests/client-point-fixture.ts';
 import { add, fixture, forecastOf, frameOf, merged, point, recorded } from '~tests/windgram-harness.ts';
@@ -22,8 +23,11 @@ function viewer(build: PinnedBuild, frames: readonly PointFrame[], timeZone = TI
     relief: null, above: false, bestDay: null, changes: new Map(), shown: [dates[0]!, dates.at(-1)!], ...over,
   });
 }
+/** A drawing as text; none is empty. */
+const asText = (art: DrawingParts | null): string => (art ? drawingText(art) : '');
 const drawn = (view: ReturnType<ReturnType<typeof viewer>>, t: number, from: number, span: 1 | 2 | 3 = 1) => {
-  const { still, now } = sky(view, { t, z: view.spot.alt, w: 390, h: 340, open: 1, shown: { from, span }, change: null });
+  const art = sky(view, { t, z: view.spot.alt, w: 390, h: 340, open: 1, shown: { from, span }, change: null });
+  const [still, now] = [asText(art.still), asText(art.now)];
   return { still, now, texts: [...(still + now).matchAll(/<text[^>]*>([^<]*)/g)].map(([, text]) => text!) };
 };
 
@@ -264,7 +268,7 @@ it('draws no wind below the ground of the model, and that on the ground also on 
   const { build, sample, profile } = fixture([14, 15, 16]), frames = merged({ sample, profile });
   for (const frame of frames) add(frame, { 'wind-10m-u': -3, 'wind-10m-v': 0, 'wind-gust-10m': 11 });
   const chips = (launch: ChartLaunch | null, relief: ViewInput['relief'] = null, h = 340) => {
-    const view = viewer(build, frames)({ launch, relief }), t = view.timeOf(frames[1]!.validTime), { now } = sky(view, { t, z: view.spot.alt, w: 390, h, open: 1, shown: { from: 0, span: 1 }, change: null });
+    const view = viewer(build, frames)({ launch, relief }), t = view.timeOf(frames[1]!.validTime), now = asText(sky(view, { t, z: view.spot.alt, w: 390, h, open: 1, shown: { from: 0, span: 1 }, change: null }).now);
     const paper = [...now.matchAll(/translate\(([\d.]+),? ([\d.]+)\)[^>]*><path class="wind-arrow/g)].map(([, , y]) => Number(y));
     return { heights: paper.map(y => heightAt(view, y, h)), now, view, t };
   };

@@ -2,7 +2,7 @@
 import { ALOFT, type Format } from '@av/pilot';
 import { RULES as R, type Zone } from '@av/air';
 import { NAMES, shapes, SHEARED } from '@av/sky';
-import { dots, drawing, hatching, path, rect, words } from '@av/sky/svg';
+import { dots, drawingParts, hatching, path, rect, words, type DrawingParts } from '@av/sky/svg';
 import { liftStep, scales } from '@av/tokens';
 import { chartIcons } from '@av/tokens/icons';
 import { artAt } from '@av/ui';
@@ -76,8 +76,8 @@ export const CHART_CLOUDS: readonly CloudSample[] = [
 const BARBS = [0, 1, 2, 3, 10, 13] as const;
 
 /* ---- the samples ---- */
-const sample = (w: number, h: number, art: string, [x, y]: readonly [number, number] = [0, 0]): string =>
-  drawing('', { width: w, height: h, view: [x, y, w, h] }, art);
+const sample = (w: number, h: number, art: string, [x, y]: readonly [number, number] = [0, 0]): DrawingParts =>
+  drawingParts('', { width: w, height: h, view: [x, y, w, h] }, art);
 let made = 0;
 /** A key can be on the page twice, so that each sample has ids of its own. */
 function ownId(): string {
@@ -91,7 +91,7 @@ function filled(pattern: (id: string, gap: number) => string, gap: number): stri
 }
 /** The top of the lift has the colour of the lift below it. */
 const LIFTED: readonly string[] = ['lift-edge', 'dry-top'];
-export function lineSample(name: string): string {
+export function lineSample(name: string): DrawingParts {
   const lift = LIFTED.includes(name) ? rect('climb-band', { y: 7, width: 40, height: 7 }, { lift: liftStep(0) }) : '';
   return sample(40, 14, lift + path(name, 'M2 7H38', name === 'inversion' ? { strength: 1 } : {}));
 }
@@ -111,14 +111,14 @@ const ROWS: Readonly<Record<ChartRow, (format: Format) => string>> = {
 const ROW_H = 20;
 /** An airspace over the place, with its floor. */
 const zone = (kind: Zone['kind']): string => shapes.zoneArt(kind, { x: 0, width: 40, top: 0, foot: 15, edge: 'foot' });
-export const rowSample = (id: ChartRow, format: Format): string =>
+export const rowSample = (id: ChartRow, format: Format): DrawingParts =>
   sample(40, ROW_H, ROWS[id](format), [0, id === 'climb' ? CHIP.y - (ROW_H - CHIP.height) / 2 : 0]);
-export const soundingSample = (id: SoundingRow): string =>
+export const soundingSample = (id: SoundingRow): DrawingParts =>
   id === 'trigger'
     ? sample(34, 20, artAt(chartIcons.thermo, 17, 10, 'sm'))
     : sample(34, 10, path(`curve ${id}`, 'M2 5H32'));
 const CLOUD = { w: 92, h: 36 };
-export function cloudSample({ look, cover, isLayer }: CloudSample, i: number): string {
+export function cloudSample({ look, cover, isLayer }: CloudSample, i: number): DrawingParts {
   const { w, h } = CLOUD;
   const slice = (share: number, top: number): shapes.Slice => ({ x: share * w, top, base: h - 4, cover, look });
   const cloud = [slice(0.04, 14), slice(0.3, 8), slice(0.6, 4), slice(0.96, 14)];
@@ -141,7 +141,7 @@ export const windLimits = (format: Format) =>
   });
 const FALLING = { rate: 2, melt: null, gap: 9 } as const;
 /** The weather, the airspace and the launch in the charts. */
-export const weatherSamples = (): readonly { readonly name: string; readonly art: string }[] =>
+export const weatherSamples = (): readonly { readonly name: string; readonly art: DrawingParts }[] =>
   Object.entries({
     [NAMES.rain]: shapes.fall(0, 40, 0, ROW_H, { ...FALLING, kind: 'rain' }),
     [NAMES.snow]: shapes.fall(0, 40, 0, ROW_H, { ...FALLING, kind: 'snow' }),

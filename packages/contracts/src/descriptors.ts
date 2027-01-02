@@ -86,7 +86,7 @@ export function createWholeDomainDescriptors(product: ProductDefinition): z.infe
     [msl.id]: { ...msl, verticalReference: 'MSL', methodId: method.id },
     [agl.id]: { ...agl, label: 'Usable lift depth (terrain AGL)', verticalReference: 'terrain-AGL', methodId: method.id }
   };
-  const layers = product.layers.map(id => fineLayers[id] ?? base.layers[id]);
+  const layers = product.layers.map(id => fineLayers[id] ?? base.layers[id]!);
   return descriptorSchema.parse({ ...base,
     layers: Object.fromEntries(layers.map(layer => [layer.id, layer])),
     methods: Object.fromEntries(layers.map(layer => [layer.methodId, layer.methodId !== method.id ? base.methods[layer.methodId] : instantaneousFluxes(product) ? snapshotFluxInputs(method) : method]))

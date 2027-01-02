@@ -1,9 +1,9 @@
 /** The areas that are saved for offline use: their state, age and size, and the storage and update setting. */
 import { useRef, useState } from 'preact/hooks';
 import type { Areas, SavedArea, SyncPolicy } from '@av/feed';
-import { circle, drawing, placed } from '@av/sky/svg';
+import { circle, drawingParts, placed, type DrawingParts } from '@av/sky/svg';
 import { clockNow, dayLabel, dayOf, format } from '@av/state/view';
-import { Blank, Button, Icon, IconButton, Loading, Segments, Sign, Svg, Word } from '@av/ui';
+import { Blank, Button, Icon, IconButton, Loading, Segments, Sign, Svg } from '@av/ui';
 import { PageHead } from '../parts/Head.tsx';
 import { GoLine, Row } from '../parts/Line.tsx';
 import { areasNow, areasReading } from './areas.ts';
@@ -13,8 +13,8 @@ export { framePane } from './Frame.tsx';
 
 const RING = { width: 34, height: 34, view: [-18, -18, 36, 36] } as const;
 /** A download as a ring: its share, or a pulse while it waits. */
-const ring = (share: number | null): string =>
-  drawing(
+const ring = (share: number | null): DrawingParts =>
+  drawingParts(
     'progress',
     { ...RING, label: share === null ? 'Waiting' : `${Math.round(share * 100)} percent` },
     circle('progress-track', 0, 0, 14) +
@@ -93,10 +93,12 @@ function Controls(area: SavedArea) {
       ) : (
         <State {...area} />
       )}
-      <button class="icon-button" type="button" aria-label={isAsked ? 'Keep' : 'Delete'} onClick={() => ask(!isAsked)}>
-        <Icon id={isAsked ? 'undo' : 'trash'} size="md" />
-        <Word is={isAsked ? 'Keep' : 'Delete'} />
-      </button>
+      <IconButton
+        onPress={() => ask(!isAsked)}
+        icon={isAsked ? 'undo' : 'trash'}
+        label={isAsked ? 'Keep' : 'Delete'}
+        size="md"
+      />
     </>
   );
 }

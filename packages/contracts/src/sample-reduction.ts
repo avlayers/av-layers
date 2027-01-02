@@ -136,7 +136,7 @@ export function planPreparedSample(grid: Grid, geometry: GridGeometry | null, la
   const bottom = fy ? y0 + 1 : y0;
   let count = 0;
   for (let row = y0; row <= bottom; row++) for (let dx = 0; dx <= (fx ? 1 : 0); dx++) {
-    const cell = scratch ? scratch.cells[count] : contributor();
+    const cell = scratch ? scratch.cells[count]! : contributor();
     cell.row = row; cell.column = dx ? right : left; cell.index = row * grid.width + cell.column;
     cell.weight = (row === y0 ? 1 - fy : fy) * (dx ? fx : 1 - fx);
     plan.contributors[count++] = cell;

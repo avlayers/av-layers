@@ -1,5 +1,5 @@
 /** The page for the driver: where and when to pick up the pilot. */
-import { drawing } from '@av/sky/svg';
+import { drawingParts } from '@av/sky/svg';
 import { latLon } from '@av/pilot';
 import { format, S, timeText } from '@av/state/view';
 import { Button, Icon, Sign, Svg } from '@av/ui';
@@ -70,7 +70,7 @@ function Meeting(end: End) {
       <h2>{name}</h2>
       {end.t === null ? <p class="pickup-when">Arrival unavailable</p> : <When {...end} />}
       <div class="pickup-map">
-        <Svg of={drawing('', { ...MAP, label: 'Map of the landing' }, miniMap(at, MAP.width, MAP.height))} />
+        <Svg of={drawingParts('', { ...MAP, label: 'Map of the landing' }, miniMap(at, MAP.width, MAP.height))} />
       </div>
       {note && <NoteLine {...note} />}
       <div class="pickup-doors">

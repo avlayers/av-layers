@@ -110,7 +110,7 @@ describe('a link', () => {
         goal: xy(47.13, 11.36),
         startHeight: 40,
         along: null,
-        still: true,
+        isWindless: true,
         tuned: false,
         wing: null
       }

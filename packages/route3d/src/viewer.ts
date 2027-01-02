@@ -575,7 +575,6 @@ export function createRoute3DViewer(
       btn.className = 'r3d-pin';
       btn.dataset['kind'] = anchor.kind;
       btn.style.display = 'none';
-      btn.setAttribute('aria-label', `${anchor.title} ${anchor.sub}`);
       const titleSpan = document.createElement('span');
       titleSpan.className = 'r3d-pin-title';
       titleSpan.textContent = anchor.title;

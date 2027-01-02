@@ -27,7 +27,7 @@ interface Stride {
 const MIN_LEG_M = 1;
 function stridesOf(path: readonly Corner[]): readonly Stride[] {
   return path.slice(1).flatMap(([toEast, toNorth], i) => {
-    const [east, north] = path[i];
+    const [east, north] = path[i]!;
     const [e, n] = [toEast - east, toNorth - north];
     const leg = Math.hypot(e, n);
     if (leg < MIN_LEG_M) return [];
@@ -66,7 +66,7 @@ const APPROACH = 2 * CLEARANCE;
 const PATH_SHARE = 0.5;
 /** Checks the steps of a path. */
 function obstaclesOn(steps: readonly Step[], isFound: boolean): Obstacles {
-  const start = steps[0];
+  const start = steps[0]!;
   const goal = steps.at(-1)!;
   const isLaunch = ({ m, ground }: Step): boolean => isLeaving(m, ground, start.ground);
   const over = ({ z, ground }: Step): number => z - ground;
@@ -117,7 +117,7 @@ export function fly(
   height: (east: number, north: number) => number,
   isFound = true
 ): Flown {
-  const [first] = path;
+  const first = path[0]!;
   const steps: Step[] = [{ m: 0, z: alt, ground: height(...first), east: first[0], north: first[1], minutes: 0 }];
   let z = alt;
   let m = 0;

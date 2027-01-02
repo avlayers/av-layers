@@ -139,7 +139,7 @@ it('opens a launch on another day from the list, and the route below it keeps it
 describe('the charts of a launch', () => {
   it('slide to another day, also before one of their tabs was selected', async () => {
     await go('open:elfer');
-    S.still = false;
+    S.hasNoMotion = false;
     act('day-by:1');
     await pass(50);
     expect([S.page, isAnimating('spin')]).toEqual([null, true]);

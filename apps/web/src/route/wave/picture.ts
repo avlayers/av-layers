@@ -3,7 +3,7 @@ import type { AirColumn } from '@av/feed';
 import { pointName } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { clamp, f, minBy, mix } from '@av/air/math';
-import { blur, circle, drawing, group, hatching, path, placed, rect, words } from '@av/sky/svg';
+import { blur, circle, drawingParts, group, hatching, path, placed, rect, words, type DrawingParts } from '@av/sky/svg';
 import { format, verdictAloft } from '@av/state';
 import { EDGE, GUTTER, windChip } from '@av/charts';
 import { lensesIn, rotorsIn, windNear, type Wave } from './cut.ts';
@@ -126,7 +126,7 @@ function placeArt({ wave: { from, columns }, wide, x, y }: Paper): string {
   );
 }
 
-export function wavePicture(wave: Wave, w: number): string {
+export function wavePicture(wave: Wave, w: number): DrawingParts {
   const wide = w - GUTTER - EDGE;
   const length = wave.columns.at(-1)!.metres;
   const paper: Paper = {
@@ -139,5 +139,5 @@ export function wavePicture(wave: Wave, w: number): string {
     paint(paper)
   );
   const label = `Mountain wave along the wind from ${pointName(wave.from)}`;
-  return drawing('', { width: w, height: H, label }, parts.join(''));
+  return drawingParts('', { width: w, height: H, label }, parts.join(''));
 }

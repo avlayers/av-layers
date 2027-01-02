@@ -1,7 +1,7 @@
 /** The time bar of a wide screen: all seven days in one row. */
 import { useRef } from 'preact/hooks';
 import { clamp, f } from '@av/air/math';
-import { asSlider, drawing, path, placed, rect, widthOf, words } from '@av/sky/svg';
+import { asSlider, drawingParts, path, placed, rect, widthOf, words, type DrawingParts } from '@av/sky/svg';
 import {
   barsOf,
   clockNow,
@@ -112,7 +112,7 @@ interface CachedWeek {
   readonly date: string;
   readonly hours: readonly number[];
   readonly days: readonly Painted[];
-  readonly art: string;
+  readonly art: DrawingParts;
 }
 
 /** Read every day on every draw so the feed keeps it live. Repaint only the days whose visible inputs changed. */
@@ -142,7 +142,7 @@ function useDays(w: number, first: number, open: number) {
   const art =
     held && days.every((d, i) => d === held.days[i])
       ? held.art
-      : drawing('strip', { width: w, height: HIGH }, days.map(day => day.art).join(''));
+      : drawingParts('strip', { width: w, height: HIGH }, days.map(day => day.art).join(''));
   cache.current = { w, first, now, date, hours, days, art };
   return { days, art };
 }
@@ -179,7 +179,7 @@ export function WeekLine() {
         style={{ '--marker': f(x) }}
       >
         <Svg of={art} />
-        <Svg of={drawing('wing-over', { width: w, height: HIGH }, markers)} />
+        <Svg of={drawingParts('wing-over', { width: w, height: HIGH }, markers)} />
       </div>
     </div>
   );

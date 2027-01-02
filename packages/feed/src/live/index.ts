@@ -263,10 +263,10 @@ export function createLiveFeed(opts: LiveOptions): LiveFeed {
   });
   const renewal = createRenewal({ now, renew: runs.renew, checkDevice: runs.checkDevice });
   return {
-    subscribe: listener => requests.subscribe(listener),
-    beginDraw: hour => requests.beginDraw(hour),
-    endDraw: () => requests.endDraw(),
-    ahead: (read, pass, batchHours) => requests.ahead(read, pass, batchHours),
+    ...draws(requests),
+    get canCompare() {
+      return server.canCompare;
+    },
     get aheadLost() {
       return requests.aheadLost;
     },
@@ -303,5 +303,15 @@ export function createLiveFeed(opts: LiveOptions): LiveFeed {
       readers.maps.dispose();
       server.dispose();
     }
+  };
+}
+
+/** Drawing and prefetch share the same request cache and preparation allowance. */
+function draws(requests: RequestCache): Pick<Feed, 'subscribe' | 'beginDraw' | 'endDraw' | 'ahead'> {
+  return {
+    subscribe: listener => requests.subscribe(listener),
+    beginDraw: hour => requests.beginDraw(hour),
+    endDraw: () => requests.endDraw(),
+    ahead: (read, pass, batchHours) => requests.ahead(read, pass, batchHours)
   };
 }

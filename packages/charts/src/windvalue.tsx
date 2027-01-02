@@ -2,7 +2,7 @@
 import { pointName, type Format } from '@av/pilot';
 import { NO_GUSTS, UNKNOWN, type Wind } from '@av/air';
 import { shapes } from '@av/sky';
-import { drawing } from '@av/sky/svg';
+import { drawingParts } from '@av/sky/svg';
 import { Svg } from '@av/ui';
 
 const ARROW = { width: 20, height: 20, view: [-10, -10, 20, 20] } as const;
@@ -18,7 +18,7 @@ export function WindValue({ format: { units, wind: speed, gust: gustText }, wind
   return (
     <span data-verdict={verdict}>
       <span class="sr-only">{wind ? `Wind from ${pointName(wind.from)} ` : 'Wind '}</span>
-      {wind && <Svg of={drawing('wind-sign', ARROW, shapes.arrow(0, 0, wind, 0.8))} />}
+      {wind && <Svg of={drawingParts('wind-sign', ARROW, shapes.arrow(0, 0, wind, 0.8))} />}
       {wind ? speed(wind.speed) : UNKNOWN}
       {wind && gusts && (
         <>

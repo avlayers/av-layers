@@ -1,6 +1,6 @@
 /** Drawings of the time bar: the hours of a day, a day as a tab, and the marker of the current time. */
 import { clamp, f } from '@av/air/math';
-import { circle, drawing, path, placed, rect, words } from '@av/sky/svg';
+import { circle, drawingParts, path, placed, rect, words, type DrawingParts } from '@av/sky/svg';
 import { dayOf, format, hourOf, nowT, offsetOf, type Bars } from '@av/state';
 import type { IconName } from '@av/tokens/icons';
 import { blankAt, hatch } from '@av/ui';
@@ -39,7 +39,7 @@ export const goneArt = (past: Box, on?: 'card' | 'bar'): string =>
 export const nowStep = (): number => Math.floor(nowT() * 12);
 
 const TAB_EDGE = 3.5;
-export function tabArt(bars: Bars, w: number, missing: Missing | null): string {
+export function tabArt(bars: Bars, w: number, missing: Missing | null): DrawingParts {
   const hour = (w - 2 * TAB_EDGE) / bars.length;
   const row: Row = { x0: TAB_EDGE, w: hour, floor: TAB_FLOOR, tall: small };
   const art = missing
@@ -48,7 +48,7 @@ export function tabArt(bars: Bars, w: number, missing: Missing | null): string {
       hills(bars, row) +
       verdicts(bars, row, 1, 0) +
       signs(bars, row, { head: 14, isBrief: true });
-  return drawing('strip', { width: w, height: TAB_H }, art, { small: true });
+  return drawingParts('strip', { width: w, height: TAB_H }, art, { small: true });
 }
 
 /** `13`, or `13:15` for a quarter. */

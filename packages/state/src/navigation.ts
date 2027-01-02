@@ -20,7 +20,8 @@ import {
   type LaunchPage,
   type LinkedMoment,
   type Opener,
-  type Pane
+  type Pane,
+  type State
 } from './state.ts';
 import { wholeHour } from './time.ts';
 
@@ -89,9 +90,15 @@ const showsRoute = (pane: Pane | null, history: readonly Opener[]): boolean =>
 export const hasRouteBelow = (): boolean => S.paneHistory.some(({ pane }) => pane === 'route');
 /** How a pane opens. */
 const NEW = {
-  ...{ page: null, tall: false, folded: false, isPicking: false },
-  ...{ extent: null, requested: null, looksAt: null, fromLaunch: false }
-};
+  page: null,
+  tall: false,
+  isFolded: false,
+  isPicking: false,
+  extent: null,
+  requested: null,
+  reliefTarget: null,
+  fromLaunch: false
+} satisfies Partial<State>;
 /** The launch of the open pane: the open one, or the one where its route or its glide starts. */
 function ownLaunch(): Spot | null {
   const { pane, site, route, glide } = S;
@@ -135,7 +142,7 @@ export const isReliefLast = (): boolean => isIn3d() && !(S.pane && S.isOverRelie
 /** Closes the 3D view at once. */
 export const closeRelief = (): void => {
   if (S.relief) visit++;
-  assign(S, { relief: null, fromLaunch: false, looksAt: null });
+  assign(S, { relief: null, fromLaunch: false, reliefTarget: null });
 };
 
 const section = (): Opener['view'] => {

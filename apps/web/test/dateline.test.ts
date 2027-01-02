@@ -257,7 +257,7 @@ describe('date-line map, drag, launch, glide, and camera regressions', () => {
     await open();
     use(dateLineFeed());
     setWorldScreen();
-    S.still = false;
+    S.hasNoMotion = false;
     const farInCopy1: Pos = [WORLD + EAST_LAUNCH.at[0], Y];
     Object.assign(S.map, { x: farInCopy1[0], y: Y, k: 2 });
     expect(inSight(EAST_LAUNCH.at)).toBe(true);

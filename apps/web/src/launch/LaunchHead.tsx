@@ -64,7 +64,7 @@ export function Naming({ spot }: { readonly spot: Spot }) {
     <input
       data-type="name"
       data-focus
-      value={S.naming?.name ?? spot.name}
+      value={S.nameDraft?.name ?? spot.name}
       aria-label="Name of this place"
       autoComplete="off"
       enterKeyHint="done"
@@ -109,14 +109,21 @@ interface LaunchHeadProps {
   readonly spot: Spot;
   /** The command of a tap on the name. A saved place is renamed instead. */
   readonly act?: Command;
+  /** Whether the pages that `act` opens are open. */
+  readonly expanded?: boolean;
   /** The buttons. */
   readonly children: ComponentChildren;
 }
-export function LaunchHead({ spot, act, children }: LaunchHeadProps) {
-  const command = spot.kind === 'pin' && isSaved(spot) ? 'rename' : act;
+export function LaunchHead({ spot, act, expanded, children }: LaunchHeadProps) {
+  const isRenamed = spot.kind === 'pin' && isSaved(spot);
   return (
     <>
-      <Head {...judgedDay(spot)} title={spot.name} act={command}>
+      <Head
+        {...judgedDay(spot)}
+        title={spot.name}
+        act={isRenamed ? 'rename' : act}
+        expanded={isRenamed ? undefined : expanded}
+      >
         {children}
       </Head>
       <Zones over={spot.at} />

@@ -2,7 +2,7 @@
 import type { MapDrag } from '@av/map';
 import type { Pos } from '@av/pilot';
 import { update, format, render, S } from '@av/state';
-import { iconSvg } from '@av/ui';
+import { iconParts } from '@av/ui';
 import { dragWing, wingMark } from '../map/ride.ts';
 import { tool, type Extra } from '../map/tools.ts';
 import { glideNow } from './model.ts';
@@ -35,17 +35,18 @@ const dragGoal: MapDrag = {
   end: release
 };
 
+const START = iconParts('glide');
+const GOAL = iconParts('pin', 'sm');
 function startMark(): readonly Extra[] {
   const start = glideStart();
   /* a launch has its own mark */
   if (!start || (start.spot?.kind === 'launch' && S.map.launches)) return [];
-  const art = iconSvg('glide');
-  return [{ id: 'glide-start', at: start.at, kind: 'turn', art, act: null, name: 'Start of the glide' }];
+  return [{ id: 'glide-start', at: start.at, kind: 'turn', art: START, act: null, name: 'Start of the glide' }];
 }
 function goalMark(): readonly Extra[] {
   const at = S.glide.goal;
   if (!at || at !== glideGoal()) return [];
-  return [{ id: 'glide-goal', at, kind: 'goal', art: iconSvg('pin', 'sm'), act: 'glide-goal', name: 'Goal' }];
+  return [{ id: 'glide-goal', at, kind: 'goal', art: GOAL, act: 'glide-goal', name: 'Goal' }];
 }
 function wingMarks(): readonly Extra[] {
   const line = glideNow()?.line;

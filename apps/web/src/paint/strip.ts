@@ -1,7 +1,7 @@
 /** A day as a still picture, with the hours of the time bar, for lists. */
 import type { Reading } from '@av/feed';
 import { mix } from '@av/air/math';
-import { drawing } from '@av/sky/svg';
+import { drawingParts, type DrawingParts } from '@av/sky/svg';
 import { barsOf, dayVerdictText, liftIn, soonBars, whyMissing, type Bars } from '@av/state';
 import type { IconRef } from '@av/tokens/icons';
 import { blankAt, hatch } from '@av/ui';
@@ -26,7 +26,7 @@ interface StripStyle {
 }
 /** A day is empty while some of its hours are loading: the others would read as the only good ones. */
 const wholeDay = (bars: Bars): Bars => (bars.some(({ soon, height }) => soon && !height) ? soonBars() : bars);
-function strip(day: Bars, w: number, h: number, style: StripStyle = {}): string {
+function strip(day: Bars, w: number, h: number, style: StripStyle = {}): DrawingParts {
   const bars = wholeDay(day);
   const { left = 0, right = 0, top = 4, bottom = 0.5, sky = 0.5 } = style;
   const hour = (w - left - right) / bars.length;
@@ -42,16 +42,22 @@ function strip(day: Bars, w: number, h: number, style: StripStyle = {}): string 
     hills(bars, row) +
     verdicts(bars, row, LINE / 2) +
     (style.signs ? signs(bars, row, { label: style.label ?? 0, tail: style.tail ?? 0 }) : '');
-  return drawing('strip', { width: w, height: h }, art, { small: true });
+  return drawingParts('strip', { width: w, height: h }, art, { small: true });
 }
 interface BlankStyle {
   readonly top?: number;
   /** In a column of strips without data only one has a sign. */
   readonly hasSign?: boolean;
 }
-function blankStrip(id: string, w: number, h: number, icon: IconRef, { top = 1, hasSign = true }: BlankStyle): string {
+function blankStrip(
+  id: string,
+  w: number,
+  h: number,
+  icon: IconRef,
+  { top = 1, hasSign = true }: BlankStyle
+): DrawingParts {
   const box = { x: 0, y: top, width: w, height: h - top - 1 };
-  return drawing('strip', { width: w, height: h }, hasSign ? blankAt(id, box, icon) : hatch(id, box));
+  return drawingParts('strip', { width: w, height: h }, hasSign ? blankAt(id, box, icon) : hatch(id, box));
 }
 interface DayStyle extends StripStyle {
   /** Without data. */
@@ -64,7 +70,7 @@ export function dayStrip(
   w: number,
   h: number,
   { blank = {}, ...style }: DayStyle = {}
-): { readonly art: string; readonly words: string } {
+): { readonly art: DrawingParts; readonly words: string } {
   const why = whyMissing(day);
   if (why) return { art: blankStrip(id, w, h, why.icon, blank), words: why.name };
   const bars = barsOf(day);

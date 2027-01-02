@@ -128,16 +128,16 @@ it('is offline if the browser says so', () => {
   vi.stubGlobal('navigator', { onLine: false });
   expect(connect().isOnline()).toBe(false);
 });
-it('treats /xc/ x-av-miss and stored lost responses as 404 device misses without incrementing lostInARow', async () => {
+it.each(['xc/5/16/11', 'launch-hours/a1/f12/133/90'])('treats %s as an optional tile on a device miss', async path => {
   const { ask, isOnline, setStored, missedTiles } = connect();
   setStored('b', true);
-  const xcDetail = `${RUN}/xc/5/16/11`;
+  const tile = `${RUN}/${path}`;
   for (let i = 0; i < 5; i++) {
-    const res = await ask(NOWHERE, xcDetail);
+    const res = await ask(NOWHERE, tile);
     expect(res).toMatchObject({ status: 404 });
     expect((res as Response).headers.get('x-av-miss')).toBe('1');
   }
-  const res = await ask(SILENCE, xcDetail);
+  const res = await ask(SILENCE, tile);
   expect(res).toMatchObject({ status: 404 });
   expect((res as Response).headers.get('x-av-miss')).toBe('1');
   expect(isOnline()).toBe(true);
@@ -152,4 +152,15 @@ it('throws on a launch tile neither the phone nor the server has, without counti
   expect(missedTiles()).toBe(0);
   for (let i = 0; i < 3; i++) await ask(NOWHERE, `${RUN}/points`);
   expect(isOnline()).toBe(false);
+});
+
+it('keeps point fallback online when three optional launch tiles time out together', async () => {
+  const { ask, isOnline } = connect();
+  const late = async () => {
+    throw new DOMException('No answer', 'TimeoutError');
+  };
+  for (const path of ['launch-hours/catalog/f001/3', 'profile']) {
+    await Promise.all([1, 2, 3].map(i => ask(late, `${RUN}/${path}/${i}`)));
+    expect(isOnline()).toBe(path !== 'profile');
+  }
 });

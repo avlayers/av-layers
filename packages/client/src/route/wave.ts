@@ -39,10 +39,10 @@ export function extractCloudCells(transect: TransectResponse, thresholdRh = CLOU
     const x0 = i === 0 ? col.distanceM : (cols[i - 1]!.distanceM + col.distanceM) / 2;
     const x1 = i === cols.length - 1 ? col.distanceM : (col.distanceM + cols[i + 1]!.distanceM) / 2;
     for (let k = 0; k < col.z.length; k++) {
-      const z = col.z[k], rh = col.rh[k];
+      const z = col.z[k] ?? null, rh = col.rh[k] ?? null;
       if (z === null || rh === null || rh < thresholdRh) continue;
-      const zPrev = k > 0 ? col.z[k - 1] : col.terrainM;
-      const zNext = k < col.z.length - 1 ? col.z[k + 1] : null;
+      const zPrev = k > 0 ? col.z[k - 1] ?? null : col.terrainM;
+      const zNext = k < col.z.length - 1 ? col.z[k + 1] ?? null : null;
       const z0 = zPrev !== null ? (zPrev + z) / 2 : z - CLOUD_HALF_DEPTH_M;
       const z1 = zNext !== null ? (z + zNext) / 2 : z + CLOUD_HALF_DEPTH_M;
       cells.push({ x0, x1, z0, z1 });
@@ -71,10 +71,10 @@ export function detectLeeRotorBands(transect: TransectResponse): RectCell[] {
     // Detect low-level rotor: along-track wind reversal or shear within 1.6 km AGL.
     let minRotorZ = Infinity, maxRotorZ = -Infinity, previous = -1;
     for (let k = 0; k < col.z.length; k++) {
-      const z = col.z[k], u = col.uAlong[k];
+      const z = col.z[k] ?? null, u = col.uAlong[k] ?? null;
       if (z === null || u === null || z < col.terrainM || z > col.terrainM + ROTOR_AGL_MAX_M) continue;
       // Opposite measured winds establish a reversal across a hole. A shear step needs adjacent levels.
-      const prevU = previous < 0 ? null : col.uAlong[previous];
+      const prevU = previous < 0 ? null : col.uAlong[previous] ?? null;
       const reversal = prevU !== null && ((prevU > REVERSAL_FROM_MPS && u < -REVERSAL_TO_MPS)
         || (prevU < -REVERSAL_FROM_MPS && u > REVERSAL_TO_MPS));
       const shear = prevU !== null && previous === k - 1 && Math.abs(u - prevU) >= SHEAR_STEP_MPS;

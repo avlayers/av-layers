@@ -135,8 +135,8 @@ export function prepareShardedSamplePackLayout(
   const shards: SampleShard[] = [];
   let storedCells = 0, byteLength = 0, shardLength = 0, firstBlock = 0;
   for (let i = 0; i < slots.length; i++) {
-    const slot = slots[i];
-    if (slot >= blockSlots || (i > 0 && slot <= slots[i - 1])) throw new RangeError('Invalid active block order');
+    const slot = slots[i]!;
+    if (slot >= blockSlots || (i > 0 && slot <= slots[i - 1]!)) throw new RangeError('Invalid active block order');
     const block = dimensions(slot), cells = block.width * block.height, bytes = cells * stride;
     if (bytes > shardTargetBytes) throw new RangeError('Block exceeds shard target');
     if (shardLength && shardLength + bytes > shardTargetBytes) {
@@ -150,10 +150,10 @@ export function prepareShardedSamplePackLayout(
   if (shardLength) shards.push({ firstBlock, blockCount: slots.length - firstBlock, byteLength: shardLength });
   const block = (ordinal: number): ShardedSampleBlock => {
     if (!Number.isSafeInteger(ordinal) || ordinal < 0 || ordinal >= slots.length) throw new RangeError('Pack block index out of range');
-    const slot = slots[ordinal], dims = dimensions(slot);
+    const slot = slots[ordinal]!, dims = dimensions(slot);
     let lo = 0, hi = shards.length;
-    while (lo < hi) { const mid = Math.floor((lo + hi) / 2); if (shards[mid].firstBlock <= ordinal) lo = mid + 1; else hi = mid; }
-    return { slot, ...dims, shard: lo - 1, byteOffset: offsets[ordinal], byteLength: dims.width * dims.height * stride };
+    while (lo < hi) { const mid = Math.floor((lo + hi) / 2); if (shards[mid]!.firstBlock <= ordinal) lo = mid + 1; else hi = mid; }
+    return { slot, ...dims, shard: lo - 1, byteOffset: offsets[ordinal]!, byteLength: dims.width * dims.height * stride };
   };
   return {
     grid: { width, height, wrapLongitude }, channelCount, recordBytes, blockCount: slots.length, storedCells, byteLength,
@@ -164,7 +164,7 @@ export function prepareShardedSamplePackLayout(
       let lo = 0, hi = slots.length;
       while (lo < hi) {
         const mid = Math.floor((lo + hi) / 2);
-        if (slots[mid] < slot) lo = mid + 1; else hi = mid;
+        if (slots[mid]! < slot) lo = mid + 1; else hi = mid;
       }
       return lo < slots.length && slots[lo] === slot ? block(lo) : null;
     }
@@ -178,7 +178,7 @@ interface ShardedPackedSamplePlan extends PackedSamplePlan {
 function declaredBlockOffset(layout: ShardedSamplePackLayout, owner: ShardedSampleBlock, shards?: readonly { bytes: number }[]): Pick<ShardedSampleBlock, 'shard' | 'byteOffset'> {
   if (!shards) return owner;
   let absolute = owner.byteOffset;
-  for (let i = 0; i < owner.shard; i++) absolute += layout.shards[i].byteLength;
+  for (let i = 0; i < owner.shard; i++) absolute += layout.shards[i]!.byteLength;
   let total = 0, selected: Pick<ShardedSampleBlock, 'shard' | 'byteOffset'> | undefined;
   for (const [shard, part] of shards.entries()) {
     const end = total + part.bytes;
@@ -195,14 +195,14 @@ export function planShardedPackedSample(layout: ShardedSamplePackLayout, sample:
   const { width, height, wrapLongitude } = layout.grid, channelCount = layout.channelCount;
   if (!channels.length || new Set(channels).size !== channels.length || channels.some(channel => !Number.isSafeInteger(channel) || channel < 0 || channel >= channelCount)) throw new RangeError('Invalid selected pack channels');
   if (!sample.contributors.length || sample.contributors.length > 4) throw new RangeError('Invalid sample contributor count');
-  const firstContributor = sample.contributors[0];
+  const firstContributor = sample.contributors[0]!;
   for (const c of sample.contributors) {
     if (!Number.isSafeInteger(c.row) || c.row < 0 || c.row >= height || !Number.isSafeInteger(c.column) || c.column < 0 || c.column >= width
         || c.index !== c.row * width + c.column || !Number.isFinite(c.weight) || c.weight <= 0) throw new RangeError('Invalid sample contributor');
     const dx = wrapLongitude ? (c.column - firstContributor.column + width) % width : c.column - firstContributor.column;
     if (c.row - firstContributor.row < 0 || c.row - firstContributor.row > 1 || dx < 0 || dx > 1) throw new RangeError('Invalid sample neighborhood');
   }
-  const owner = layout.blockFor(sample.contributors[0].index);
+  const owner = layout.blockFor(firstContributor.index);
   if (!owner) throw new RangeError('Sample owner block is outside pack coverage');
   const recordBytes = layout.recordBytes;
   assertRecordBytes(recordBytes);

@@ -46,7 +46,7 @@ function parcelDepth(input: NativeDiagnosticInput, count: number): { depthM: num
   const { terrainM, surfaceTemperatureC: t, levels, pblHeightM, sensibleHeatFluxWm2: sh, latentHeatFluxWm2: lh } = input;
   let previousHeight = terrainM, above = 0;
   for (let i = 0; i < count; i++) {
-    const l = levels[i];
+    const l = levels[i]!;
     if (!finite(l.heightM) || !finite(l.temperatureC) || l.temperatureC <= -C.kelvinOffset || l.heightM <= previousHeight) return depthResult(null, 'unavailable');
     previousHeight = l.heightM;
     if (l.heightM > terrainM + P.minimumLevelAglM) above++;
@@ -55,7 +55,7 @@ function parcelDepth(input: NativeDiagnosticInput, count: number): { depthM: num
   if (input.daylight === false) return depthResult(0, 'non-convective');
   let previous: NativeDiagnosticLevel | undefined;
   for (let i = 0; i < count; i++) {
-    const level = levels[i], height = level.heightM - terrainM;
+    const level = levels[i]!, height = level.heightM - terrainM;
     if (height <= P.minimumLevelAglM) continue;
     const parcel = t - height * C.dryLapseRateKperM, excess = parcel - level.temperatureC;
     // A neutral level within Float32 rounding continues the climb, as in strict lift.
@@ -71,7 +71,7 @@ function parcelDepth(input: NativeDiagnosticInput, count: number): { depthM: num
     const boost = Math.min(P.maximumShallowTemperatureC, Math.max(0, sh) * P.shallowTemperaturePerFlux);
     return boost === 0 ? depthResult(0, 'non-convective') : depthResult(excess >= -boost ? height : height * boost / -excess, 'heat-flux-fallback');
   }
-  return depthResult(levels[count - 1].heightM - terrainM, 'profile-top');
+  return depthResult(levels[count - 1]!.heightM - terrainM, 'profile-top');
 }
 
 function thermalVelocity(input: NativeDiagnosticInput, depth: number | null, pressure: number | null): number | null {
@@ -97,7 +97,7 @@ function mixedLayerLcl(input: NativeDiagnosticInput, count: number, top: number 
   let r = mixingRatioFromDewPointKgKg(Math.min(t, td), pressure), sumTheta = 0, sumR = 0;
   if (!finite(r)) return null;
   for (let i = 0; i < count; i++) {
-    const l = levels[i];
+    const l = levels[i]!;
     if (l.heightM <= terrainM + P.minimumLevelAglM) continue;
     if (!finite(l.heightM) || l.heightM <= z || !finite(l.pressureHpa) || l.pressureHpa <= 0 || l.pressureHpa >= p ||
       !finite(l.temperatureC) || l.temperatureC <= -C.kelvinOffset || !finite(l.dewPointC)) return null;
@@ -132,7 +132,7 @@ function layerWind(input: NativeDiagnosticInput, count: number, top: number | nu
   if (top === terrainM) return { blMeanWindU: wind10mU, blMeanWindV: wind10mV, blTopWindU: wind10mU, blTopWindV: wind10mV };
   let z = terrainM, u = wind10mU, v = wind10mV, sumU = 0, sumV = 0;
   for (let i = 0; i < count; i++) {
-    const level = levels[i];
+    const level = levels[i]!;
     if (level.heightM <= terrainM + P.minimumLevelAglM) continue;
     const upperZ = level.heightM, upperU = level.uMps, upperV = level.vMps;
     if (!finite(upperZ) || upperZ <= z || !finite(upperU) || !finite(upperV)) return empty;
@@ -172,7 +172,7 @@ function surfacePressure(input: NativeDiagnosticInput, levelCount: number): numb
   if (pressure === null) {
     let first: NativeDiagnosticLevel | undefined;
     for (let i = 0; i < levelCount; i++) {
-      const level = input.levels[i];
+      const level = input.levels[i]!;
       if (level.heightM > terrainM + P.minimumLevelAglM && finite(level.pressureHpa) && level.pressureHpa > 0) { first = level; break; }
     }
     if (first && finite(first.pressureHpa) && finite(first.temperatureC) && finite(t) && 0.5 * (t + first.temperatureC) + C.kelvinOffset > 0) {
@@ -189,7 +189,7 @@ function cloudDiagnostics(input: NativeDiagnosticInput, levelCount: number, top:
   let saturatedLayerM: number | null = null, saturatedDeckM: number | null = null;
   let runStartM: number | null = null, runCount = 0;
   for (let i = 0; i < levelCount; i++) {
-    const l = input.levels[i];
+    const l = input.levels[i]!;
     if (!finite(l.heightM) || l.heightM <= terrainM + P.minimumLevelAglM) continue;
     const nearSaturated = finite(l.temperatureC) && finite(l.dewPointC) && l.temperatureC - l.dewPointC <= P.nearSaturationSpreadC;
     if (nearSaturated) {
@@ -228,7 +228,7 @@ export function nativeColumnWindReach(input: NativeDiagnosticInput, fromM: numbe
   let z = fromM, u = start.blTopWindU, v = start.blTopWindV;
   if (u * u + v * v >= t2) return fromM;
   for (let i = 0; i < levelCount; i++) {
-    const { heightM, uMps, vMps } = input.levels[i];
+    const { heightM, uMps, vMps } = input.levels[i]!;
     if (!finite(heightM)) return null;
     if (heightM <= input.terrainM + P.minimumLevelAglM) continue;
     if (heightM <= fromM) continue;
@@ -262,7 +262,7 @@ function topHumidity(input: NativeDiagnosticInput, count: number, top: number | 
   let height = input.terrainM, t = input.surfaceTemperatureC, td = input.surfaceDewPointC;
   if (top === height) return finite(t) && finite(td) ? rh(t, td) : null;
   for (let i = 0; i < count; i++) {
-    const level = input.levels[i];
+    const level = input.levels[i]!;
     if (level.heightM <= input.terrainM + P.minimumLevelAglM) continue;
     if (!finite(level.heightM) || level.heightM <= height) return null;
     if (level.heightM === top) return finite(level.temperatureC) && finite(level.dewPointC) ? rh(level.temperatureC, level.dewPointC) : null;

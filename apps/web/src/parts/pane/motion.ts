@@ -107,14 +107,18 @@ const stop = (): void => {
 function swing(own: object, before: number): void {
   nextFrame(now => {
     if (swinging !== own || held) return;
-    const isSwinging = spring.step(clamp((now - before) / 1000, 0, 0.05));
-    moveTo(spring.x);
-    if (isSwinging) {
-      swing(own, now);
-      return;
+    let isSwinging = false;
+    try {
+      const goesOn = spring.step(clamp((now - before) / 1000, 0, 0.05));
+      moveTo(spring.x);
+      isSwinging = goesOn;
+    } finally {
+      if (isSwinging) swing(own, now);
+      else {
+        stop();
+        render();
+      }
     }
-    stop();
-    render();
   });
 }
 /** Moves the pane to a height, starting at `speed`, px/s, or else at its current speed. */

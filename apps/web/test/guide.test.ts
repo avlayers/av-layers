@@ -8,7 +8,7 @@ import { NAMES, WORDS, type Topic } from '@av/sky';
 import { S } from '@av/state/testing';
 import { written } from '../src/guide/parts.tsx';
 import { LAYER, SKY_TOPICS } from '../src/guide/words.ts';
-import { DESKTOP, find, go, open, resize, settle, textOf, textsOf } from './app.ts';
+import { DESKTOP, find, findAll, go, open, resize, settle, textOf, textsOf } from './app.ts';
 
 const cards = (): readonly string[] => textsOf('.guide-card b');
 it('has days with weather as examples, and no forecasts with gaps', async () => {
@@ -40,6 +40,20 @@ it('opens every example of the sky at its topic', async () => {
     await go(`guide-topic:${topic}`);
     expect(textOf('.guide-card[data-open] .guide-read'), topic).toContain(NAMES[topic]);
   }
+});
+it('scrolls to a card once when it opens, and not when it closes or draws again', async () => {
+  await open('guide:windgram');
+  const seen = vi.spyOn(Element.prototype, 'scrollIntoView');
+  const opened = () => find('.guide-card[data-open]');
+  await go('guide-topic:inversion');
+  expect(seen.mock.contexts).toEqual([opened()]);
+  S.units = IMPERIAL;
+  await settle();
+  await go('guide-topic:inversion');
+  expect(seen).toHaveBeenCalledTimes(1);
+  await go('guide-topic:shear');
+  expect(seen.mock.contexts).toEqual([expect.anything(), opened()]);
+  expect(seen.mock.calls.map(([how]) => how)).toEqual(Array(2).fill(expect.objectContaining({ block: 'nearest' })));
 });
 it('has all quantities in the units of the pilot', async () => {
   const read = async (units: Units): Promise<string> => {
@@ -74,4 +88,18 @@ it('names the models that publish visibility and lightning', () => {
   for (const text of [LAYER.sight[1], WORDS.haze.how])
     expect(text).toContain(`. ${modelNames(VISIBILITY_MODELS)} only`);
   expect(WORDS.dry.how).toMatch(new RegExp(`^${modelNames(LIGHTNING_MODELS)} only `));
+});
+it('lets Tab reach the text of a guide page without controls, to scroll it', async () => {
+  const stops = (): Element[] =>
+    findAll('.page :is(button, a, input, [tabindex="0"])').filter(el => !el.matches('[tabindex="-1"]'));
+  await open('show:guide');
+  expect(document.activeElement).toBe(find('.guide'));
+  expect(find('.guide').tabIndex).toBe(0);
+  for (const page of ['symbols', 'map', 'accuracy']) {
+    await go(`guide:${page}`);
+    const order = stops();
+    expect(order[order.indexOf(find('.page [role=tab][aria-selected=true]')) + 1]).toBe(find('.guide'));
+  }
+  await go('guide:windgram');
+  expect(find('.guide').tabIndex).toBe(-1);
 });

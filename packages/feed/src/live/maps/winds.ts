@@ -3,7 +3,7 @@ import type { WindSampler } from '@av/client/wind';
 import { STATUS_NO_LIFT } from '@av/contracts/layers';
 import { WIND_HEIGHTS, WIND_MSL_HEIGHTS } from '@av/contracts/wind-data';
 import { latLon, windFromColumns, type AreaWind, type Box, type LatLon } from '@av/pilot';
-import { topOf, type Level } from '@av/air';
+import type { Level } from '@av/air';
 import { Cache } from '@av/air/cache';
 import { mix } from '@av/air/math';
 import type { Choice, WindField, WindHeight } from '../../feed.ts';
@@ -13,7 +13,7 @@ import { mayAverage } from './level.ts';
 import { priorityOf } from './loaders.ts';
 import type { Hold } from './retained.ts';
 import type { MapSource, MapView } from './source.ts';
-import { loadLift, type LiftAt } from './thermals.ts';
+import { loadWindTop } from './thermals.ts';
 
 export type Wind = readonly [east: number, north: number];
 /** Null below the ground, undefined where the model has no value. */
@@ -165,28 +165,27 @@ const loadAt =
 const loadAtTop: Load = async (maps, mapView, isAveraged, [signal, hold]) => {
   const [source, liftAt] = await Promise.all([
     maps.surfaceWinds(mapView, { heights: WIND_HEIGHTS, withGround: true, withLift: true, isAveraged }, signal, hold),
-    loadLift(maps, mapView, signal, hold)
+    loadWindTop(maps, mapView, signal, hold, isAveraged)
   ]);
   if (!source) return blank('failed');
   /* the wind at a place and its level are read together */
-  const last = new Cache<'last', ReturnType<LiftAt>>(1);
+  const last = new Cache<'last', ReturnType<typeof liftAt>>(1);
   const liftOver = ({ lat, lon }: LatLon) => last.of('last', () => liftAt(lat, lon), [lat, lon]);
   return {
     at(x, y) {
       const place = latLon([x, y]);
       const { lat, lon } = place;
       const at = (height: Height | 'lift'): MaybeWind => windOver(source, lat, lon, height) ?? undefined;
-      const lift = liftOver(place);
-      const top = topOf(lift);
+      const { top, base } = liftOver(place);
       if (top === undefined) return undefined;
       if (top === null) return at('surface');
-      if (top !== lift.base) return at('lift');
+      if (top !== base) return at('lift');
       const ground = source.groundAt(lat, lon);
       if (ground === null || top - ground > HIGHEST) return undefined;
       const { low, high, share } = heightsFor(top - ground, WIND_HEIGHTS);
       return high === null ? at(low) : mixed(at(low), at(high), share);
     },
-    isAtSurface: (x, y) => topOf(liftOver(latLon([x, y]))) === null
+    isAtSurface: (x, y) => liftOver(latLon([x, y])).top === null
   };
 };
 function loadOf(height: WindHeight): { readonly what: string; readonly load: Load } {

@@ -1,9 +1,9 @@
 import { nearerContributor, prepareGridGeometry, type GeographicBounds, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_MASK } from '@av/contracts/layers';
 import { planPreparedSample, sampleScratch, type SamplePlan } from '@av/contracts/sample-reduction';
-import { LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, WIND_FINE_CELL_BYTES, interleaveBytePlanesInPlace, validateOverviewMode, windSlot, type TileMask } from '@av/contracts/wind-data';
+import { validLiftFlags, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, WIND_FINE_CELL_BYTES, interleaveBytePlanesInPlace, validateOverviewMode, windSlot, type TileMask } from '@av/contracts/wind-data';
 import { decodePackedWindChunk, type PackedWindChunk } from '@av/records/wind';
-import { MAX_CHUNKS, tileCellsForBounds, validLiftFlags, validFineCell } from './client-wind-tiles.ts';
+import { MAX_CHUNKS, tileCellsForBounds, validFineCell } from './client-wind-tiles.ts';
 export { MAX_CHUNKS, tileCellsForBounds, validFineCell };
 
 // Scratch shared by every sample on the main thread; callers reset lengths after use.
@@ -18,24 +18,24 @@ export function targetHeight(plan: SamplePlan, height: number | 'lift', referenc
   if (height !== 'lift' && (!Number.isFinite(height) || height < 0)) throw new RangeError('Invalid AGL height');
   let missing = false, allNoLift = true, noLiftWeight = 0, nearest = 0;
   for (let i = 0; i < plan.contributors.length; i++) {
-    const status = flags[i] & STATUS_MASK, item = plan.contributors[i], best = plan.contributors[nearest];
-    if (height !== 'lift' && (status === STATUS_NO_LIFT || (flags[i] & SUPPORT_MASK) !== 0)) throw new RangeError('Terrain cell has lift status or support');
+    const status = flags[i]! & STATUS_MASK, item = plan.contributors[i]!, best = plan.contributors[nearest]!;
+    if (height !== 'lift' && (status === STATUS_NO_LIFT || (flags[i]! & SUPPORT_MASK) !== 0)) throw new RangeError('Terrain cell has lift status or support');
     missing ||= status >= STATUS_UNAVAILABLE; allNoLift &&= status === STATUS_NO_LIFT;
     if (status === STATUS_NO_LIFT) noLiftWeight += item.weight;
     if (nearerContributor(item.weight, item.row, item.column, best.weight, best.row, best.column)) nearest = i;
   }
   if (missing || plan.contributors.length === 1) {
-    const idx = missing ? nearest : 0, status = flags[idx] & STATUS_MASK;
+    const idx = missing ? nearest : 0, status = flags[idx]! & STATUS_MASK;
     if (status !== STATUS_VALID) return { value: null, status };
-    if (height === 'lift') return { value: values[idx], status: STATUS_VALID };
-    if (reference === 'msl') return height <= values[idx] ? { value: null, status: STATUS_NO_LIFT } : { value: height, status: STATUS_VALID };
-    return { value: values[idx] + height, status: STATUS_VALID };
+    if (height === 'lift') return { value: values[idx]!, status: STATUS_VALID };
+    if (reference === 'msl') return height <= values[idx]! ? { value: null, status: STATUS_NO_LIFT } : { value: height, status: STATUS_VALID };
+    return { value: values[idx]! + height, status: STATUS_VALID };
   }
   if (height === 'lift' && (allNoLift || noLiftWeight > 0.5)) return { value: null, status: STATUS_NO_LIFT };
   let value = 0, lo = Infinity, hi = -Infinity;
   for (let i = 0; i < plan.contributors.length; i++) {
-    const v = values[i];
-    value += v * plan.contributors[i].weight;
+    const v = values[i]!;
+    value += v * plan.contributors[i]!.weight;
     if (v < lo) lo = v;
     if (v > hi) hi = v;
   }

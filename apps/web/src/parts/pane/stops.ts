@@ -93,13 +93,13 @@ export function scrollIfTall(): void {
   const panel = page();
   panel?.toggleAttribute('data-scroll', scrolls);
   if (panel && view()?.folds) {
-    const folded = S.folded && !isPaneBeside();
+    const folded = S.isFolded && !isPaneBeside();
     for (const part of panel.children) if (part instanceof HTMLElement && !part.matches('.head')) part.inert = folded;
   }
 }
 
 /** A launch has fixed stops. While it is being named only its head shows, so the map stays visible above the keyboard. */
-export const unrolls = (): boolean => inPane() === 'launch' && !S.naming;
+export const unrolls = (): boolean => inPane() === 'launch' && !S.nameDraft;
 export const launchStops = (): readonly [gone: number, picture: number, day: number, all: number] => [
   0,
   HEAD + PICTURE_H,
@@ -127,7 +127,7 @@ function stopNow(): number {
 /** Height of the pane in the current state. */
 export function goal(): number {
   const all = stops();
-  if (view()?.folds && !isPaneBeside()) return S.folded ? all[1]! : all.at(-1)!;
+  if (view()?.folds && !isPaneBeside()) return S.isFolded ? all[1]! : all.at(-1)!;
   return all[Math.min(stopNow(), all.length - 1)]!;
 }
 /** Sets the state for a stop above 0 where a drag has ended. One stop above the last is a pull for more. */
@@ -138,7 +138,7 @@ export function restAt(stop: number): void {
   const { folds, firstPage } = view() ?? {};
   const isBelowPage = unrolls() ? at === 1 : at === 2 && length > 3;
   if (isBelowPage) foldPages();
-  update(S, { tall: !folds && at === (unrolls() ? 3 : 2), folded: folds === true && at === 1 && length > 2 });
+  update(S, { tall: !folds && at === (unrolls() ? 3 : 2), isFolded: folds === true && at === 1 && length > 2 });
   if (stop > at && S.page === null) update(S, { page: firstPage?.() ?? null });
 }
 /** The part of the map under a pane beside it at a width, px. In the wide layout the time bar is below the map. */

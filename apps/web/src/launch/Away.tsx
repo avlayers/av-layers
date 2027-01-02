@@ -9,7 +9,7 @@ import { paneIcons } from '@av/tokens/pane-icons';
 const isSeen = (at: Pos): boolean => isInView(at) || (!isIn3d() && inSight(at));
 export function Away() {
   const spot = S.site;
-  if (!spot || S.naming || S.tall || S.fromLaunch || isSeen(spot.at)) return null;
+  if (!spot || S.nameDraft || S.tall || S.fromLaunch || isSeen(spot.at)) return null;
   const turn = Math.round(bearing([S.map.x, S.map.y], spot.at) + viewNorth());
   return (
     <Fab act={`open:${spot.id}`} label={`Back to ${spot.name}`}>

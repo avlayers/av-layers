@@ -1,16 +1,8 @@
 /** Commands of the guide, and the marker in an open picture. */
 import { clamp } from '@av/air/math';
-import { update, define, GUIDE_PAGES, isStill, named, openPage, S } from '@av/state';
+import { update, define, GUIDE_PAGES, named, openPage, S } from '@av/state';
 import { rollback, slider } from '../dom/touch.ts';
 
-/** The next draw is over after this time, ms. */
-const DRAWN_MS = 40;
-function scrollToOpenCard(): void {
-  setTimeout(() => {
-    const card = document.querySelector('.guide-card[data-open]');
-    card?.scrollIntoView({ block: 'nearest', behavior: isStill() ? 'auto' : 'smooth' });
-  }, DRAWN_MS);
-}
 define({
   /** Opens the guide at a page, or at a heading on it: `symbols,Sounding`. */
   guide(text) {
@@ -21,7 +13,6 @@ define({
   'guide-topic'(id) {
     const topic = S.guide.topic === id ? null : id;
     update(S, { guide: { ...S.guide, topic, probe: null } });
-    if (topic) scrollToOpenCard();
   }
 });
 /** Step of an arrow key as a share of the picture. */

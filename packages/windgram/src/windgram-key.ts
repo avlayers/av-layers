@@ -3,19 +3,20 @@
 import type { DisplayUnits } from '@av/client';
 import { barbSamples, CHART_CLOUDS, CHART_LINES, CHART_ROWS, CLIMB_RATE, climbSteps, cloudSample, lineSample, rowSample, SOUNDING_ROWS, soundingSample, weatherSamples, windLimits, type Entry } from '@av/charts';
 import { fillQuantities, type Format } from '@av/pilot';
+import { drawingText, type DrawingParts } from '@av/sky/svg';
 import { keyGroup } from './key-markup.ts';
 import { formatFor } from './view.ts';
 import { escapeMarkup as escape } from './windgram-markup.ts';
 import type { WindgramTheme } from './windgram-theme.ts';
 
 /** A chip: a sample and its name; what it means shows on hover. */
-const chip = ({ units }: Format, sample: string, name: string, entry: readonly (string | undefined)[] = []) => {
+const chip = ({ units }: Format, sample: DrawingParts, name: string, entry: readonly (string | undefined)[] = []) => {
   const title = entry.filter(Boolean).map(text => fillQuantities(text!, units)).join('. ');
-  return `<span class="mini-chip"${title ? ` title="${escape(title)}"` : ''}>${sample}${escape(name)}</span>`;
+  return `<span class="mini-chip"${title ? ` title="${escape(title)}"` : ''}>${drawingText(sample)}${escape(name)}</span>`;
 };
-const rows = (format: Format, of: readonly (readonly [id: string, name: string, ...entry: Entry])[], sample: (id: never) => string) =>
+const rows = (format: Format, of: readonly (readonly [id: string, name: string, ...entry: Entry])[], sample: (id: never) => DrawingParts) =>
   of.map(([id, name, ...entry]) => chip(format, sample(id as never), name, entry));
-const winds = (format: Format, samples: readonly { readonly art: string; readonly text: string }[]) =>
+const winds = (format: Format, samples: readonly { readonly art: DrawingParts; readonly text: string }[]) =>
   keyGroup(`Wind (${format.units.wind})`, samples.map(({ art, text }) => chip(format, art, text)));
 /** The charts of a theme other than Paper are dark. */
 const legend = (theme: WindgramTheme, groups: readonly string[]) =>

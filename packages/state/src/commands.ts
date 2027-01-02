@@ -12,14 +12,20 @@ type Pair = `${number},${number}`;
 /** `null` stands for no argument. */
 interface Arguments {
   /* what is open */
+  /** The Back button or Escape: closes what opened last, such as a full page or the layer picker. */
   back: null;
+  /** Closes every pane, down to the map. */
   close: null;
+  /** Closes the layer picker, or else the open pane, and shows the one below. */
   leave: null;
+  /** The pane one size smaller, then `leave`. A pane that folds keeps its head, and the next call opens it again. */
   lower: null;
   step: null;
+  /** The pane stays at this stop, counted from below, after a drag. 0 is `leave`. */
   rest: number;
   layers: null;
   show: FullPage;
+  /** Closes the full page, and shows the one before it. `all` shows the map. */
   shut: null | 'all';
   charts: null;
   whole: null;
@@ -191,6 +197,29 @@ type TextOf<A> = A extends string | number ? `${A}` : '';
 type Written<N extends CommandName, A> = A extends string | number ? `${N}:${A}` : N;
 /** Stored before it is used, it needs its type: ``const act: Command = `glide-at:${metres}`;`` */
 export type Command = { [N in CommandName]: Written<N, Arguments[N]> }[CommandName];
+/** The sliders that a finger drags (dom/touch.ts), and the pictures of the route and the glide (map/ride.ts). */
+export type SliderName =
+  | 'azimuth'
+  | 'bar'
+  | 'chart'
+  | 'chart-buttons'
+  | 'column'
+  | 'days'
+  | 'dial'
+  | 'fade'
+  | 'glide'
+  | 'glide-start'
+  | 'height'
+  | 'key'
+  | 'limit'
+  | 'probe'
+  | 'route'
+  | 'route-speed'
+  | 'sky'
+  | 'turn'
+  | 'weekline';
+/** `data-slide`: a slider, with an argument after a colon. */
+export type Slide = SliderName | `${SliderName}:${string}`;
 
 /** A position as an argument. */
 export const placeText = ([x, y]: Pos): Pair => `${x},${y}`;

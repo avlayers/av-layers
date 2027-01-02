@@ -77,7 +77,7 @@ function glideParts(state: State): Parts | null {
   const from = state.pane === 'glide' ? glideStart(state) : null;
   return (
     from && {
-      glideMode: glide.still ? 'still' : undefined,
+      glideMode: glide.isWindless ? 'still' : undefined,
       glidePolar: formatGlidePolar([ratio, toKmh(speed), glide.startHeight, sink, goalHeight]),
       glide: placeId(from),
       glideTo: glide.goal ? placeId(latLon(glide.goal)) : undefined

@@ -4,7 +4,7 @@ import { REASONS, VERDICTS } from '@av/pilot';
 import { rose, shapes } from '@av/sky';
 import { path } from '@av/sky/svg';
 import { format } from '@av/state/view';
-import { Icon, markSvg, Svg, type MarkKind } from '@av/ui';
+import { Icon, markParts, Svg, type MarkKind } from '@av/ui';
 import { soundingSample, wing } from '@av/charts';
 import { ClimbRate } from '../../parts/Climb.tsx';
 import { flownPath } from '../../route/way.ts';
@@ -13,7 +13,7 @@ import { BAR, CALLS, NUMBERS, ON_MAP, WARNINGS, type NumberId } from '../words.t
 import { paneIcons } from '@av/tokens/pane-icons';
 
 const Call = ({ kind, isSoft }: { readonly kind: MarkKind; readonly isSoft?: boolean }) => (
-  <Svg of={markSvg(kind, 'lg', { soft: isSoft })} />
+  <Svg of={markParts(kind, 'lg', { soft: isSoft })} />
 );
 const Calls = () => (
   <>

@@ -4,7 +4,7 @@
  */
 import { drawnScale, type DrawnSize } from '@av/tokens';
 import { f } from '@av/air/math';
-import type { Command } from '@av/state';
+import type { Command, Slide } from '@av/state';
 
 /**
  * Data of an element. A number becomes a custom property the stylesheet calculates with, a word or `true` a data attribute it selects by:
@@ -13,6 +13,7 @@ import type { Command } from '@av/state';
  */
 export type Data = Readonly<Record<string, number | string | boolean | null | undefined>> & {
   readonly act?: Command | null | undefined;
+  readonly slide?: Slide | undefined;
 };
 const ESCAPES = [
   ['&', '&amp;'],
@@ -22,9 +23,6 @@ const ESCAPES = [
 ] as const;
 export const escapeText = (text: string): string =>
   /[&<>"]/.test(text) ? ESCAPES.reduce((safe, [sign, name]) => safe.replaceAll(sign, name), text) : text;
-/** The original of an escaped text. */
-export const plainText = (safe: string): string =>
-  ESCAPES.reduceRight((text, [sign, name]) => text.replaceAll(name, sign), safe);
 
 /** The fragment is also an unquoted CSS url. Keep parentheses and quotes inside it. */
 const fragment = (id: string): string =>
@@ -78,7 +76,10 @@ interface TextData extends Data {
 /** Text on its baseline. `small` follows it in a smaller size. */
 export const words = (name: string, x: number, y: number, text: string, data: TextData = {}, small = ''): string =>
   `<text${attributes(name, data)} x="${f(x)}" y="${f(y)}">${escapeText(text)}${small && `<tspan dx="3">${escapeText(small)}</tspan>`}</text>`;
-/** Widths of characters in our typeface in its strong weight, em. Each has the first one that fits. */
+/**
+ * Widths of characters in our typeface in its strong weight, em. Each has the first one that fits.
+ * Source: about the mean advance width of each group in Inter at weight 740 (`weights.strong`); measured in Chromium in Jan 2027 as .32, .41, .98, .70, .63 and .62.
+ */
 const WIDTHS: readonly (readonly [letters: RegExp, ems: number])[] = [
   [/[ijlI .,:;'’|!]/, 0.27],
   [/[frt1()/-]/, 0.42],

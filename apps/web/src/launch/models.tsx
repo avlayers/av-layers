@@ -3,7 +3,7 @@ import type { Run } from '@av/feed';
 import { isLifting, type Spot, type Verdict } from '@av/pilot';
 import { UNKNOWN } from '@av/air';
 import { f } from '@av/air/math';
-import { path, rect } from '@av/sky/svg';
+import { path, rect, type DrawingParts } from '@av/sky/svg';
 import {
   dayHours,
   format,
@@ -102,7 +102,7 @@ function numbers(
 const LIFT = 'Top of lift in each forecast';
 const LIFT_H = 118;
 const GROUND_H = 4;
-function liftChart(spot: Spot, w: number, told: readonly ModelRow[]): string {
+function liftChart(spot: Spot, w: number, told: readonly ModelRow[]): DrawingParts {
   const { lo, hi } = scaleOf(viewOf(spot));
   const y = (z: number): number => LIFT_H - GROUND_H - ((z - lo) / (hi - lo)) * (LIFT_H - 10);
   const topOf = ({ facts }: Assessment): number | null => {
@@ -133,7 +133,7 @@ function liftChart(spot: Spot, w: number, told: readonly ModelRow[]): string {
 }
 
 const GUSTS_H = 74;
-function gustChart(w: number, told: readonly ModelRow[]): string {
+function gustChart(w: number, told: readonly ModelRow[]): DrawingParts {
   const limit = limitsNow().gust;
   const gustOf = ({ facts }: Assessment): number | null => facts?.gust ?? null;
   const label = 'Gusts in each forecast';

@@ -1,7 +1,10 @@
 import { expect, it } from 'vitest';
+import { drawingText } from '@av/sky/svg';
 import { icons, type IconRef } from '@av/tokens/icons';
 import { paneIcons } from '@av/tokens/pane-icons';
-import { blankAt, iconAt, iconSvg, markAt, markSvg, type MarkKind } from './signs.ts';
+import { blankAt, iconAt, iconParts, markAt, markSvg, type MarkKind } from './signs.ts';
+
+const iconSvg = (id: IconRef): string => drawingText(iconParts(id));
 
 const isClosed = (svg: string): boolean => {
   const open: string[] = [];

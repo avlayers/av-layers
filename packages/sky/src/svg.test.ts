@@ -1,16 +1,5 @@
 import { expect, it } from 'vitest';
-import {
-  drawing,
-  drawingParts,
-  drawingText,
-  escapeText,
-  gradient,
-  path,
-  placed,
-  plainText,
-  rect,
-  words
-} from './svg.ts';
+import { drawing, drawingParts, drawingText, escapeText, gradient, path, placed, rect, words } from './svg.ts';
 
 it('writes numbers as custom properties and words as data attributes', () => {
   expect(path('wave', 'M0 0', { strength: 0.12345, verdict: 'care', soft: true, live: false, note: null })).toBe(
@@ -20,10 +9,9 @@ it('writes numbers as custom properties and words as data attributes', () => {
     '<rect fill="url(#glow)" clip-path="url(#edge)" x="0" y="0" width="5" height="0"/>'
   );
 });
-it('escapes text and data, and unescapes them', () => {
+it('escapes text and data', () => {
   const name = '<b>"A&B" &gt; C</b>';
   expect(escapeText(name)).toBe('&lt;b&gt;&quot;A&amp;B&quot; &amp;gt; C&lt;/b&gt;');
-  expect(plainText(escapeText(name))).toBe(name);
   const svg = drawing('chart', { width: 10, height: 10, label: name }, words('axis', 1, 2, name, { hold: name }));
   expect(svg).not.toContain('<b>');
 });

@@ -2,18 +2,23 @@
 import type { Pos } from '@av/pilot';
 import type { Route3DController } from '@av/route3d/contract';
 import { update, closeRelief, frame, isWide, leaveSections, S, setView, toast } from '@av/state';
+import { heights, spaces } from '@av/tokens';
 import { mapStage } from '../map/stage.ts';
 import { isDarkMap } from '../paint/look.ts';
 import { covered, type Cover } from '../parts/pane/index.ts';
 
 /** Height of the folded console and its margin, px. */
 const CONSOLE_PX = 64;
+/** Free space beside the route, px. */
+const SIDE = spaces['2xl'];
+/** The buttons at the top of the map, and space below them, px. */
+const TOP = heights.rim + heights.hit + spaces.xl;
 export function compute3DPadding(cov: Cover) {
   return {
-    top: 66,
-    right: (isWide() ? cov.behind.right : cov.beside) + 16,
+    top: TOP,
+    right: (isWide() ? cov.behind.right : cov.beside) + SIDE,
     bottom: (isWide() ? 0 : cov.below) + CONSOLE_PX,
-    left: (isWide() ? cov.behind.left : 0) + 16
+    left: (isWide() ? cov.behind.left : 0) + SIDE
   };
 }
 
@@ -21,7 +26,8 @@ export function free3DGeometry(layout: Cover) {
   const freeLeft = isWide() ? layout.behind.left : 0;
   const freeRight = isWide() ? layout.behind.right : layout.beside;
   const freeW = Math.max(260, frame.w - freeLeft - freeRight);
-  const bottomPx = isWide() ? 14 : layout.below + 10;
+  /* 14 px is also the console's own default (route3d console.css) */
+  const bottomPx = isWide() ? 14 : layout.below + heights.rim;
   return { cx: Math.round(freeLeft + freeW / 2), w: Math.round(freeW), bottom: Math.round(bottomPx) };
 }
 

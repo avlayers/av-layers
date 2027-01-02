@@ -1,7 +1,7 @@
 /** Wind on the map as moving trails. */
 import { clamp } from '@av/air/math';
 import { Flow, type Rect, type Stage } from '@av/map';
-import { dataVersion, isStill, S } from '@av/state';
+import { dataVersion, isStill, nextFrame, S } from '@av/state';
 import type { MapStyle } from '@av/tokens';
 import { isMapHidden } from '../parts/pane/index.ts';
 import { heightKey, windNow, windReading } from './fields.ts';
@@ -28,7 +28,8 @@ let made = '';
 let seen: Seen | null = null;
 /** Part of the canvas that still holds the reduced-motion picture, px. */
 let kept: Rect | null = null;
-let frame = 0;
+/** Cancels the next step of the trails. */
+let cancel: (() => void) | null = null;
 
 const isWanted = (): boolean => S.map.wind && S.map.flow && !S.relief;
 /** Nothing moves below a page either. */
@@ -37,13 +38,13 @@ const isCovered = (): boolean => S.full !== null || isMapHidden();
 const STEP_MS = { least: 12, most: 50 };
 let stepped = 0;
 function tick(c: CanvasRenderingContext2D, now: number): void {
-  frame = 0;
+  cancel = null;
   if (!isWanted() || isCovered() || !flow || isStill()) return;
   if (now - stepped > STEP_MS.least) {
     flow.step(c, Math.min(now - stepped, STEP_MS.most));
     stepped = now;
   }
-  frame = requestAnimationFrame(next => tick(c, next));
+  cancel = nextFrame(next => tick(c, next));
 }
 /** The trails of another hour or height stay for a moment while the wind loads. */
 const stay = createStay();
@@ -51,8 +52,8 @@ const mayStay = (stage: Stage): boolean =>
   !!flow && isWanted() && windReading().state === 'loading' && stay.mayGoOn(() => stage.redraw());
 function stop(): void {
   stay.end();
-  cancelAnimationFrame(frame);
-  frame = 0;
+  cancel?.();
+  cancel = null;
   flow = null;
   seen = null;
   made = '';
@@ -155,7 +156,7 @@ export function drawFlow(stage: Stage, style: MapStyle): void {
     if (wind && !isCovered()) {
       /* A zoom marks the sheet blank even while the animation holds its context. */
       const c = stage.sheet('flow');
-      frame ||= requestAnimationFrame(at => tick(c, at));
+      cancel ??= nextFrame(at => tick(c, at));
     }
   }
   if (wind) stay.end();

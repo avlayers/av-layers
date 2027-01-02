@@ -87,16 +87,16 @@ function Story({ expanded, ...props }: PagesProps & { readonly expanded: boolean
   );
 }
 function Launch({ w }: { readonly w: number }) {
-  const { site: spot, naming, tall, lastPage } = S;
+  const { site: spot, nameDraft, tall, lastPage } = S;
   if (!spot) return <LoadingPlace />;
-  if (naming) return <Naming spot={spot} />;
+  if (nameDraft) return <Naming spot={spot} />;
   const page = launchPage(S);
   const open = page ?? FIRST;
   const collapse = isLandscape() ? page !== null : tall;
   const higher = page ? 'All charts' : pageTabs.find(({ id }) => id === lastPage)!.name;
   return (
     <>
-      <LaunchHead spot={spot} act={`page:${page ? '' : lastPage}`}>
+      <LaunchHead spot={spot} act={`page:${page ? '' : lastPage}`} expanded={!!S.page}>
         <SaveButton spot={spot} />
         <FromHead w={w} />
         <ShareButton />

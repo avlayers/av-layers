@@ -13,7 +13,8 @@ const VISIBLE_DAY_HALF_WINDOW_MS = 12 * HOUR_MS;
 const liftLayers = ['usable-lift-msl', 'usable-lift-agl'] as const;
 const headlineLiftLayers = ['thermal-velocity', 'surface-lcl-msl'] as const;
 const surfaceWindLayers = ['wind-10m-u', 'wind-10m-v', 'wind-gust-10m'] as const;
-const sampledNativeLayers = [...surfaceWindLayers, ...headlineLiftLayers] as const;
+/** Native layers replaced by the samples at the exact place when a frame also has map lift. */
+export const POINT_NATIVE_SAMPLES = [...surfaceWindLayers, ...headlineLiftLayers] as const;
 const diagnostics = ['precip-rate', 'thermal-velocity', 'thermal-top-msl', 'surface-lcl-msl',
   'bl-mean-wind-u', 'bl-mean-wind-v', 'wind-10m-u', 'wind-10m-v'] as const;
 const scalarFields: readonly LayerId[] = [...liftLayers, ...diagnostics, 'cloud-cover-total'];
@@ -120,7 +121,7 @@ export function pointSelection(build: Pick<PinnedBuild, 'manifest'>, visibility 
   }
   const lift = pointLiftExpectation(build);
   const max = build.manifest.descriptors.maxSampleValues;
-  const sampledNative = sampledNativeLayers.filter(layer => native.layers.includes(layer));
+  const sampledNative = POINT_NATIVE_SAMPLES.filter(layer => native.layers.includes(layer));
   const headlineLift = headlineLiftLayers.filter(layer => native.layers.includes(layer));
   const surfaceWind = surfaceWindLayers.filter(layer => native.layers.includes(layer));
   const extra = lift.layers.length + sampledNative.length <= max ? sampledNative
@@ -186,7 +187,8 @@ export function createPointSeriesLoader(
         assertActive();
         if (!layers.length) throw new Error('Point fields are unavailable');
         const frames = pointFrames(m, horizon).filter(id => !options?.only || options.only.has(id));
-        const first = frames.find(id => id === options?.frameId) ?? frames[0];
+        // With no frame left, a name that matches none.
+        const first = frames.find(id => id === options?.frameId) ?? frames[0] ?? '';
         const plans = sources.map(source => {
           const missing = frames.filter(id => (!source.frames || source.frames.has(id)) && !source.ready.has(id));
           const requests: string[][] = [];

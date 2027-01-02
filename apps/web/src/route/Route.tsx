@@ -89,12 +89,12 @@ function Picture({ flown, w }: PageProps) {
   const relief = valueOf(reliefOf(points));
   if (!flown || !relief) return <NoPicture of={awaited(points)} />;
   const land = { points, relief, zones: zonesOf(points).zones };
-  const { svg, hits, wing } = routeProfile(flown, land, w, isWide() || S.page ? HIGH : undefined);
+  const { art, hits, wing } = routeProfile(flown, land, w, isWide() || S.page ? HIGH : undefined);
   return (
     <>
       <RouteValues flown={flown} />
       <div data-slide={`route:${w}`} class="route-side">
-        <Svg of={svg} hits={hits} surface={asWing(flown)} />
+        <Svg of={art} hits={hits} surface={asWing(flown)} />
         <Svg of={wing(metresNow())} />
       </div>
     </>
@@ -175,7 +175,7 @@ function RouteHead({ flown, isOpen }: { readonly flown: Flight | null; readonly 
         )
       }
       act={isWide() ? undefined : more}
-      name={['Route', headTitle, warning].filter(Boolean).join(', ')}
+      name={[headTitle, 'Route', warning].filter(Boolean).join(', ')}
     >
       <IconButton
         act={kept ? `route-forget:${kept.id}` : 'route-keep'}

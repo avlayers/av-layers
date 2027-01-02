@@ -1,18 +1,18 @@
 // @vitest-environment happy-dom
 import { render, type ComponentChild } from 'preact';
 import { expect, it } from 'vitest';
-import { drawing, words, type Hits } from '@av/sky/svg';
+import { drawing, drawingParts, drawingText, words, type DrawingParts, type Hits } from '@av/sky/svg';
 import { iconSizes, markSizes, type IconSize, type MarkSize } from '@av/tokens';
 import { icons, type IconRef } from '@av/tokens/icons';
 import { paneIcons } from '@av/tokens/pane-icons';
 import { Icon, Mark } from './controls.tsx';
-import { iconSvg, markSvg, type MarkKind } from './signs.ts';
+import { iconParts, markParts, type MarkKind } from './signs.ts';
 import { Svg } from './svg.tsx';
 
 it('keeps a labelled static image, then reuses only the matching button through repaint and reordering', () => {
   const label = 'A &amp; "<ridge>"';
   const size = { width: 60, height: 30 };
-  const paint = (name: string) => drawing('', { ...size, label }, drawing('', size, words('', 10, 20, name)));
+  const paint = (name: string) => drawingParts('', { ...size, label }, drawing('', size, words('', 10, 20, name)));
   const host = document.createElement('div');
   const draw = (text: string, hits: Hits) => render(<Svg of={paint(text)} hits={hits} />, host);
   draw(label, []);
@@ -35,17 +35,24 @@ it('keeps a labelled static image, then reuses only the matching button through 
   expect(root.querySelector('rect')).toBeNull();
   render(null, host);
 });
-it('renders every icon and mark from parts as it renders their text', () => {
-  const host = document.createElement('div');
+it('renders every icon and mark from parts as the DOM parses their text', () => {
   const html = (node: ComponentChild) => {
+    const host = document.createElement('div');
     render(node, host);
-    return host.innerHTML;
+    const text = host.innerHTML;
+    render(null, host);
+    return text;
+  };
+  const read = (parts: DrawingParts) => {
+    const page = document.createElement('div');
+    page.innerHTML = drawingText(parts);
+    return page.innerHTML;
   };
   const ids = [...Object.keys(icons), ...Object.values(paneIcons)] as IconRef[];
   for (const id of ids)
     for (const size of Object.keys(iconSizes) as IconSize[])
       for (const look of [{}, { bold: true }, { filled: true }])
-        expect(html(<Icon id={id} size={size} {...look} />), id).toBe(html(<Svg of={iconSvg(id, size, look)} />));
+        expect(html(<Icon id={id} size={size} {...look} />), id).toBe(read(iconParts(id, size, look)));
   const kinds: MarkKind[] = ['ok', 'care', 'no', 'unknown', 'wait'];
   const aloud = 'A"><b> &amp;';
   const looks = [false, true].flatMap(soft => [undefined, aloud].map(label => ({ soft, label })));
@@ -53,9 +60,10 @@ it('renders every icon and mark from parts as it renders their text', () => {
     for (const size of Object.keys(markSizes) as MarkSize[])
       for (const { soft, label } of looks) {
         const mark = html(<Mark kind={kind} size={size} soft={soft} label={label} />);
-        expect(mark, kind).toBe(html(<Svg of={markSvg(kind, size, { soft }, label)} />));
+        expect(mark, kind).toBe(read(markParts(kind, size, { soft }, label)));
       }
-  html(<Mark kind="ok" label={aloud} />);
+  const host = document.createElement('div');
+  render(<Mark kind="ok" label={aloud} />, host);
   expect(host.querySelector('svg')?.getAttribute('aria-label')).toBe(aloud);
   render(null, host);
 });

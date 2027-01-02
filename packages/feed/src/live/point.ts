@@ -1,6 +1,7 @@
 /** What the page of a place loads from a run, for some frames: the air over the cell of the model, and the values at the place itself. */
 import {
   hasNativeProfiles,
+  POINT_NATIVE_SAMPLES,
   pointLiftExpectation,
   pointSelection,
   type ApiClient,
@@ -13,14 +14,6 @@ import type { LayerId } from '@av/contracts/layers';
 import type { LatLon } from '@av/pilot';
 import { perObject } from '@av/air/cache';
 
-/** The values that a page has at the place, not at the centre of its cell, as in `pointSelection` of @av/client. */
-const AT_PLACE: readonly LayerId[] = [
-  'wind-10m-u',
-  'wind-10m-v',
-  'wind-gust-10m',
-  'thermal-velocity',
-  'surface-lcl-msl'
-];
 interface Layers {
   /** Of the profile of a cell. */
   readonly cell: readonly LayerId[];
@@ -33,7 +26,7 @@ export const layersOf = perObject((build: PinnedBuild): Layers => {
   const native = build.manifest.surfaces.find(({ kind }) => kind === 'native')?.layers ?? [];
   return {
     cell: pointSelection(build, true).layers.filter(layer => !lift.includes(layer)),
-    place: lift.length ? [...lift, ...AT_PLACE.filter(layer => native.includes(layer))] : [],
+    place: lift.length ? [...lift, ...POINT_NATIVE_SAMPLES.filter(layer => native.includes(layer))] : [],
     sampled
   };
 });

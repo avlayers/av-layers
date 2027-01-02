@@ -1,12 +1,23 @@
 /**
  * Loads hours of the map in advance, so that time moves through them at once: the next and previous hours, the same hour on other days, nearest
- * first and on the side time was last moved to first. One or two hours load at a time, after everything on the screen, in the memory that the
- * screen leaves. A failure ends it until the map or the hour changes.
+ * first and on the side time was last moved to first. One or two hours load at a time, after the visible map, in the memory it leaves.
+ * A failure ends it until the map or the hour changes.
  */
 import { hasFailed, valueOf } from '@av/feed';
 import { zoomOf } from '@av/pilot';
-import { barHour, dayOf, isMapMoving, isSavingData, nextHour, render, S, viewFeed, weekDays } from '@av/state';
-import { isLoading, isScreenLoading, mapInputs, readMap } from './loading.ts';
+import {
+  barHour,
+  clockNow,
+  dayOf,
+  isMapMoving,
+  isSavingData,
+  nextHour,
+  render,
+  S,
+  viewFeed,
+  weekDays
+} from '@av/state';
+import { isLoading, isMapLoading, mapInputs, readMap } from './loading.ts';
 import { mapHour } from './tools.ts';
 
 type Step = 1 | -1;
@@ -21,9 +32,9 @@ export const FREE_REACH: Reach = { forward: 6, back: 3, days: 6 };
 const METERED_REACH: Reach = { forward: 2, back: 1, days: 1 };
 /** Wide maps cost more per hour. Reserve other days for comparisons, not each step through a day. */
 const WIDE_ZOOM = 10;
+const COMPARISON: Reach = { forward: 1, back: 0, days: 1 };
+const HOLD: Reach = { forward: 0, back: 0, days: 0 };
 const NEXT_REACH: Reach = { forward: 1, back: 0, days: 0 };
-/** Hours that load at once, beyond the next one. */
-const AT_ONCE = { free: 2, metered: 1 };
 /** Time and the map are still this long before more than the next hour loads, ms. */
 export const SETTLE_MS = 300;
 
@@ -61,6 +72,7 @@ let dayStep: Step = 1;
 /** The map and the layers that load ahead, and the hour they are around. */
 let view = '';
 let hour = NaN;
+let previous = NaN;
 /** What the screen shows at that hour: other values come from another run. */
 let shown: readonly unknown[] = [];
 let pass = 0;
@@ -79,18 +91,21 @@ let grownIn = 0;
 let reach = NEXT_REACH;
 function reachFor(t: number, sameView: boolean, metered: boolean): Reach {
   if (zoomOf(S.map.k) >= WIDE_ZOOM) return metered ? METERED_REACH : FREE_REACH;
-  if (metered || (sameView && (Math.abs(t - hour) === 1 || (crossed !== undefined && crossed !== t))))
-    return NEXT_REACH;
-  /* After jumping within a day the previous hour is as useful as the next one. */
-  return { forward: 1, back: Number(sameView && dayOf(t) === dayOf(hour)), days: 1 };
+  /* Warm both choices on opening. A pan on a metered link gets just the next hour. */
+  if (!sameView) return metered && Number.isFinite(hour) ? NEXT_REACH : COMPARISON;
+  /* Hold a day comparison. On returning to an earlier hour, the following hour is already warm. */
+  if (dayOf(t) !== dayOf(hour) || (t === previous && t === hour - 1)) return HOLD;
+  if (metered || Math.abs(t - hour) === 1 || (crossed !== undefined && crossed !== t)) return NEXT_REACH;
+  return { ...COMPARISON, back: 1 };
 }
 const sameValues = (a: readonly unknown[], b: readonly unknown[]): boolean =>
   a.length === b.length && a.every((value, i) => value === b[i]);
 
-/** Runs in every frame of the map. Begins after everything on the screen has loaded, and not after a failure. */
+/** Follow selections from the first frame. Only a complete map starts new reads. */
 export function lookAhead(): void {
+  /* A linked instant can be on a different day once the local clock arrives. */
+  if (isSavingData() || isMapMoving() || clockNow().lack?.state === 'loading') return stop();
   const t = mapHour();
-  if (isSavingData() || isMapMoving()) return stop();
   const { key: wanted, metered } = mapInputs();
   const screen = readMap();
   /* Leave pending neighbours available to the drag without starting more work until release. */
@@ -99,7 +114,7 @@ export function lookAhead(): void {
     else if (t !== hour) crossed ??= t;
     return;
   }
-  const isComplete = !isScreenLoading(screen) && !screen.some(hasFailed);
+  const isComplete = !isMapLoading(screen) && !screen.some(hasFailed);
   const values = isComplete ? screen.map(valueOf) : shown;
   trackView(wanted, t, values, metered);
   crossed = undefined;
@@ -119,20 +134,25 @@ function trackView(wanted: string, t: number, values: readonly unknown[], metere
   const same = sameValues(values, shown);
   if (moved || !same) {
     if (t !== hour) {
-      step = t < hour ? -1 : 1;
-      if (dayOf(t) !== dayOf(hour)) dayStep = step;
+      const direction = t < hour ? -1 : 1;
+      if (dayOf(t) !== dayOf(hour)) dayStep = direction;
+      /* A jump sets a new starting point. Only a step or drag predicts a backward scrub. */
+      step = metered && crossed === undefined && Math.abs(t - hour) > 1 ? 1 : direction;
     }
-    if (moved) reach = reachFor(t, wanted === view, metered);
+    if (moved) {
+      reach = reachFor(t, wanted === view, metered);
+      previous = wanted === view ? hour : NaN;
+      /* A slow response counts as time at rest. Only a new selection restarts the clock. */
+      changedAt = performance.now();
+      clearTimeout(settleTimer);
+      settleTimer = setTimeout(() => isMapMoving() || S.scrub || render(), SETTLE_MS);
+    }
     const keep = wanted === view && same ? inFlight : [];
     [view, hour, shown] = [wanted, t, values];
     /* Retire the previous pass even at the ends of the time bar, where walk can be empty. */
     viewFeed().ahead(() => null, ++pass);
-    changedAt = performance.now();
     done.clear();
     hasEnded = false;
-    clearTimeout(settleTimer);
-    /* a moving map draws again on its own */
-    settleTimer = setTimeout(() => isMapMoving() || S.scrub || render(), SETTLE_MS);
     /* what still loads for the hours around this one goes on */
     const around = hoursAround(t, step, dayStep, reach);
     inFlight = keep.filter(h => around.includes(h));
@@ -149,12 +169,20 @@ function stop(): void {
   if (inFlight.length || hasEnded) render();
   [view, inFlight] = ['', []];
 }
+/** On mobile, wait for the opening hour to settle and check memory even at the last hour of the week. */
+export const openingReach = (settled: boolean, fits: boolean): Reach => (settled && fits ? COMPARISON : NEXT_REACH);
+
 function walk(t: number, metered: boolean, isSettled: boolean): void {
-  const most = metered ? AT_ONCE.metered : AT_ONCE.free;
+  const mobile = metered && reach === COMPARISON;
+  /* Both opening choices can use the shared queue. Subsequent mobile steps get one slot. */
+  const most = metered && !mobile ? 1 : 2;
+  const days = mobile
+    ? openingReach(isSettled, viewFeed().canCompare || inFlight.some(h => barHour(h) === barHour(t))).days
+    : reach.days;
   const window = {
-    forward: Math.max(1, Math.floor(reach.forward * share)),
+    forward: reach.forward && Math.max(1, Math.floor(reach.forward * share)),
     back: Math.floor(reach.back * share),
-    days: Math.floor(reach.days * share)
+    days: Math.floor(days * share)
   };
   const loading: number[] = [];
   for (const [i, h] of hoursAround(t, step, dayStep, window).entries()) {

@@ -22,7 +22,7 @@ interface LiftFrame {
 function bands(columns: readonly LiftColumn[], { lo, hi, rows, y }: LiftFrame): string {
   const height = (row: number): number => mix(lo, hi, row / (rows - 1));
   const climb = (column: number, row: number): number => {
-    const { mixed } = columns[column];
+    const { mixed } = columns[column]!;
     return mixed ? climbIn(mixed, height(row)) : NaN;
   };
   return scales.climb.steps
@@ -32,7 +32,7 @@ function bands(columns: readonly LiftColumn[], { lo, hi, rows, y }: LiftFrame): 
         climb,
         columns.length,
         rows,
-        column => columns[column].x,
+        column => columns[column]!.x,
         row => y(height(row)),
         liftFrom(from)
       );
@@ -48,7 +48,7 @@ export function paintLift(columns: readonly LiftColumn[], tops: string, frame: L
   const { id, lo, y } = frame;
   const foot = columns.map(({ x, mixed }) => `L${f(x)} ${f(y(Math.max(lo, mixed?.foot ?? lo)))}`).reverse();
   const known = `${tops}${foot.join('')}Z`;
-  const all = `${tops}V${f(y(lo))}H${f(columns[0].x)}Z`;
+  const all = `${tops}V${f(y(lo))}H${f(columns[0]!.x)}Z`;
   return (
     clipShape(id, path('', known)) +
     path('climb-band', all, { lift: '1' }) +

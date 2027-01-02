@@ -54,10 +54,12 @@ function openGlide(at: Pos, height?: number, arrivalMs?: number): void {
   const again = last.from && startId(last.from) === startId(from);
   openPane('glide', arrivalMs === undefined ? {} : { arrival: { place: latLon(at), ms: arrivalMs } });
   if (again && height === undefined && !last.from?.pending)
-    update(S, { glide: { ...last, from: { at, spot: from.spot }, still: false } });
+    update(S, { glide: { ...last, from: { at, spot: from.spot }, isWindless: false } });
   else {
     const startHeight = height ?? (from.pending ? GLIDE_HEIGHTS_M.slope : heightAt(from.spot));
-    update(S, { glide: { ...last, from, startHeight, goal: again ? last.goal : null, along: null, still: false } });
+    update(S, {
+      glide: { ...last, from, startHeight, goal: again ? last.goal : null, along: null, isWindless: false }
+    });
   }
   update(S, { extent: { points: () => edgeOf(reachNow()), pad: 26, max: 2.6 } });
 }
@@ -114,7 +116,7 @@ define({
     update(S.glide, { tuned: !S.glide.tuned });
   },
   'glide-wind'() {
-    update(S.glide, { still: !S.glide.still });
+    update(S.glide, { isWindless: !S.glide.isWindless });
   },
   /** Puts the wing at a distance from the start, m. */
   'glide-at': metres => moveWing(Number(metres)),

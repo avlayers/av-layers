@@ -6,7 +6,7 @@ import { faiOverlay } from '@av/pilot/fai';
 import { update, cancelRouteDrag, format, isWide, placeText, render, representative, S, selectTurn } from '@av/state';
 import { drawn } from '@av/tokens';
 import { FAI_DASHES, faiPalette } from '@av/tokens/fai';
-import { iconSvg, markSvg } from '@av/ui';
+import { iconParts, markParts } from '@av/ui';
 import { nameAround } from '../map/near.ts';
 import { dragWing, wingMark } from '../map/ride.ts';
 import { tool, type Extra } from '../map/tools.ts';
@@ -18,6 +18,9 @@ import { selectedPlace, reasonAt, roughText, routeNow, timeAt, turnTime, wingNow
 import { ride } from './wing.ts';
 import { paneIcons } from '@av/tokens/pane-icons';
 
+/** The marks of the start and the goal. */
+const START = iconParts('glide', 'sm');
+const GOAL = iconParts(paneIcons.flag, 'xs');
 /** Distance on the screen, px. */
 const pixels = (a: Pos, b: Pos): number => Math.hypot(a[0] - b[0], a[1] - b[1]) * S.map.k;
 
@@ -97,7 +100,7 @@ const xcStartMark = (): readonly Extra[] => {
       kind: 'turn',
       act: `tap:${placeText(at)}`,
       on: false,
-      art: iconSvg('glide', 'sm'),
+      art: START,
       ...(name && (!S.map.launches || spot.id !== representative()?.id) && { label: name }),
       name: `${name || nameAround(at)}, start`
     }
@@ -216,7 +219,7 @@ tool('route', {
               act: last ? (`route-pick:${i}` as const) : null,
               on: selected === i
             } as const;
-            if (!i) return { ...base, art: iconSvg('glide', 'sm'), name: 'Start' };
+            if (!i) return { ...base, art: START, name: 'Start' };
             const time = flown ? turnTime(flown, i) : null;
             const rough = time !== null && flown!.rough[i]!;
             const clockTime = time === null ? '' : clock(time);
@@ -224,7 +227,7 @@ tool('route', {
             const isLast = i === last;
             return {
               ...base,
-              ...(isLast ? { art: iconSvg(paneIcons.flag, 'xs') } : { text: String(i) }),
+              ...(isLast ? { art: GOAL } : { text: String(i) }),
               ...(t && (!wing || pixels(wing.at, at) > AT_WING) && (isLast || S.map.k > TIMES_FROM) && { label: t }),
               name: `Turnpoint ${i}${clockTime ? `, ${roughText(clockTime, rough, true)}` : ''}`
             };
@@ -256,7 +259,7 @@ tool('route', {
           at,
           kind: 'note',
           ...(shift && { shift }),
-          art: markSvg(worst.verdict, 'md', { soft: worst.soft }),
+          art: markParts(worst.verdict, 'md', { soft: worst.soft }),
           act: `route-at:${Math.round(metres)}`,
           name: wayReason(worst)
         }

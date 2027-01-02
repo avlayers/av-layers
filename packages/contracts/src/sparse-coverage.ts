@@ -43,8 +43,8 @@ export function createSparseCoverage(coverage: SparseCoverage): SparseCoverage {
   }
   let active = 0;
   for (let block = 0; block < count; block++) {
-    const id = blockIds[block];
-    if (id >= blocks || (block > 0 && id <= blockIds[block - 1]) || offsets[block] !== active) {
+    const id = blockIds[block]!;
+    if (id >= blocks || (block > 0 && id <= blockIds[block - 1]!) || offsets[block] !== active) {
       throw new Error('Invalid sparse coverage directory');
     }
     const blockX = id % columns, blockY = Math.floor(id / columns);
@@ -54,7 +54,7 @@ export function createSparseCoverage(coverage: SparseCoverage): SparseCoverage {
     for (let row = 0; row < BLOCK_SIZE; row++) {
       for (let byte = 0; byte < BLOCK_SIZE / 8; byte++) {
         const index = block * MASK_BYTES + row * (BLOCK_SIZE / 8) + byte;
-        const out = output[index], support = halo[index];
+        const out = output[index]!, support = halo[index]!;
         const validBits = row < validHeight ? Math.max(0, Math.min(8, validWidth - byte * 8)) : 0;
         const validMask = (1 << validBits) - 1;
         if ((out & support) !== 0 || ((out | support) & ~validMask) !== 0) throw new Error('Invalid sparse coverage masks');
@@ -82,7 +82,7 @@ export function sparseCoverageFromDense(input: {
   }
   for (let i = 0; i < bytes; i++) {
     const valid = i === bytes - 1 && cells % 8 ? (1 << (cells % 8)) - 1 : 255;
-    if ((output[i] & halo[i]) !== 0 || ((output[i] | halo[i]) & ~valid) !== 0) throw new Error('Invalid dense coverage masks');
+    if ((output[i]! & halo[i]!) !== 0 || ((output[i]! | halo[i]!) & ~valid) !== 0) throw new Error('Invalid dense coverage masks');
   }
   const ids: number[] = [];
   for (let id = 0; id < blocks; id++) {
@@ -91,7 +91,7 @@ export function sparseCoverageFromDense(input: {
     for (let y = y0; y < Math.min(y0 + BLOCK_SIZE, height) && !found; y++) {
       for (let x = x0; x < Math.min(x0 + BLOCK_SIZE, width); x++) {
         const cell = y * width + x, byte = Math.floor(cell / 8);
-        if (((output[byte] | halo[byte]) & (1 << (cell % 8))) !== 0) { found = true; break; }
+        if (((output[byte]! | halo[byte]!) & (1 << (cell % 8))) !== 0) { found = true; break; }
       }
     }
     if (found) {
@@ -103,13 +103,13 @@ export function sparseCoverageFromDense(input: {
   const sparseOutput = new Uint8Array(ids.length * MASK_BYTES), sparseHalo = new Uint8Array(ids.length * MASK_BYTES);
   let active = 0;
   for (let block = 0; block < ids.length; block++) {
-    const x0 = (ids[block] % columns) * BLOCK_SIZE, y0 = Math.floor(ids[block] / columns) * BLOCK_SIZE;
+    const x0 = (ids[block]! % columns) * BLOCK_SIZE, y0 = Math.floor(ids[block]! / columns) * BLOCK_SIZE;
     for (let y = y0; y < Math.min(y0 + BLOCK_SIZE, height); y++) {
       for (let x = x0; x < Math.min(x0 + BLOCK_SIZE, width); x++) {
         const cell = y * width + x, denseByte = Math.floor(cell / 8), denseBit = 1 << (cell % 8);
         const local = (y - y0) * BLOCK_SIZE + x - x0, sparseByte = block * MASK_BYTES + Math.floor(local / 8), sparseBit = 1 << (local % 8);
-        if (output[denseByte] & denseBit) { sparseOutput[sparseByte] |= sparseBit; active++; }
-        if (halo[denseByte] & denseBit) { sparseHalo[sparseByte] |= sparseBit; active++; }
+        if (output[denseByte]! & denseBit) { sparseOutput[sparseByte]! |= sparseBit; active++; }
+        if (halo[denseByte]! & denseBit) { sparseHalo[sparseByte]! |= sparseBit; active++; }
       }
     }
     offsets[block + 1] = active;
@@ -126,15 +126,15 @@ export function sparseCoverageLookup(coverage: SparseCoverage, x: number, y: num
   let lo = 0, hi = blockIds.length;
   while (lo < hi) {
     const mid = Math.floor((lo + hi) / 2);
-    if (blockIds[mid] < id) lo = mid + 1; else hi = mid;
+    if (blockIds[mid]! < id) lo = mid + 1; else hi = mid;
   }
   if (lo === blockIds.length || blockIds[lo] !== id) return null;
   const local = (y % BLOCK_SIZE) * BLOCK_SIZE + x % BLOCK_SIZE, byte = Math.floor(local / 8), bit = 1 << (local % 8), start = lo * MASK_BYTES;
-  const out = (output[start + byte] & bit) !== 0, support = (halo[start + byte] & bit) !== 0;
+  const out = (output[start + byte]! & bit) !== 0, support = (halo[start + byte]! & bit) !== 0;
   if (!out && !support) return null;
-  let offset = offsets[lo];
-  for (let i = 0; i < byte; i++) offset += popcount(output[start + i] | halo[start + i]);
-  offset += popcount((output[start + byte] | halo[start + byte]) & (bit - 1));
+  let offset = offsets[lo]!;
+  for (let i = 0; i < byte; i++) offset += popcount(output[start + i]! | halo[start + i]!);
+  offset += popcount((output[start + byte]! | halo[start + byte]!) & (bit - 1));
   return { output: out, halo: support, offset };
 }
 
@@ -148,11 +148,11 @@ export function encodeSparseCoverage(coverage: SparseCoverage): Uint8Array {
   view.setUint32(12, height, true);
   view.setUint32(16, wrapLongitude ? 1 : 0, true);
   view.setUint32(20, count, true);
-  view.setUint32(24, offsets[count], true);
+  view.setUint32(24, offsets[count]!, true);
   for (let i = 0; i < HEADER_BYTES - GRID_HASH_OFFSET; i++) bytes[GRID_HASH_OFFSET + i] = Number.parseInt(gridHash.slice(i * 2, i * 2 + 2), 16);
   for (let i = 0; i < count; i++) {
-    view.setUint32(HEADER_BYTES + i * SPARSE_INDEX_BYTES, blockIds[i], true);
-    view.setUint32(HEADER_BYTES + i * SPARSE_INDEX_BYTES + 4, offsets[i], true);
+    view.setUint32(HEADER_BYTES + i * SPARSE_INDEX_BYTES, blockIds[i]!, true);
+    view.setUint32(HEADER_BYTES + i * SPARSE_INDEX_BYTES + 4, offsets[i]!, true);
   }
   bytes.set(output, HEADER_BYTES + count * SPARSE_INDEX_BYTES);
   bytes.set(halo, HEADER_BYTES + count * SPARSE_INDEX_BYTES + output.length);

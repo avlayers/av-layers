@@ -1,7 +1,7 @@
 /** Tap recognition across local controls, commands and map gestures. */
 import { describe, expect, it, vi } from 'vitest';
 import { HOLD_MS } from '@av/map';
-import { hourOf, S, watch } from '@av/state';
+import { hourOf, S, watch, type SliderName } from '@av/state';
 import { slider } from '../src/dom/touch.ts';
 import { mapStage } from '../src/map/stage.ts';
 import { fillScreen, finger, pointer } from './hand.ts';
@@ -98,7 +98,8 @@ describe('a tap', () => {
   });
   it('is not a tap with a second finger on the screen', async () => {
     const heard: string[] = [];
-    slider('probe-test', {
+    /* a slider of its own: a real name is defined already */
+    slider('probe-test' as SliderName, {
       start: ({ arg }) => heard.push(`${arg} down`),
       move: ({ arg, dx }) => heard.push(`${arg} ${dx}`),
       end: ({ arg }, isTap) => heard.push(`${arg} ${isTap ? 'tap' : 'up'}`)
@@ -169,8 +170,8 @@ describe('a tap', () => {
     const { x, y } = S.map;
     await go(`here:${x},${y}`, 'save', 'rename');
     const { id } = S.site!;
-    expect(S.naming).toEqual({ name: S.site!.name });
+    expect(S.nameDraft).toEqual({ name: S.site!.name });
     await go(`tap:${x + 60},${y + 60}`);
-    expect([S.naming, S.site?.id]).toEqual([null, id]);
+    expect([S.nameDraft, S.site?.id]).toEqual([null, id]);
   });
 });

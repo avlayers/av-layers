@@ -49,13 +49,16 @@ const isFull = (error: unknown): boolean =>
   error instanceof WindCapacityError || (error instanceof ForecastCapacityError && error.code === 'capacity');
 /** When the memory is full, answers that are not visible are removed for a visible one. Another load can have removed them already. */
 async function withRoom<T>(requests: RequestCache, isVisible: () => boolean, load: () => Promise<T>): Promise<T> {
-  try {
-    return await load();
-  } catch (error) {
-    if (!isFull(error) || !isVisible()) throw error;
-    requests.clearHidden(EVICTABLE_KINDS);
-    return load();
+  for (const preferUnvisited of [true, false]) {
+    try {
+      return await load();
+    } catch (error) {
+      if (!isFull(error) || !isVisible()) throw error;
+      /* Give up unused speculation before breaking a displayed comparison. */
+      if (!requests.clearHidden(EVICTABLE_KINDS, preferUnvisited)) break;
+    }
   }
+  return load();
 }
 /** An answer without some of its tiles is shown, and requested again. */
 async function loadAnswer<T>(
@@ -130,7 +133,7 @@ export function createMapSource(options: MapSourceOptions) {
         max,
         wait: DELAY_MS,
         blend: !!request.blend,
-        keepOnRead: !!request.keepNeighbour,
+        keepOnRead: kind === 'field' || !!request.keepNeighbour,
         repeat,
         release: ({ release }) => release()
       });

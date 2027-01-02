@@ -80,7 +80,7 @@ function Chart({ kind, frame, t, z, pointed, note, openDay }: {
   const isWindgram = kind === 'windgram', isOneDay = shown.span === 1;
   const hits: Hits = [];
   const size = { t, z, w, h, hits };
-  const art = isWindgram ? sky(view, { ...size, open: 1, shown, change: null }) : { still: sounding(view, size), now: '' };
+  const art = isWindgram ? sky(view, { ...size, open: 1, shown, change: null }) : { still: sounding(view, size), now: null };
   const camera = isWindgram && !isOneDay && cameraOf(frame);
   return <>
     <div class="values">

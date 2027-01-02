@@ -32,10 +32,10 @@ export function bands(
 ): Band[] {
   const out: Band[] = [];
   for (let i = 1; i < levels.length; i++) {
-    const value = keep(levels[i - 1], levels[i]);
+    const value = keep(levels[i - 1]!, levels[i]!);
     if (value === null) continue;
-    const { z: lo } = levels[i - 1];
-    const { z: hi } = levels[i];
+    const { z: lo } = levels[i - 1]!;
+    const { z: hi } = levels[i]!;
     const last = out.at(-1);
     if (last && lo - last.hi <= join) out[out.length - 1] = { lo: last.lo, hi, value: Math.max(last.value, value) };
     else out.push({ lo, hi, value });

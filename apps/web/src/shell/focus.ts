@@ -34,11 +34,27 @@ const findAgain = (root: HTMLElement, target: Target | null): Element | null => 
   if (!target || target.el.isConnected) return target?.el ?? null;
   return target.selector === null ? null : root.querySelector(target.selector);
 };
+/** The scrolling list of an element, and the place in it of the row that holds the element. */
+type Row = readonly [list: Element | null, at: number];
+const rowOf = (el: Element): Row => {
+  const list = el.closest('[data-scroll]');
+  return [list, [...(list?.children ?? [])].findIndex(row => row.contains(el))];
+};
+/** After its control went: the last control (a delete) of the row in its place or above it, or else the list. */
+function inPlaceOf([list, at]: Row): Element | null {
+  if (!list?.isConnected || at < 0) return null;
+  for (const row of [list.children[at], list.children[at - 1]]) {
+    const controls = row?.querySelectorAll(FOCUSABLE);
+    if (controls?.length) return controls[controls.length - 1]!;
+  }
+  (list as HTMLElement).tabIndex = -1;
+  return list;
+}
 const focusOn = (el: Element | null | undefined): void => (el as Control | null)?.focus({ preventScroll: true });
-/** The scrolling element gets the focus, so the scroll keys work at once. */
+/** The scrolling element gets the focus, so the scroll keys work at once. One that Tab reaches keeps its place. */
 function focusOnPage(opened: HTMLElement): void {
   const scroller = opened.querySelector<HTMLElement>(':scope > [data-scroll]');
-  if (scroller) scroller.tabIndex = -1;
+  if (scroller && !scroller.hasAttribute('tabindex')) scroller.tabIndex = -1;
   focusOn(scroller ?? opened);
 }
 /** The head of the open pane, or its first control. */
@@ -70,7 +86,7 @@ function paneNow(): string {
 }
 
 /** Without a page: into a pane that opens, back to the opener of one that closes, or to an element that the draw has replaced. */
-function focusInPane(root: HTMLElement, before: Target, lastPane: string): void {
+function focusInPane(root: HTMLElement, before: Target, lastPane: string, row: Row): void {
   const hadNone = before.el === document.body;
   /* in the wide layout the lists stay beside the pane and keep the focus */
   if (pane && before.el.closest('[inert]')) {
@@ -84,11 +100,12 @@ function focusInPane(root: HTMLElement, before: Target, lastPane: string): void 
   /* a browser also takes the focus from an element that is moved to another place in its list */
   if (!hadNone && document.activeElement === before.el) return;
   if (lastPane && !pane) focusOn(findAgain(root, paneOpener));
-  else if (!hadNone) focusOn(findAgain(root, before) ?? paneStart(root));
+  else if (!hadNone) focusOn(findAgain(root, before) ?? inPlaceOf(row) ?? paneStart(root));
 }
 /** Call it before a draw, and its result after the draw. */
 export function followFocus(root: HTMLElement): () => void {
   const before = targetOf(document.activeElement ?? document.body);
+  const row = rowOf(before.el);
   return () => {
     const [lastPage, lastPane] = [page, pane];
     page = findPresent(root, '.page');
@@ -101,7 +118,7 @@ export function followFocus(root: HTMLElement): () => void {
     const opensPane = pane !== '' && pane !== lastPane;
     if (page && page !== lastPage) focusOnPage(page);
     else if (!page && lastPage) focusOn((opensPane ? null : findAgain(root, pageOpener)) ?? paneStart(root));
-    else if (!page) focusInPane(root, before, lastPane);
-    else if (!before.el.isConnected) focusOn(findAgain(page, before) ?? field ?? page);
+    else if (!page) focusInPane(root, before, lastPane, row);
+    else if (!before.el.isConnected) focusOn(findAgain(page, before) ?? field ?? inPlaceOf(row) ?? page);
   };
 }

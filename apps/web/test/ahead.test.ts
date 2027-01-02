@@ -2,8 +2,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { blank, LOADING, type Feed } from '@av/feed';
 import { scaleOf } from '@av/pilot';
-import { clockNow, endScrub, S, scrubTo, startScrub, viewScale } from '@av/state/testing';
-import { FREE_REACH, hoursAround, SETTLE_MS } from '../src/map/ahead.ts';
+import { clockNow, endScrub, lastHour, S, scrubTo, startScrub, viewScale } from '@av/state/testing';
+import { FREE_REACH, hoursAround, openingReach, SETTLE_MS } from '../src/map/ahead.ts';
 import { mapStage } from '../src/map/stage.ts';
 import { changed, DESKTOP, feed, find, NOON, open, pass, resize, settle, use } from './app.ts';
 import { finger } from './hand.ts';
@@ -36,6 +36,17 @@ async function asked(
   return () => [...hours].toSorted((a, b) => a - b);
 }
 describe('the hours ahead', () => {
+  it('admits a second mobile choice only after settling with room, even at the end of the week', async () => {
+    await open();
+    const ask = (t: number, settled: boolean, fits: boolean) => hoursAround(t, 1, 1, openingReach(settled, fits));
+    const end = 6 * 24 + lastHour();
+    for (const t of [NOON, end]) {
+      const step = t === NOON ? [NOON + 1] : [];
+      expect(ask(t, false, true)).toEqual(step);
+      expect(ask(t, true, false)).toEqual(step);
+      expect(ask(t, true, true)).toEqual([...step, t === NOON ? NOON + 24 : end - 24]);
+    }
+  });
   it('take turns nearest first: forward, the same hour on another day, back from the second turn', async () => {
     await open();
     const order = hoursAround(NOON, 1, 1, FREE_REACH);
@@ -50,6 +61,53 @@ describe('the hours ahead', () => {
     await pass(SETTLE_MS);
     await settle();
     expect(hours()).toEqual([NOON + 1, NOON + 24]);
+  });
+  it('counts time waiting for the map as still and lets the week finish independently', async () => {
+    await open('layer:climb');
+    const hours = new Set<number>();
+    let waiting = true;
+    use(
+      changed({
+        week: () => LOADING,
+        field(id, ms, ...how) {
+          const t = clockNow().t(ms);
+          if (t !== NOON) hours.add(t);
+          return waiting || t !== NOON ? LOADING : feed.field(id, ms, ...how);
+        }
+      })
+    );
+    S.map.k = scaleOf(8.14);
+    await settle();
+    await pass(SETTLE_MS);
+    expect([...hours]).toEqual([]);
+    waiting = false;
+    await settle();
+    expect([...hours]).toEqual([NOON + 1, NOON + 24]);
+    hours.clear();
+    S.t += 24;
+    await settle();
+    await pass(SETTLE_MS);
+    expect([...hours]).toEqual([NOON + 24]);
+  });
+  it('waits for the local clock before treating a linked day as the opening selection', async () => {
+    await open('layer:climb');
+    const hours = new Set<number>();
+    const field: Feed['field'] = (id, ms, ...how) => {
+      const t = clockNow().t(ms);
+      if (t !== S.t) hours.add(t);
+      return feed.field(id, ms, ...how);
+    };
+    S.map.k = scaleOf(8.14);
+    use(changed({ field, clock: place => ({ ...feed.clock(place), lack: LOADING }) }));
+    await settle();
+    await pass(SETTLE_MS);
+    expect([...hours]).toEqual([]);
+    S.t += 24;
+    use(changed({ field }));
+    await settle();
+    await pass(SETTLE_MS);
+    await settle();
+    expect([...hours]).toEqual([S.t + 1, S.t + 24]);
   });
   it.each(['pan', 'scrub'])('stop starting new reads while holding a %s without a page update', async gesture => {
     resize(DESKTOP);
@@ -152,6 +210,28 @@ describe('the hours ahead', () => {
   });
   it('never warms a whole second day while stepping through a wide view', async () => {
     const hours = await asked(() => false, undefined, 8.14);
+    await pass(SETTLE_MS);
+    await settle();
+    expect(hours()).toEqual([NOON + 1]);
+  });
+  it.each(['cellular', 'wifi'])('stays on a day comparison without loading a third day on %s', async type => {
+    Object.assign(navigator, { connection: { type } });
+    const hours = await asked(() => false, undefined, 8.14, NOON + 24);
+    await pass(SETTLE_MS);
+    await settle();
+    expect(hours()).toEqual([]);
+  });
+  it('keeps an hour comparison inside the two displayed hours', async () => {
+    const hours = await asked(() => false, undefined, 8.14);
+    S.t = NOON - 1;
+    await settle();
+    await pass(SETTLE_MS);
+    await settle();
+    expect(hours()).toEqual([NOON - 1, NOON + 1]);
+  });
+  it('warms the next chronological hour after a jump to an earlier hour on mobile', async () => {
+    Object.assign(navigator, { connection: { type: 'cellular' } });
+    const hours = await asked(() => false, undefined, 8.14, NOON + 4);
     await pass(SETTLE_MS);
     await settle();
     expect(hours()).toEqual([NOON + 1]);

@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
 import { gunzipSync as gunzip, gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { assessHour, checkedHour, launchTileHours, pointCardValues, profileWindAtAgl, pointSelection, type PinnedBuild, type PointFrame } from '@av/client';
-import { LAYER_IDS, layerSurface, type LayerId, type ManifestV5 } from '@av/contracts';
+import { assessHour, checkedHour, launchTileHours, pointCardValues, profileWindAtAgl, pointSelection, readLaunchHours, type PinnedBuild, type PointFrame } from '@av/client';
+import { LAYER_IDS, layerSurface, nearestSampleCell, prepareGridGeometry, renderedFrames, type LayerId, type ManifestV5 } from '@av/contracts';
 import { historyKeys } from '@av/contracts/history';
 import { encodeXcFile, XC_POLARS, xcFileKey } from '@av/contracts/xc-file';
-import { decodeLaunchTile, encodeLaunchFile, LAUNCH_FILE_WIND_AGL_M, LAUNCH_LAYERS, launchFileKey, launchTileAt } from '@av/contracts/launch-file';
+import { decodeLaunchTile, encodeLaunchFile, LAUNCH_FILE_WIND_AGL_M, LAUNCH_LAYERS, launchFileKey, launchHourKey, launchTileAt } from '@av/contracts/launch-file';
+import { launchHoursPath } from '@av/contracts/paths';
 import { createPointSeriesLoader } from '../../../packages/client/src/client-point';
 import { attachNativeProfiles, createV5Fixture, NOW } from './v5-fixture';
 import { historyUntil, keptManifest } from '../src/history';
@@ -16,7 +17,7 @@ import { fetchApi, gate, limiter, r2Object, waitContext, workerEnv } from './api
 const writer = '../../archive/src/launch-file.js';
 type Launch = { latE5: number; lonE5: number };
 type Store = { get(key: string, range?: { offset: number; length: number }): Promise<{ bytes: Uint8Array; etag: string } | null>; head(key: string): Promise<{ size: number; etag: string } | null> };
-const { buildLaunchFile } = await import(writer) as { buildLaunchFile(store: Store, manifest: ManifestV5, launches: { sites: string; pge: Launch[]; osm: Launch[] }): Promise<{ bytes: Uint8Array; tiles: number; launches: number; largestTile: number }> };
+const { buildLaunchFile } = await import(writer) as { buildLaunchFile(store: Store, manifest: ManifestV5, launches: { sites: string; pge: Launch[]; osm: Launch[] }, signal?: AbortSignal, withHours?: boolean): Promise<{ hours?: () => Iterable<{ frame: string; bytes: Uint8Array }>; bytes: Uint8Array; tiles: number; launches: number; largestTile: number }> };
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW); });
 afterEach(() => { vi.useRealTimers(); });
@@ -49,7 +50,7 @@ const lists: string[] = [];
 /** The fixture's API over `objects`, one bucket a set. A range past an object's end is cut short, as R2 cuts it. */
 function request(f: Fixture, path: string, objects = f.objects) {
   if (!buckets.has(objects)) buckets.set(objects, { get: async (key: string, options?: { range?: Range }) => {
-    if (key.startsWith('launches/') || key.startsWith('history/') && key.endsWith('.bin')) {
+    if (key.startsWith('launch-hours/') || key.startsWith('launches/') || key.startsWith('history/') && key.endsWith('.bin')) {
       reads.offsets.push(options!.range!.offset);
       const { error } = reads; delete reads.error;
       if (error) throw error;
@@ -576,4 +577,72 @@ describe('the launch history', () => {
     expect(resFailed.status).toBe(503);
     expect(await resFailed.json()).toMatchObject({ title: 'publication-unavailable' });
   });
+});
+
+function hourPath(f: Fixture, frame: string, { latE5, lonE5 }: Launch) {
+  const { x, y } = launchTileAt(latE5 / 1e5, lonE5 / 1e5);
+  return launchHoursPath(`/v1/models/${f.manifest.model}/runs/${f.buildId}`, sites, frame, x, y);
+}
+async function publishHours(f: Fixture, places = { sites, pge, osm }) {
+  const { bytes, hours } = await buildLaunchFile(storeOf(f), f.manifest, places, undefined, true);
+  const files = [...hours!()];
+  for (const { frame, bytes } of files) f.objects.set(launchHourKey(f.manifest.model, f.buildId, places.sites, frame), bytes);
+  return { bytes, files };
+}
+
+it('matches full-precision map marks for every frame, including cell-centre diagnostics before the launch overlay', async () => {
+  const f = build(), { manifest } = f, { bytes, files } = await publishHours(f);
+  expect(bytes).toEqual((await buildLaunchFile(storeOf(f), manifest, { sites, pge, osm })).bytes);
+  expect(files.map(item => item.frame)).toEqual(renderedFrames(manifest).map(item => item.id));
+  const pinned = { manifest, templates: {}, expiresAtMs: Date.parse(manifest.expiresAt) } as PinnedBuild;
+  const { sample, profile } = pointSelection(pinned, true);
+  const grid = manifest.surfaces.find(s => s.kind === 'native')!.grid, geometry = prepareGridGeometry(grid);
+  const base = `/v1/models/${manifest.model}/runs/${f.buildId}`;
+  let seen = 0, subFloat = 0, duplicate = 0;
+  for (const { frame } of files) for (const path of new Set([...pge, ...osm].map(place => hourPath(f, frame, place)))) {
+    const response = await request(f, path);
+    if (response.status === 404) continue;
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toContain('immutable');
+    const answer = await response.json() as { pge: number };
+    const rows = readLaunchHours(answer, pinned, frame, sites);
+    for (const [index, { lat, lon, point }] of rows.entries()) {
+      expect(index < answer.pge ? pge : osm).toContainEqual(at(lat, lon));
+      const cell = nearestSampleCell(grid, lat, lon, geometry)!;
+      const centre = geometry.gridToGeographic(cell.column, cell.row)!;
+      const get = async (route: string, location: { lat: number; lon: number }, layers: readonly LayerId[]) => {
+        const response = await request(f, `${base}/${route}lat=${location.lat}&lon=${location.lon}&frame=${frame}&layers=${layers.join(',')}`);
+        expect(response.status).toBe(200);
+        return (await response.json() as { frames: PointFrame[] }).frames[0]!;
+      };
+      const here = await get('sample?', { lat, lon }, sample.layers);
+      const donor = await get('profile?terrain=model&', centre, profile!.layers);
+      expect(point).toEqual({ ...donor, layers: { ...donor.layers, ...here.layers } });
+      if (Object.values(here.layers).some(s => s.value !== null && Math.fround(s.value) !== s.value)) subFloat++;
+      if (rows.findIndex(row => row.lat === lat && row.lon === lon) < index) duplicate++;
+      seen++;
+    }
+  }
+  expect(seen).toBeGreaterThan(20);
+  expect(duplicate).toBe(files.length);
+  expect(subFloat).toBeGreaterThan(0);
+});
+
+it('rejects another frame and damaged rows and leaves missing, dense and non-map hours to ordinary point reads', async () => {
+  const f = build(), path = hourPath(f, 'h001', pge[0]!);
+  const code = async (path: string) => { const res = await request(f, path); return [res.status, (await res.json() as { title: string }).title]; };
+  expect(await code(path)).toEqual([404, 'launches-not-ready']);
+  expect(await code(path.replace('/h001/', '/h006/'))).toEqual([404, 'unknown-frame']);
+  expect(await code(path.replace(/\/\d+$/, '/256'))).toEqual([400, 'invalid-tile']);
+  const { files } = await publishHours(f, { sites, pge: [pge[0]!], osm: [] });
+  const key = launchHourKey(f.manifest.model, f.buildId, sites, 'h001');
+  vi.setSystemTime(NOW + 60_000);
+  f.objects.set(launchHourKey(f.manifest.model, f.buildId, 'other', 'h001'), files[0]!.bytes);
+  expect(await code(path.replace('/a1/', '/other/'))).toEqual([503, 'publication-invalid']);
+  f.objects.set(key, files[1]!.bytes);
+  expect(await code(path)).toEqual([503, 'publication-invalid']);
+  f.objects.set(key, Uint8Array.from(files[0]!.bytes, (byte, i) => i === files[0]!.bytes.length - 1 ? byte ^ 1 : byte));
+  expect(await code(path)).toEqual([503, 'publication-invalid']);
+  await publishHours(f, { sites, pge: Array<Launch>(65).fill(pge[0]!), osm: [] });
+  expect(await code(path)).toEqual([404, 'no-launches']);
 });

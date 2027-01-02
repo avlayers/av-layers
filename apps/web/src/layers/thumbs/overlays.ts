@@ -1,7 +1,7 @@
 /** Round pictures of the overlays for the picker, 48 by 48. */
 import { isCalm } from '@av/air';
 import { shapes } from '@av/sky';
-import { drawing, path, placed } from '@av/sky/svg';
+import { drawingParts, path, placed, type DrawingParts } from '@av/sky/svg';
 import type { Assessment, Overlay } from '@av/state';
 import { markAt } from '@av/ui';
 import { line } from './pieces.ts';
@@ -34,5 +34,5 @@ const THUMBS: Readonly<Record<Overlay, (assessment: Assessment) => string>> = {
       'M-2 15C10 6 20 8 28 15s14 6 24 0M-2 28c12-9 22-7 30 0s14 6 24 0M-2 41c12-9 22-7 30 0s14 6 24 0'
     )
 };
-export const overlayThumb = (id: Overlay, assessment: Assessment): string =>
-  drawing('layer-thumb', { width: SIZE, height: SIZE }, THUMBS[id](assessment), { overlay: id, look: 'light' });
+export const overlayThumb = (id: Overlay, assessment: Assessment): DrawingParts =>
+  drawingParts('layer-thumb', { width: SIZE, height: SIZE }, THUMBS[id](assessment), { overlay: id, look: 'light' });

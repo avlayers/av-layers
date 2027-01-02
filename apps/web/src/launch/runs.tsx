@@ -3,7 +3,7 @@ import type { Choice, Run } from '@av/feed';
 import { quantity, type Spot } from '@av/pilot';
 import { RULES, UNKNOWN } from '@av/air';
 import { f } from '@av/air/math';
-import { circle, path, words } from '@av/sky/svg';
+import { circle, path, words, type DrawingParts } from '@av/sky/svg';
 import { assess, chosen, dayOf, format, momentParts, momentText, noonOf, readBars, runAt, S } from '@av/state/view';
 import { blankAt, Svg } from '@av/ui';
 import { EDGE, GUTTER } from '@av/charts';
@@ -34,7 +34,7 @@ const HIGH = 86;
 /** From the middle of the first and of the last run to the edges of the hours, px. */
 const BESIDE = 28;
 /** The wind above launch in each run, the newest one on the right. */
-function windChart(w: number, told: readonly RunRow[]): string {
+function windChart(w: number, told: readonly RunRow[]): DrawingParts {
   const { units, wind } = format();
   const speeds = told.map(({ aloft }) => aloft);
   const max = windScale(0, speeds);

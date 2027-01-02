@@ -103,6 +103,10 @@ describe('the wind on the map', () => {
       expect.closeTo(-3)
     ]);
     expect(await at(height, { ground, lift, layers: cloudsFrom(3000) })).toEqual([33, 0]);
+    /* Equality selects the interpolated vector even under a clear tier. */
+    const clear = { 'surface-lcl-msl': evenly(2400, 0) };
+    expect(await at(height, { ground, lift, layers: clear })).toEqual([expect.closeTo(12), expect.closeTo(-6)]);
+    expect(await at(height, { ground, lift, layers: { 'surface-lcl-msl': evenly(1800, 0) } })).toEqual([33, 0]);
     /* over a desert: only the top itself is higher than the winds of the server */
     const high = evenLift(5900, 4700);
     expect(await at(height, { ground, lift: high })).toEqual([33, 0]);

@@ -162,7 +162,7 @@ function resolveAnchorCenter(open: OpenView): {
       spot: open.spot
     };
   }
-  const mapAt: Pos = S.looksAt ?? [S.map.x, S.map.y];
+  const mapAt: Pos = S.reliefTarget ?? [S.map.x, S.map.y];
   return { at: mapAt, name: 'Map view', elevM: null, spot: null };
 }
 

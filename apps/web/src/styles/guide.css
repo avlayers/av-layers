@@ -4,6 +4,10 @@
     padding: 0 var(--wm-space-2xl);
     --foot: 30px;
   }
+  /* Tab reaches the page: its ring inside the screen */
+  .guide:focus-visible {
+    outline-offset: -3px;
+  }
   .guide > *,
   .guide > section > * {
     max-width: 720px;

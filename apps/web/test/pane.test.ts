@@ -110,7 +110,7 @@ describe('a pane', () => {
   it('tracks the pointer and stops at the selected hour on release', async () => {
     resize(DESKTOP);
     await open('open:elfer');
-    S.still = false;
+    S.hasNoMotion = false;
     S.t = 11;
     startScrub();
     scrubTo(0, 15.3);
@@ -125,7 +125,7 @@ describe('a pane', () => {
   });
   it('draws nothing while a finger rests in a drag of the time', async () => {
     await open('open:elfer');
-    S.still = false;
+    S.hasNoMotion = false;
     startScrub();
     scrubTo(0, 14.3);
     await pass(1000);
@@ -201,7 +201,7 @@ describe('a pane', () => {
     const clone = vi.spyOn(Node.prototype, 'cloneNode');
     resize(DESKTOP);
     await open('open:elfer', 'page:meteogram');
-    S.still = false;
+    S.hasNoMotion = false;
     clone.mockClear();
     render();
     drawNow();
@@ -209,7 +209,7 @@ describe('a pane', () => {
 
     resize({ w: 412, h: 844 });
     await open('open:elfer', 'page:meteogram');
-    S.still = false;
+    S.hasNoMotion = false;
     clone.mockClear();
     render();
     drawNow();

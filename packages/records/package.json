@@ -6,6 +6,7 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
+    "./launch-hour": "./src/launch-hour.ts",
     "./profile-pack": "./src/profile-pack.ts",
     "./sample-pack": "./src/sample-pack.ts",
     "./sampler": "./src/sampler.ts",

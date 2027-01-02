@@ -61,7 +61,7 @@ export function deriveTerrainM(frame: FrameSample, build: PinnedBuild): number |
   const msl = frame.layers['usable-lift-msl'], agl = frame.layers['usable-lift-agl'];
   if (!msl || !agl || msl.status !== 'valid' || agl.status !== 'valid' || msl.value === null || agl.value === null || msl.interpolated || agl.interpolated || msl.support !== agl.support) return null;
   if (msl.surfaceId === agl.surfaceId &&
-    build.manifest.surfaces.find(surface => surface.id === msl.surfaceId)?.kind === 'fine' && build.manifest.descriptors.layers['usable-lift-agl'].verticalReference === 'terrain-AGL') return msl.value - agl.value;
+    build.manifest.surfaces.find(surface => surface.id === msl.surfaceId)?.kind === 'fine' && build.manifest.descriptors.layers['usable-lift-agl']!.verticalReference === 'terrain-AGL') return msl.value - agl.value;
   return null;
 }
 
@@ -436,7 +436,7 @@ export function pointCardValues(
 export function activePalettes(palettes: readonly PaletteSummary[], layerId: string | null, descriptors: ManifestV5['descriptors']['layers']): readonly PaletteSummary[] {
   if (!layerId || !Object.hasOwn(descriptors, layerId)) return palettes;
   // A palette the descriptor names keys the layer whatever its delivery: samples-only Lift draws it from map-data.
-  const { palette: targetId, delivery } = descriptors[layerId];
+  const { palette: targetId, delivery } = descriptors[layerId]!;
   const matched = targetId === undefined ? [] : palettes.filter(palette => palette.id === targetId);
   if (matched.length > 0) return matched;
   return delivery === 'samples-only' ? [] : palettes;
@@ -489,7 +489,7 @@ export function buildDiagnosticRows(build: PinnedBuild): Array<[string, string]>
     ['Coverage', manifest.descriptors.coverageDescription],
     ['Recipe', `${manifest.recipe.id} · ${manifest.recipe.hash.slice(0, 12)}…`],
     ...manifest.layers.map(layer => {
-      const descriptor = manifest.descriptors.layers[layer];
+      const descriptor = manifest.descriptors.layers[layer]!;
       return [descriptor.label, `${descriptor.units} · ${descriptor.verticalReference} · ${descriptor.timeSupport} · ${descriptor.methodId}`] as [string, string];
     }),
     ['Expires', manifest.expiresAt]

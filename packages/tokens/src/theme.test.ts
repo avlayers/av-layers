@@ -49,6 +49,7 @@ it('has a contrast of at least 4.5 for text on its surfaces, in both looks', () 
     ['lift-text-4', 'paper'],
     ['lift-text-5', 'paper'],
     ['lift-text-6', 'paper'],
+    ['dew', 'paper'],
     ['on-lift-1', 'lift-chip-1'],
     ['on-lift-2', 'lift-chip-2'],
     ['on-lift-3', 'lift-chip-3'],

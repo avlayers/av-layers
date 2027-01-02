@@ -29,6 +29,8 @@ export const DEFAULT_SOARING_PARAMETERS = /* @__PURE__ */ Object.freeze({
   maximumBisectionIterations: MAX_ROOT_ITERATIONS
 } as const);
 
+const OVERDEVELOPMENT_RH_PERCENT = 85;
+
 /** Native Windgrams V2 closures; source moments belong to one normalized frame. */
 export const NATIVE_DIAGNOSTIC_PARAMETERS = /* @__PURE__ */ Object.freeze({
   minimumLevelAglM: 20,
@@ -39,7 +41,7 @@ export const NATIVE_DIAGNOSTIC_PARAMETERS = /* @__PURE__ */ Object.freeze({
   maximumShallowTemperatureC: 1.5,
   mixedLayerPoissonExponent: 0.2854,
   nearSaturationSpreadC: 0.5,
-  overdevelopmentRelativeHumidityPercent: 85,
+  overdevelopmentRelativeHumidityPercent: OVERDEVELOPMENT_RH_PERCENT,
   minimumShearMps: 0.2,
   cloudCapSinkRateMps: 1
 } as const);
@@ -161,7 +163,7 @@ export const STAR_RATING_PARAMETERS = /* @__PURE__ */ Object.freeze({
   stormRainMmPerHour: 0.3,
   stormMoistRainMmPerHour: 0.1,
   /** A moist top meets the overdevelopment threshold when thermals reach the mixed-layer LCL. */
-  stormTopHumidityPercent: NATIVE_DIAGNOSTIC_PARAMETERS.overdevelopmentRelativeHumidityPercent,
+  stormTopHumidityPercent: OVERDEVELOPMENT_RH_PERCENT,
   showersCapeJkg: 400,
   showersRainMmPerHour: 0.5,
   rainHazardMmPerHour: RAIN_HAZARD_MM_H,

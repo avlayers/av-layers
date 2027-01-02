@@ -173,7 +173,7 @@ describe('the settings of a link', () => {
     expect([S.glide.startHeight, nameOf('.head .sign'), S.wing.ratio]).toEqual([10, 'Goal out of reach', 13]);
   });
   it('are used by its glide only', async () => {
-    const wing = () => ({ ...glideWing(S), still: S.glide.still });
+    const wing = () => ({ ...glideWing(S), still: S.glide.isWindless });
     await open('open:elfer', 'glide');
     const own = wing();
     await open(GLIDE);

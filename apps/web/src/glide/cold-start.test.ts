@@ -11,7 +11,7 @@ import { requestPlace } from '../places/open.ts';
 import { writeBack } from '../shell/writeback.ts';
 
 it('updates the address after a single launch response with writeback installed before Glide', async () => {
-  reset({ still: true });
+  reset({ hasNoMotion: true });
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   onTestFinished(() => {
     vi.useRealTimers();

@@ -25,7 +25,7 @@ const NO_WIND = 0.3;
 /** The wind along the path, or at the start without a goal, and what a tap changes. */
 function windText({ line, wind }: GlideNow): { readonly value: string; readonly label: string } {
   const { wind: speed } = format();
-  if (S.glide.still) return { value: '0', label: 'Still air. Tap: forecast wind' };
+  if (S.glide.isWindless) return { value: '0', label: 'Still air. Tap: forecast wind' };
   if (!line && wind !== null) return { value: speed(wind), label: 'Wind at the start. Tap: still air' };
   if (!line?.hasWind) return { value: UNKNOWN, label: 'No wind forecast. Tap: still air' };
   const { tailwind } = line;
@@ -35,14 +35,14 @@ function windText({ line, wind }: GlideNow): { readonly value: string; readonly 
 function WindButton({ now }: { readonly now: GlideNow }) {
   const { value, label } = windText(now);
   return (
-    <button class="dial" data-act="glide-wind" role="switch" aria-checked={!S.glide.still} aria-label={label}>
+    <button class="dial" data-act="glide-wind" role="switch" aria-checked={!S.glide.isWindless} aria-label={label}>
       <Face icon="wind" name="Wind" value={value} unit={format().units.wind} />
     </button>
   );
 }
 /** The time, or the height at the goal while the picture that has it is folded away. */
 const restText = ({ minutes, arrivalHeight }: Line): string =>
-  S.folded ? signed(arrivalHeight, format().height) : `${Math.max(1, Math.round(minutes))}′`;
+  S.isFolded ? signed(arrivalHeight, format().height) : `${Math.max(1, Math.round(minutes))}′`;
 const Numbers = ({ now }: { readonly now: GlideNow }) => (
   <span class="numbers">
     {lengthText(now)}
@@ -58,13 +58,13 @@ function Pictures({ line, now, w }: { readonly line: Line; readonly now: GlideNo
   const { start, map, zones } = now;
   const land = { start, relief: map.relief, zones };
   const h = pictureHeight();
-  const { svg, hits, wing } = glideProfile(line, land, w, h);
+  const { art, hits, wing } = glideProfile(line, land, w, h);
   useBeat();
   return (
     <>
       <GlideValues now={now} line={line} />
       <div class="glide-picture" data-slide={`glide:${w}`}>
-        <Svg of={svg} hits={hits} surface={asWing(line)} />
+        <Svg of={art} hits={hits} surface={asWing(line)} />
         <Svg of={wing(S.glide.along ?? 0)} />
       </div>
     </>

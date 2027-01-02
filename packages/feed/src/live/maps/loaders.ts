@@ -1,6 +1,6 @@
 /** Loads the tiles of a view for an hour: layers, the top of the lift, and winds. All are null if the run does not have them. */
 import { FieldMapSource, LiftMapSource, type PinnedBuild } from '@av/client';
-import { WindSampler } from '@av/client/wind';
+import { FramePacks, WindSampler } from '@av/client/wind';
 import type { LayerId } from '@av/contracts/layers';
 import { publishedReduction, type ReductionSpec } from '@av/contracts/sample-reduction';
 import { fineGrid, nativeGrid } from '../cells.ts';
@@ -32,18 +32,11 @@ interface WindUse {
   /** Averages of neighbouring cells are enough. The tiles with all heights of the exact winds are the largest files of the map. */
   readonly isAveraged?: boolean;
 }
-interface WindHeights extends WindUse {
-  /** Heights above the ground, m. */
-  readonly heights: readonly number[];
-  /** Also the height of the ground, for `groundAt`. */
-  readonly withGround?: boolean;
-  /** Also the published wind at the top of the lift. */
-  readonly withLift?: boolean;
-}
+type WindHeights = WindUse & NonNullable<WindRequest['stack']>;
 export function createLoaders({ baseUrl, cache, budget, fetchImpl, request, coalesceSpans }: TileServer) {
   const server = {
     cache,
-    packRows: true,
+    packRows: new FramePacks(),
     ...(budget && { budget }),
     ...(fetchImpl && { fetchImpl }),
     ...(request && { request }),
@@ -55,7 +48,7 @@ export function createLoaders({ baseUrl, cache, budget, fetchImpl, request, coal
   /** Winds at one height. Others can be loaded from the result. */
   async function winds(
     { frame, view }: MapView,
-    { isAveraged = false, ...height }: Pick<WindRequest, 'height' | 'reference' | 'screen'> & WindUse,
+    { isAveraged = false, ...height }: Pick<WindRequest, 'height' | 'reference' | 'screen' | 'stack'> & WindUse,
     signal: AbortSignal,
     hold: Hold
   ): Promise<WindSampler | null> {
@@ -89,35 +82,27 @@ export function createLoaders({ baseUrl, cache, budget, fetchImpl, request, coal
     async lift(
       { frame, view: { bounds, metresPerPixel } }: MapView,
       signal: AbortSignal,
-      hold: Hold
+      hold: Hold,
+      topOnly = false
     ): Promise<LiftTiles | null> {
       const { build } = frame.run;
-      const [grid, top, depth] = [
-        fineGrid(build),
-        reductionOf(build, 'usable-lift-msl'),
-        reductionOf(build, 'usable-lift-agl')
-      ];
+      const grid = fineGrid(build);
+      const top = reductionOf(build, 'usable-lift-msl');
+      const depth = reductionOf(build, 'usable-lift-agl');
       if (!grid || !top || !depth) return null;
       const where = { frame: frame.moment.now.id, bounds, metresPerPixel: metresPerPixel(grid) };
-      const mosaic = held(await lifts.load({ build, ...where, ...scheduling(hold), signal }), hold);
+      const mosaic = held(await lifts.load({ build, topOnly, ...where, ...scheduling(hold), signal }), hold);
       return mosaic && { mosaic, grid, top, depth };
     },
     winds,
     /** Winds at 10 m and at other heights above the ground. */
-    async surfaceWinds(
+    surfaceWinds(
       mapView: MapView,
-      { heights, withGround = false, withLift = false, ...use }: WindHeights,
+      { isAveraged = false, ...stack }: WindHeights,
       signal: AbortSignal,
       hold: Hold
     ): Promise<WindSampler | null> {
-      const made = await winds(mapView, { height: 'surface', ...use }, signal, hold);
-      if (made)
-        await Promise.all([
-          made.loadHeights(heights, signal),
-          withGround && made.warmTerrain(signal, priorityOf(hold)),
-          withLift && made.loadHeight('lift', signal, false)
-        ]);
-      return made;
+      return winds(mapView, { height: 'surface', isAveraged, stack }, signal, hold);
     },
     dispose(): void {
       fields.dispose();

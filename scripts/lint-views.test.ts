@@ -112,6 +112,7 @@ it('reserves the mutable state fixture for tests', async () => {
 const BANNED = {
   'av/no-html-sinks': "el.innerHTML = '<b>';",
   'av/no-index-key': 'export const Rows = (rows: string[]) => rows.map((row, i) => <b key={i}>{row}</b>);',
+  'av/raw-frames': 'requestAnimationFrame(() => {});',
   'av/state-writes': 'Object.assign(S.map, { layer: null });',
   'av/style-props': 'export const Art = () => <i style="top:0" />;',
   'av/style-values': "export const art = 'fill=\"red\"';",
@@ -120,23 +121,31 @@ const BANNED = {
   'av/zod-namespace': "import { z } from '@av/contracts/zod'; void z;"
 };
 const SHARED = ['av/no-html-sinks', 'av/zod-namespace'];
-const DRAWN = [...SHARED, 'av/state-writes', 'av/style-values', 'av/ui-copy'];
+const DRAWN = [...SHARED, 'av/raw-frames', 'av/state-writes', 'av/style-values', 'av/ui-copy'];
 const inPackages = (names: string, file: string, rules: readonly string[]) => names.split(' ').map(name => ({ file: `packages/${name}/src/${file}`, rules }));
 it.each([
-  { file: 'apps/web/src/launch/new.tsx', rules: [...SHARED, 'av/no-index-key', 'av/style-props', 'av/style-values', 'av/ui-copy', 'av/view-imports'] },
+  { file: 'apps/web/src/launch/new.tsx', rules: [...SHARED, 'av/no-index-key', 'av/raw-frames', 'av/style-props', 'av/style-values', 'av/ui-copy', 'av/view-imports'] },
   { file: 'apps/web/src/launch/new.ts', rules: DRAWN },
   { file: 'apps/preview/src/features/point/new.tsx', rules: [...SHARED, 'av/style-props', 'av/style-values', 'av/ui-copy'] },
   ...inPackages('charts map ui', 'new.tsx', [...DRAWN, 'av/no-index-key', 'av/style-props']),
   ...inPackages('state', 'new.ts', DRAWN),
-  ...inPackages('air feed pilot sample sky', 'new.ts', [...SHARED, 'av/style-values']),
+  ...inPackages('air feed pilot sample sky', 'new.ts', [...SHARED, 'av/raw-frames', 'av/style-values']),
+  ...inPackages('tokens', 'new.ts', [...SHARED, 'av/raw-frames']),
   ...inPackages('client packs windgram', 'new.ts', [...SHARED, 'av/ui-copy']),
   ...inPackages('windgram', 'guide.ts', ['av/ui-copy', 'av/zod-namespace']),
-  ...inPackages('contracts forecast records route3d soaring solar thermodynamics tokens versions xc', 'new.ts', SHARED)
+  ...inPackages('contracts forecast records route3d soaring solar thermodynamics versions xc', 'new.ts', SHARED)
 ])('bans what belongs elsewhere in $file', async ({ file, rules }) => {
   const lines = { ...BANNED, ...(file.endsWith('.ts') && { 'av/no-index-key': '', 'av/style-props': '' }) };
   const found = await problems(Object.values(lines).join('\n'), file);
   expect([...new Set(found.filter(id => id! in BANNED))].sort()).toEqual([...rules].sort());
 });
+
+it.each(['packages/state/src/frames.ts', 'packages/map/src/stage.ts', 'apps/web/src/parts/hooks.ts', 'apps/web/src/map/flow.test.ts'])(
+  'lets %s ask for frames itself',
+  async file => {
+    expect(await problems(BANNED['av/raw-frames'], file)).not.toContain('av/raw-frames');
+  }
+);
 
 it('disables one ban and keeps the others on the same line', async () => {
   const code = "// eslint-disable-next-line av/no-html-sinks -- test\nel.innerHTML = 'Guidance only';";

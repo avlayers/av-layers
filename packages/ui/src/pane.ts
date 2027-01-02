@@ -8,7 +8,7 @@ export const stretch = (over: number, room: number): number =>
 const ROOM = 90;
 /** Height for a position of the touch, with stretch below the lowest and above the highest stop. */
 export function follow(height: number, stops: readonly number[]): number {
-  const lowest = stops[0];
+  const lowest = stops[0]!;
   const highest = stops.at(-1)!;
   if (height > highest) return highest + stretch(height - highest, ROOM);
   return height < lowest ? lowest - stretch(lowest - height, ROOM) : height;
@@ -26,7 +26,7 @@ export function rest(height: number, speed: number, stops: readonly number[]): n
   const [next, second] = up
     ? stops.filter(stop => stop > height + 1)
     : stops.filter(stop => stop < height - 1).reverse();
-  if (next === undefined) return up ? stops.at(-1)! : stops[0];
+  if (next === undefined) return up ? stops.at(-1)! : stops[0]!;
   if (second !== undefined && Math.abs(speed) > THROW) return second;
   return up ? Math.max(next, nearest) : Math.min(next, nearest);
 }
@@ -68,7 +68,7 @@ export class Speed {
   private readonly list: { t: number; y: number }[] = [];
   add(t: number, y: number): void {
     this.list.push({ t, y });
-    while (this.list.length > 1 && t - this.list[0].t > 90) this.list.shift();
+    while (this.list.length > 1 && t - this.list[0]!.t > 90) this.list.shift();
   }
   now(t: number): number {
     const first = this.list[0];

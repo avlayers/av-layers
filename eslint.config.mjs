@@ -6,11 +6,13 @@ import { layers, V2_PACKAGES } from './scripts/lint-layers.ts';
 // ESLint replaces a rule's options block by block, so each syntax ban has a rule name of its own and one block that configures it.
 // Core rules have no supported export.
 const syntax = builtinRules.get('no-restricted-syntax');
+const globals = builtinRules.get('no-restricted-globals');
 const AV = {
   rules: {
     layers,
     'no-html-sinks': syntax,
     'no-index-key': syntax,
+    'raw-frames': globals,
     'state-writes': syntax,
     'style-props': syntax,
     'style-values': syntax,
@@ -153,6 +155,17 @@ export default tseslint.config(
     files: ['{apps/web,packages/{ui,map,charts,state}}/src/**/*.{ts,tsx}'],
     ignores: ['**/*.test.{ts,tsx}', 'apps/web/src/**/*.tsx'],
     rules: { 'av/state-writes': ['error', STATE_WRITES] }
+  },
+  {
+    // One frame loop: steps run in frames.ts, which draws once after them. @av/map has no runtime @av/state; the hover hook keeps its own frame.
+    files: [`{apps/web,packages/{${V2_PACKAGES.flat().join(',')}}}/src/**/*.{ts,tsx}`],
+    ignores: ['**/*.test.{ts,tsx}', 'packages/state/src/frames.ts', 'packages/map/src/{stage,gestures}.ts', 'apps/web/src/parts/hooks.ts'],
+    rules: {
+      'av/raw-frames': [
+        'error',
+        ...['requestAnimationFrame', 'cancelAnimationFrame'].map(name => ({ name, message: 'Use nextFrame of @av/state, the one frame loop.' }))
+      ]
+    }
   },
   {
     // Preact hooks follow React's rules; the plugin's recommended preset adds React Compiler checks that do not apply.

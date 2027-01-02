@@ -8,7 +8,7 @@ describe('wind during map Play', () => {
   it('redraws when a press on the current day stops Play between hours', async () => {
     resize(DESKTOP);
     await open('over:wind');
-    S.still = false;
+    S.hasNoMotion = false;
     S.t = NOON;
     await settle();
     const marker = (): string => find('.weekline-days').style.getPropertyValue('--marker');

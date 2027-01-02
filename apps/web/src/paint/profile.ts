@@ -1,12 +1,12 @@
 /** A glide or route profile keeps its drawing and controls while the wing moves. */
 import type { Airspace } from '@av/feed';
 import { format } from '@av/state';
-import { asSlider, drawing, type Hits } from '@av/sky/svg';
+import { asSlider, drawingParts, type DrawingParts, type Hits } from '@av/sky/svg';
 
 export interface Scene<Along> {
   readonly hits: Hits;
-  readonly svg: string;
-  wing(along: Along): string;
+  readonly art: DrawingParts;
+  wing(along: Along): DrawingParts;
 }
 
 export function profile<Paper extends { w: number; h: number }, Along>(
@@ -20,8 +20,8 @@ export function profile<Paper extends { w: number; h: number }, Along>(
   const hits: Hits = [];
   return {
     hits,
-    svg: drawing('', { ...size, label }, paint(paper, zones, hits)),
-    wing: along => drawing('wing-over', size, wing(paper, along))
+    art: drawingParts('', { ...size, label }, paint(paper, zones, hits)),
+    wing: along => drawingParts('wing-over', size, wing(paper, along))
   };
 }
 

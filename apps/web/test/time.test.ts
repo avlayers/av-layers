@@ -97,7 +97,7 @@ it.each([
 it('keeps the weekline strip DOM across beat and scrub ticks while updating the marker overlay', async () => {
   resize(DESKTOP);
   await open('open:elfer');
-  S.still = false;
+  S.hasNoMotion = false;
   const strip = find('.weekline-days > svg.strip');
   const firstChild = strip.firstChild;
   const marksBefore = find('.weekline-days > svg.wing-over').innerHTML;
@@ -132,7 +132,7 @@ it('has the hours of the chosen model in every pane', async () => {
 it('names the hours of a day in limits, and what they lack', async () => {
   use(rain(t => (t < 24 && (t < 10 || t > 13) ? 6 : 0)));
   await open('open:elfer', 'glide');
-  expect(nameOf('.days [role=tab]')).toMatch(/^Thursday 13: .* 10–13/);
+  expect(nameOf('.days [role=tab]')).toMatch(/^Thu 13, Thursday: .* 10–13/);
 });
 it('has the seven days from the open one if that is over', async () => {
   await open('open:elfer');

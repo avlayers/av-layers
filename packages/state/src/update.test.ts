@@ -67,7 +67,7 @@ it('does not loop on preparation, and resumes publication after a failed prepara
 });
 
 it.each([false, true])('flushes a same-step release and draws a new route quarter with reduced motion %s', still => {
-  reset({ pane: 'route', still, t: 12 });
+  reset({ pane: 'route', hasNoMotion: still, t: 12 });
   const draw = vi.fn();
   const move = vi.fn();
   setDraw(draw);

@@ -18,7 +18,7 @@ const cloudCurves: readonly (readonly [Point, Point, Point, Point])[] = [
   [[-3, -17], [4, -28], [19, -23], [20, -14]],
   [[20, -14], [30, -14], [32, 0], [22, 0]],
 ];
-export const CLOUD_PATH = `M${cloudCurves[0][0].join(' ')}${cloudCurves.map(curve => `C${curve.slice(1).flat().join(' ')}`).join('')}Z`;
+export const CLOUD_PATH = `M${cloudCurves[0]![0].join(' ')}${cloudCurves.map(curve => `C${curve.slice(1).flat().join(' ')}`).join('')}Z`;
 /**
  * @internal The map's storm bolt in a unit square: `BOLT_POINTS` in the preview's `features/sky/bolt-shape.ts`, copied
  * because importing it from here costs the first forecast 123 B gzip; the preview's `storm-bolts.test.ts` keeps them equal.

@@ -29,9 +29,8 @@
   }
   /* the values of the map at a point: under the mouse, or at the centre on a phone (map.css) */
   .pointed {
-    display: flex;
-    align-items: center;
-    gap: var(--wm-space-md);
+    display: grid;
+    justify-items: center;
     padding: var(--wm-space-xs) var(--wm-space-md);
     border-radius: var(--wm-radius-md);
     background: var(--wm-paper);
@@ -43,10 +42,22 @@
     pointer-events: none;
     white-space: nowrap;
   }
-  .pointed > span {
+  /* the layer and the wind; below them the ground and the altitude of the wind */
+  .pointed > * {
+    display: flex;
+    align-items: center;
+    gap: var(--wm-space-md);
+  }
+  .pointed > * > span {
     display: flex;
     align-items: center;
     gap: var(--wm-space-2xs);
+  }
+  .pointed > small {
+    color: var(--wm-ink-soft);
+    font-size: inherit;
+    font-weight: var(--wm-weight-text);
+    font-variant-numeric: tabular-nums;
   }
   .wide > main {
     container: sea / inline-size;

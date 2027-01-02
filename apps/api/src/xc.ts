@@ -33,5 +33,5 @@ export async function xcTile(
   });
   ensureLive(m.expiresAt);
   signal.throwIfAborted();
-  return result;
+  return result.tile;
 }

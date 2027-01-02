@@ -46,20 +46,20 @@ export function readMap(t?: number): readonly Reading<unknown>[] {
   if (isMapHidden()) return [];
   const at = t ?? mapHour();
   const layer = shownLayer();
+  // Request the colour field first so its tiles lead the packs of this frame.
+  const colour = layer && (layer !== 'xc' || t === undefined) ? layerAt(layer, layer === 'xc' ? xcHour() : at) : null;
   const overlays = drawnOverlays().flatMap(id => OVERLAY_INFO[id].from(at));
-  if (!layer || (layer === 'xc' && t !== undefined)) return overlays;
-  return [layerAt(layer, layer === 'xc' ? xcHour() : at), ...overlays];
+  return colour ? [colour, ...overlays] : overlays;
 }
 export const isLoading = (reading: Reading<unknown>): boolean => lackOf(reading)?.state === 'loading';
+/** The map can prepare its neighbours while the rest of the time bar fills in. */
+export function isMapLoading(screen: readonly Reading<unknown>[]): boolean {
+  return screen.some(isLoading) || (isFlatMapVisible() && needsWeather() && !weather.value);
+}
 /** The map, or the forecast of the place whose hours the time bar has. */
-export function isScreenLoading(screen?: readonly Reading<unknown>[]): boolean {
+export function isScreenLoading(): boolean {
   const place = forecastPlace();
-  return (
-    !place ||
-    isLoading(weekOf(place)) ||
-    (screen ?? readMap()).some(isLoading) ||
-    (isFlatMapVisible() && needsWeather() && !weather.value)
-  );
+  return !place || isLoading(weekOf(place)) || isMapLoading(readMap());
 }
 
 /** During Play, keep one next hour in flight. Data saver loads only its wind until selection. */

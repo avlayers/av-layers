@@ -6,7 +6,7 @@ import { HISTORY_FIRST_MONTH, HISTORY_LIST_DAYS } from '@av/contracts/history';
 import { XC_POLARS } from '@av/contracts/layers';
 import * as z from '@av/contracts/zod';
 import { catalogSchema, clientLatestSchema, healthSchema, frameProvenanceSchema, manifestV5Schema, modelPointerSchema, multiPointSampleResponseSchema, paletteSchema,
-  profileResponseSchema, provenanceSchema, sampleResponseV5Schema } from '@av/contracts';
+  launchHoursResponseSchema, profileResponseSchema, provenanceSchema, sampleResponseV5Schema } from '@av/contracts';
 import { transectResponseSchema } from '@av/contracts/transect';
 import { routeEstimateResponseSchema } from '@av/contracts/xc-route';
 import { frameLayoutSchema, windFrameSchema } from '@av/contracts/wind-data';
@@ -43,6 +43,7 @@ export const RESPONSES = {
   dataChunk: responses(ok(binary, 'Verified numeric wind, fine, overview, lift or scalar field chunk (single tile or start-end span)', 'application/octet-stream'), numeric),
   series: responses(ok(windSeriesLayoutSchema.clone().register(z.globalRegistry, { id: 'NumericSeriesLayout' })), point, false),
   seriesPack: responses(ok(binary, 'The named chunk runs (`kind:window:first-last`, comma separated), each chunk as its bytes for every frame of its window, verified and joined as asked. `order=plane` returns each planar chunk with one plane across the window', 'application/octet-stream'), point),
+  launchHours: responses(ok(launchHoursResponseSchema, `One map frame of exact launch profiles and samples for a z${LAUNCH_ZOOM} tile. 404 until available or where a tile exceeds one profile page. Read individual points for missing rows.`), point),
   launches: responses(ok(binary, `Every named launch of a z${LAUNCH_ZOOM} tile inside the model, with its forecast for each frame; layout in \`@av/contracts/launch-file\`. 404 \`launches-not-ready\` until the run has its launch file, \`no-launches\` where the tile has none inside the model`, 'application/octet-stream'), point),
   xc: responses(ok(binary, `Precomputed ${XC_POLARS.length}-polar XC distance tile (\`0/0/0\` domain overview or \`${XC_DETAIL_ZOOM}/{x}/{y}\` detail tile) across all daylight frames; layout in \`@av/contracts/xc-file\`. 404 \`xc-not-ready\` until the run has its XC file, \`no-xc\` outside covered tiles`, 'application/octet-stream'), point),
   historyRuns: responses(ok(z.object({ model: z.string(), from: z.string(), first: z.optional(z.string()), complete: z.boolean(),

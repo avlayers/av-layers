@@ -65,7 +65,7 @@ it('has its values at the mouse in the wide layout, through presses, drags and w
   const valuesAfter = async (type: string, on: Element = mapStage()!.el, buttons = 0): Promise<string | undefined> => {
     pointer(on, type, 400, 300, { pointerType: 'mouse', buttons });
     await settle();
-    return textOf('.pointed');
+    return textOf('.pointed > span');
   };
   let climb = 2.4;
   await show(withFields({ climb: () => climb }), { layer: 'climb' });
@@ -84,7 +84,7 @@ it('has its values at the mouse in the wide layout, through presses, drags and w
   climb = 3.1;
   mapStage()!.draw(); /* a glide step, with no render of the app */
   await pass(50);
-  expect(textOf('.pointed')).toBe('3.1 m/s');
+  expect(textOf('.pointed > span')).toBe('3.1 m/s');
   /* a drag holds the pointer past the map's edge: nothing is read there */
   pointer(mapStage()!.el, 'pointermove', DESKTOP.w + 40, 300, { pointerType: 'mouse', buttons: 1 });
   await settle();

@@ -250,7 +250,7 @@
     flex: 1;
     align-items: center;
     gap: var(--wm-space-lg);
-    min-height: 54px;
+    min-height: var(--row);
     padding-left: var(--wm-space-2xl);
   }
   .route-row span {

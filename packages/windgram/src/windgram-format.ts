@@ -77,7 +77,7 @@ export function elevationTickMeters(floorM: number, topM: number, system: Displa
   if (floor === null || top === null || !(top > floor) || !(plotHeight > 0)) return [];
   const room = Math.max(2, Math.floor(plotHeight / ELEVATION_LABEL_GAP));
   const raw = (top - floor) / room;
-  const step = ELEVATION_STEPS.find(candidate => candidate >= raw) ?? ELEVATION_STEPS[ELEVATION_STEPS.length - 1];
+  const step = ELEVATION_STEPS.find(candidate => candidate >= raw) ?? ELEVATION_STEPS[ELEVATION_STEPS.length - 1]!;
   const scale = quantitySpec('elevation', system)[0];
   const first = Math.ceil(floor / step) * step;
   const last = Math.floor(top / step) * step;

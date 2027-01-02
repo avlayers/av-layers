@@ -278,6 +278,8 @@ export interface Feed {
    * waiting after a failure. They are kept during the pass and for 30 s after it.
    */
   ahead<T>(read: () => T, pass: number, batchHours?: boolean): T;
+  /** Whether another wide map fits the mobile opening allowance. */
+  readonly canCompare: boolean;
   /** Complete answers read ahead that were removed since: all of them, and those removed to make room for the screen. */
   readonly aheadLost: { readonly any: number; readonly room: number };
   /** Forgets failed requests, so they are sent again. */

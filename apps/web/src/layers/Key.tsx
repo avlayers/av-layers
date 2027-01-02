@@ -88,8 +88,8 @@ function keyMeta(id: Colour, source: Source) {
   const about = [
     name,
     isBeta && 'beta',
-    xc?.[0],
     missing?.name.toLowerCase() ?? unitText,
+    xc?.[0],
     S.xc.hatches && xc?.[1] && 'hazard areas',
     run
   ]
@@ -132,7 +132,7 @@ export function Key() {
           <i key={i} data-clear={attr(!color)} style={{ '--c': color ?? 'transparent' }} />
         ))}
       </span>
-      <span class="key-steps">
+      <span class="key-steps" aria-hidden="true">
         {cells.map(({ text }, i) => (
           // eslint-disable-next-line av/no-index-key -- positional
           <u key={i}>{text}</u>

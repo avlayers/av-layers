@@ -1,7 +1,7 @@
 /** Parts of the pages of the guide. */
 import type { ComponentChildren } from 'preact';
 import { fillQuantities } from '@av/pilot';
-import { drawing } from '@av/sky/svg';
+import { drawingParts } from '@av/sky/svg';
 import { format } from '@av/state/view';
 import type { IconRef } from '@av/tokens/icons';
 import { Icon, Svg } from '@av/ui';
@@ -57,5 +57,5 @@ interface ArtProps {
   readonly of: string;
 }
 export const Art = ({ w, h, from: [x, y] = [0, 0], of }: ArtProps) => (
-  <Svg of={drawing('', { width: w, height: h, view: [x, y, w, h] }, of)} />
+  <Svg of={drawingParts('', { width: w, height: h, view: [x, y, w, h] }, of)} />
 );

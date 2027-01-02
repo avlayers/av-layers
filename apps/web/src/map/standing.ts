@@ -1,6 +1,6 @@
 /** Marks beside the launches on every map: your position, a selected place, and the centre while its forecast stands for a view without launches. */
 import { assessNow, markOf, momentText, openPlace, positionNow, representative, S } from '@av/state';
-import { markSvg } from '@av/ui';
+import { markParts } from '@av/ui';
 import { opening, type Extra } from './tools.ts';
 
 export function standingMarks(): readonly Extra[] {
@@ -21,7 +21,7 @@ export function standingMarks(): readonly Extra[] {
   if (!open) return marks;
   if (open.kind === 'pin') {
     const { call } = assessNow(open);
-    const art = markSvg(markOf(call), 'md', { soft: call.soft });
+    const art = markParts(markOf(call), 'md', { soft: call.soft });
     marks.push({ id: 'pin', at: open.at, kind: 'place', art, name: open.name, act: 'leave' });
   }
   return marks;
