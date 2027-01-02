@@ -10,10 +10,8 @@ import {
   moveHours,
   named,
   pickDay,
-  render,
   splitCommand,
-  startScrub,
-  stopPlay
+  startScrub
 } from '@av/state';
 import { explain, rollback, slider, type Touch } from '../dom/touch.ts';
 import { Rail } from './rail.ts';
@@ -51,7 +49,6 @@ slider('bar', {
 slider('days', {
   snapshot: () => rollback(S, 't'),
   start(touch) {
-    stopPlay();
     holdDays(true);
     pickDay(touch.x);
   },
@@ -62,6 +59,5 @@ slider('days', {
   end(touch) {
     holdDays(false);
     railOf(touch).bubble = null;
-    render();
   }
 });

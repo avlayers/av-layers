@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
-import { windLayout } from '@av/contracts/wind-data';
+import { WIND_HEADER_BYTES, WIND_VECTOR_BYTES, windLayout } from '@av/contracts/wind-data';
 import { planSample, sampleCells } from '@av/contracts/sample-reduction';
 import { decodePackedWindChunk, encodeWindColumns, samplePackedWindColumns, type WindVector } from './wind.js';
 
@@ -34,6 +34,16 @@ describe('wind columns', () => {
     const single = { ...plan, contributors: [{ ...plan.contributors[0], weight: 1 }] };
     expect(samplePackedWindColumns(single, [chunk], [0], 350)).toEqual({ u: 3.5, v: -3.5, status: STATUS_VALID, interpolated: false });
     expect(samplePackedWindColumns(single, [chunk], [1], 'surface')).toEqual({ u: null, v: null, status: STATUS_OUTSIDE, interpolated: false });
+  });
+  it('accepts zero levels only for surface projections and checks their vectors', () => {
+    const full = encodeWindColumns([column]);
+    const bytes = full.slice(0, WIND_HEADER_BYTES + WIND_VECTOR_BYTES);
+    new DataView(bytes.buffer).setUint16(6, 0, true);
+    expect(() => decodePackedWindChunk(full, true)).toThrow();
+    expect(() => decodePackedWindChunk(bytes)).toThrow();
+    expect(decodePackedWindChunk(bytes, true)).toMatchObject({ count: 1, levels: 0 });
+    bytes[bytes.length - 1] = STATUS_NO_LIFT;
+    expect(() => decodePackedWindChunk(bytes, true)).toThrow();
   });
   it('rejects malformed, oversized, and nonmonotonic data', () => {
     expect(() => decodePackedWindChunk(new Uint8Array(262145))).toThrow();

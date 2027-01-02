@@ -3,7 +3,7 @@ import { ForecastCapacityError, type ApiClient, type WindDataCache } from '@av/c
 import { WindCapacityError } from '@av/client/wind';
 import type { LatLon } from '@av/pilot';
 import { hourOfDay, type Clock } from '../../clock.ts';
-import { blank, isBlank, mapReading, ready, type Blank, type Reading } from '../../reading.ts';
+import { isBlank, mapReading, ready, type Blank, type Reading } from '../../reading.ts';
 import { createFrameResolver, EVICTABLE_KINDS, type MapFrame, type MapView } from '../mapframe.ts';
 import { isUnsent, NoResponse } from '../network.ts';
 import { DELAY_MS, type Load, type RequestCache } from '../requests.ts';
@@ -25,11 +25,11 @@ interface MapRequest<T> {
   readonly what?: string;
   /** The map blends these answers between hours. */
   readonly blend?: boolean;
+  /** Visible endpoints of a moving time bar are due on this frame. */
+  readonly immediate?: boolean;
   /** Keep a displayed view for quick return pans and the neighbour while this view loads. */
   readonly keepNeighbour?: boolean;
   readonly load: (signal: AbortSignal, hold: Hold, optional: Optional) => Promise<T | Blank>;
-  /** A visible first read can call complete to start the whole answer while it returns the part on screen. */
-  readonly first?: (signal: AbortSignal, hold: Hold, complete: () => void) => Promise<T | Blank>;
   /** Greatest number of cached answers. */
   readonly max: number;
   /** Reads the same data from a newer run, which has another key. */
@@ -63,7 +63,7 @@ async function withRoom<T>(requests: RequestCache, isVisible: () => boolean, loa
 /** An answer without some of its tiles is shown, and requested again. */
 async function loadAnswer<T>(
   { requests, source, missedTiles }: Pick<MapSourceOptions, 'requests' | 'source' | 'missedTiles'>,
-  { frame: { run, moment }, kind, load, first }: Pick<MapRequest<T>, 'frame' | 'kind' | 'load' | 'first'>,
+  { frame: { run, moment }, load }: Pick<MapRequest<T>, 'frame' | 'load'>,
   ...[signal, publish, before, isVisible, onPromote]: Parameters<Load<Retained<T>>>
 ): Promise<Retained<T> | Blank> {
   /* the request cache decides when a failed tile is requested again */
@@ -79,34 +79,10 @@ async function loadAnswer<T>(
       return null;
     }
   };
-  const read = () =>
-    withRoom(requests, isVisible, () => {
-      failure = null;
-      return loadRetained(hold => load(signal, hold, optional), isVisible(), onPromote);
-    });
-  let answer: Retained<T> | Blank;
-  /* At startup, delaying the margin can hold up the next hour. Stage only changes to an established map. */
-  if (first && !before && isVisible() && requests.held(kind).length) {
-    let whole: ReturnType<typeof read> | undefined;
-    const complete = () => {
-      if (signal.aborted || whole) return;
-      whole = read();
-      /* It may fail before the first part settles. Await that failure below. */
-      void whole.catch(() => {});
-    };
-    answer = await loadRetained(hold => first(signal, hold, complete)).catch(error => {
-      if (isFull(error)) complete();
-      if (!whole) throw error;
-      return blank('failed');
-    });
-    if (whole) {
-      if (!isBlank(answer)) {
-        before = answer;
-        publish(answer);
-      }
-      answer = await whole;
-    }
-  } else answer = await read();
+  const answer = await withRoom(requests, isVisible, () => {
+    failure = null;
+    return loadRetained(hold => load(signal, hold, optional), isVisible(), onPromote);
+  });
   if (missedTiles() !== missed) failure ??= new NoResponse('Tiles are missing on the phone');
   if (!isBlank(answer)) before?.release();
   if (failure === null) return answer;
@@ -119,6 +95,9 @@ export function createMapSource(options: MapSourceOptions) {
   const { frameAt, viewAt, dayViewAt } = createFrameResolver({ runs, clockOf });
   return {
     api,
+    get canWarmWind() {
+      return requests.isVisible && !source.cache.fullWindOnly;
+    },
     frameAt,
     /** The hour of the day at a place. */
     hourOf: (place: LatLon, ms: number): number => hourOfDay(clockOf(place), ms),
@@ -131,7 +110,7 @@ export function createMapSource(options: MapSourceOptions) {
       const loadOwn: Load<Retained<T>> = (...how) => loadAnswer(options, request, ...how);
       const own = requests.read(kind, `${key}|${view.key}`, loadOwn, {
         max,
-        wait: DELAY_MS,
+        wait: request.immediate ? 0 : DELAY_MS,
         blend: !!request.blend,
         keepOnRead: kind === 'field' || !!request.keepNeighbour,
         repeat,

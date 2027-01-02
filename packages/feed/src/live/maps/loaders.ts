@@ -29,9 +29,12 @@ export const priorityOf = ({ isVisible = true }: Hold): 'foreground' | 'backgrou
   isVisible ? 'foreground' : 'background';
 const scheduling = (hold: Hold) => ({ priority: priorityOf(hold), onPromote: hold.onPromote });
 interface WindUse {
+  /** Request only the native columns used by the selected map height. */
+  readonly compact?: boolean;
   /** Averages of neighbouring cells are enough. The tiles with all heights of the exact winds are the largest files of the map. */
   readonly isAveraged?: boolean;
 }
+type WindLevel = Pick<WindRequest, 'height' | 'reference' | 'stack'> & WindUse;
 type WindHeights = WindUse & NonNullable<WindRequest['stack']>;
 export function createLoaders({ baseUrl, cache, budget, fetchImpl, request, coalesceSpans }: TileServer) {
   const server = {
@@ -48,19 +51,21 @@ export function createLoaders({ baseUrl, cache, budget, fetchImpl, request, coal
   /** Winds at one height. Others can be loaded from the result. */
   async function winds(
     { frame, view }: MapView,
-    { isAveraged = false, ...height }: Pick<WindRequest, 'height' | 'reference' | 'screen' | 'stack'> & WindUse,
+    { isAveraged = false, compact = false, ...height }: WindLevel,
     signal: AbortSignal,
     hold: Hold
   ): Promise<WindSampler | null> {
-    const made = new WindSampler(baseUrl, {
-      ...server,
-      coalesceSpans: true,
-      ...scheduling(hold)
-    });
+    const made = new WindSampler(baseUrl, { ...server, coalesceSpans: true, ...scheduling(hold) });
     hold(() => made.dispose());
     const { build, isStored } = frame.run;
     /* areas on the phone have averages only */
-    const where = { frame: frame.moment.now.id, bounds: view.bounds, overview: isStored || isAveraged };
+    const where = {
+      frame: frame.moment.now.id,
+      bounds: view.bounds,
+      overview: isStored || isAveraged,
+      compact: compact && !isStored && !isAveraged,
+      ...(view.windBounds && { windBounds: view.windBounds })
+    };
     return (await made.load({ build, ...where, ...height, signal })) === 'ready' ? made : null;
   }
   return {
@@ -98,11 +103,11 @@ export function createLoaders({ baseUrl, cache, budget, fetchImpl, request, coal
     /** Winds at 10 m and at other heights above the ground. */
     surfaceWinds(
       mapView: MapView,
-      { isAveraged = false, ...stack }: WindHeights,
+      { isAveraged = false, compact = false, ...stack }: WindHeights,
       signal: AbortSignal,
       hold: Hold
     ): Promise<WindSampler | null> {
-      return winds(mapView, { height: 'surface', isAveraged, stack }, signal, hold);
+      return winds(mapView, { height: 'surface', isAveraged, compact, stack }, signal, hold);
     },
     dispose(): void {
       fields.dispose();

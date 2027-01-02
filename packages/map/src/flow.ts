@@ -118,12 +118,16 @@ export class Flow {
       return;
     }
     const speed = Math.hypot(...wind);
-    const pace = isCalm(speed) ? 0 : PACE * seconds;
+    /* On a new grid, show direction immediately with one pixel of stroke per m/s. Keep the tips in place. */
+    const step = seconds ? PACE * seconds : 1;
+    const pace = isCalm(speed) ? 0 : step;
     trail.speed = pace && speed;
     trail.right = wind[0] * pace;
     trail.down = wind[1] * pace;
-    trail.x += trail.right;
-    trail.y += trail.down;
+    if (seconds) {
+      trail.x += trail.right;
+      trail.y += trail.down;
+    }
   }
   private fade(c: FlowPen, seconds: number): void {
     c.globalCompositeOperation = 'destination-in';
@@ -155,10 +159,10 @@ export class Flow {
     c.lineWidth = look.width * share;
     c.stroke();
   }
-  /** `ms`: time since the last step, so the speed does not depend on the frame rate. */
+  /** Elapsed time in ms. Pass zero for the first stroke of a new wind on a cleared canvas. */
   step(c: FlowPen, ms: number): void {
     const { grid } = this;
-    this.fade(c, ms / 1000);
+    if (ms) this.fade(c, ms / 1000);
     if (!grid) return;
     for (const trail of this.trails) this.advance(grid, trail, ms / 1000);
     c.lineCap = 'round';

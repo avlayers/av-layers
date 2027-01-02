@@ -1,7 +1,7 @@
 import { nearerContributor, prepareGridGeometry, type GeographicBounds, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_MASK } from '@av/contracts/layers';
 import { planPreparedSample, sampleScratch, type SamplePlan } from '@av/contracts/sample-reduction';
-import { validLiftFlags, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, WIND_FINE_CELL_BYTES, interleaveBytePlanesInPlace, validateOverviewMode, windSlot, type TileMask } from '@av/contracts/wind-data';
+import { WIND_SURFACE, validLiftFlags, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, WIND_FINE_CELL_BYTES, interleaveBytePlanesInPlace, validateOverviewMode, windSlot, type TileMask } from '@av/contracts/wind-data';
 import { decodePackedWindChunk, type PackedWindChunk } from '@av/records/wind';
 import { MAX_CHUNKS, tileCellsForBounds, validFineCell } from './client-wind-tiles.ts';
 export { MAX_CHUNKS, tileCellsForBounds, validFineCell };
@@ -98,9 +98,10 @@ export function validateLiftChunk(stored: Uint8Array): DataView {
  */
 export function validateChunk(kind: string, stored: Uint8Array, tileSize: number, levels: number, isOverview: boolean): PackedWindChunk | DataView {
   let bytes = stored;
-  if (kind === 'wind') {
-    const columns = decodePackedWindChunk(bytes);
-    if (columns.count !== tileSize ** 2 || columns.levels !== levels) throw new Error('Numeric chunk dimensions mismatch');
+  if (kind.startsWith('wind')) {
+    const surface = kind === WIND_SURFACE;
+    const columns = decodePackedWindChunk(bytes, surface);
+    if (columns.count !== tileSize ** 2 || columns.levels !== (surface ? 0 : levels)) throw new Error('Numeric chunk dimensions mismatch');
     return columns;
   }
   if (kind.startsWith('lift-')) return validateLiftChunk(bytes);

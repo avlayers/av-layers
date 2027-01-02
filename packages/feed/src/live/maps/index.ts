@@ -23,10 +23,18 @@ export function createMaps({ fetchFile, ...options }: MapOptions) {
   const slopesOver = createSlopes({ requests, base: source.baseUrl, fetchImpl: fetchFile });
   return {
     frameAt: (place: LatLon, ms: number, choice: Choice) => maps.frameAt(place, ms, choice),
-    field: (id: FieldId, ms: number, box: Box, choice: Choice, step: number): Reading<Field> =>
-      id === 'ridge' ? ridgeAt(maps, slopesOver, ms, box, choice) : fieldAt(maps, id, ms, { box, step }, choice),
-    wind: (height: WindHeight, ms: number, box: Box, choice: Choice, step: number): Reading<WindField> =>
-      windAtHeight(maps, height, ms, box, choice, step),
+    field: (id: FieldId, ms: number, box: Box, choice: Choice, step: number, immediate = false): Reading<Field> =>
+      id === 'ridge'
+        ? ridgeAt(maps, slopesOver, ms, box, choice)
+        : fieldAt(maps, id, ms, { box, step }, choice, immediate),
+    wind: (
+      height: WindHeight,
+      ms: number,
+      box: Box,
+      choice: Choice,
+      step: number,
+      immediate = false
+    ): Reading<WindField> => windAtHeight(maps, height, ms, { box, step }, choice, immediate),
     winds: (ms: number, box: Box, choice: Choice): Reading<AreaWind> => windsOver(maps, ms, box, choice),
     lines: (id: LineId, ms: number, box: Box, choice: Choice): Reading<Lines> => linesAt(maps, id, ms, box, choice),
     /** Must be called inside `requests.peek(...)` so it never starts a fetch or loads the lazy XC chunk. */

@@ -2,7 +2,7 @@
 import { isInDay, type Reading } from '@av/feed';
 import { clamp } from '@av/air/math';
 import { nowT } from './clock.ts';
-import { beat, hasFrames, nextFrame } from './frames.ts';
+import { beat, hasFrames, nextFrame, render } from './frames.ts';
 import { isStill } from './motion.ts';
 import { beforeDraw, define, update } from './run.ts';
 import { isWindShown, S, type Pane } from './state.ts';
@@ -121,8 +121,8 @@ export function stopPlay(): void {
 const stepsPerHour = (): number => (S.pane === 'route' ? 4 : 1);
 export function startScrub(): void {
   stopPlay();
-  /* The first movement owns the beat or draw. A press alone does not select a new step. */
-  S.scrub = true;
+  firstBarDay();
+  update(S, { scrub: true });
 }
 /** Shows a moment between hours, and sets `S.t` to the step nearest to it. */
 export function scrubTo(day: number, hour: number): void {
@@ -142,9 +142,19 @@ export function endScrub(): void {
 /* ---- the days on the time bars ---- */
 let first = 0;
 let isHeld = false;
+/** A drag across day names keeps the same local time. */
+export function scrubAxis(): 'day' | 'hour' | null {
+  if (isHeld) return 'day';
+  return S.scrub ? 'hour' : null;
+}
 /** While a finger is on the days they stay where they are. */
 export const holdDays = (is: boolean): void => {
+  if (is) {
+    stopPlay();
+    firstBarDay();
+  }
   isHeld = is;
+  render();
 };
 /** Picks the day at a position on a row of days, 0 to 1. */
 export function pickDay(x: number): void {

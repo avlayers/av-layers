@@ -12,6 +12,7 @@ type Method = Exclude<
   | 'ahead'
   | 'aheadLost'
   | 'canCompare'
+  | 'canPrime'
   | 'retry'
   | 'online'
   | 'clock'

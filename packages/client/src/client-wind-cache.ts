@@ -1,5 +1,5 @@
 import { frameChunkPath, framePath, runSuffix } from '@av/contracts/paths';
-import { WIND_FRAME_LIMIT, type FrameLayout } from '@av/contracts/wind-data';
+import { WIND_TOL, WIND_FRAME_LIMIT, type FrameLayout } from '@av/contracts/wind-data';
 import type { PackedWindChunk } from '@av/records/wind';
 import { lruSet } from './client-lru.ts';
 import type { PreparationBudget, PreparationLease } from './client-preparation-budget.ts';
@@ -68,6 +68,8 @@ export class WindDataCache {
   private bytes = 0;
   private rev = 0;
   private spanFailures = 0;
+  /** Shared by this server's map samplers. Older APIs reject the native wind projections. */
+  fullWindOnly = false;
   /** Cooldown end per failed URL. */
   private readonly failures = new Map<string, { until: number; server: number }>();
   private readonly availability = new Set<() => void>();
@@ -258,7 +260,17 @@ export class WindDataCache {
 
   get failedResources(): number { return this.failures.size; }
 
-  /** Any existing entry, including an in-flight tile that can split a new span. */
+  /** All TOL clips carry the complete surface. Scan once for a layer switch. */
+  retainedTops(root: string, now = Date.now()): Map<number, string> {
+    const tops = new Map<number, string>(), prefix = `${root}/${WIND_TOL}`;
+    for (const { url, used, expiresAt } of this.entries) {
+      if (used === null || expiresAt <= now || !url.startsWith(prefix)) continue;
+      const slash = url.lastIndexOf('/');
+      tops.set(Number(url.slice(slash + 1)), url.slice(root.length + 1, slash));
+    }
+    return tops;
+  }
+
   has(url: string): boolean { return this.byUrl.has(url); }
 
   hasReady(url: string, limit: number, now = Date.now()): boolean {
@@ -354,6 +366,7 @@ export class WindDataCache {
     this.layoutMissing.clear();
     this.failures.clear();
     this.spanFailures = 0;
+    this.fullWindOnly = false;
     this.rev++;
     for (const entry of this.entries) entry.expiresAt = 0;
     this.evictUnreferenced();

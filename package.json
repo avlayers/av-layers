@@ -53,6 +53,7 @@
     "smoke:web": "node --import tsx scripts/web-smoke.ts",
     "smoke:screens": "node --import tsx scripts/screens-smoke.ts",
     "speed:web": "node --import tsx scripts/web-speed.ts",
+    "scrub:web": "node --import tsx scripts/web-scrub.ts",
     "study:route-reuse": "node --import tsx scripts/route-reuse-study.ts",
     "live:web": "node --import tsx scripts/web-live.ts",
     "live:marks": "node --import tsx scripts/live-marks.ts",

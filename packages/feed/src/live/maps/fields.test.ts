@@ -51,6 +51,14 @@ it('has lift up to the base of cumulus', async () => {
   const low = { ...thermals(CLOUD_CUMULUS), 'surface-lcl-msl': evenly(1650, CLOUD_CUMULUS << CLOUD_TIER_SHIFT) };
   expect(await read('climb', low)).toBeLessThan(climbOf(2) - 0.5);
 });
+it('shows both heights when the climb field is unavailable', async () => {
+  const failed = { ...thermals(CLOUD_CUMULUS), 'thermal-velocity': new Error('503') };
+  expect([await read('top', failed), await read('rise', failed), await read('climb', failed)]).toEqual([
+    2100,
+    600,
+    blank('failed')
+  ]);
+});
 it('fails without the cloud base, and does not show lift above it', async () => {
   const failed = { ...thermals(CLOUD_CUMULUS), 'surface-lcl-msl': new Error('503') };
   expect([await read('top', failed), await read('climb', failed)]).toEqual([blank('failed'), blank('failed')]);

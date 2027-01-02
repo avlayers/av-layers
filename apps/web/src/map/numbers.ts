@@ -22,6 +22,7 @@ import { drawn, mapStyle, type MapStyle } from '@av/tokens';
 import { isFlying } from './camera.ts';
 import { heightKey, scalesOf, valueReader, windNow, xcKey } from './fields.ts';
 import { LAYERS } from './layers.ts';
+import { mapMoment } from './tools.ts';
 import { GAP, LABEL_GAP, type Barb } from './windmarks.ts';
 
 interface Metric {
@@ -105,6 +106,7 @@ const HIGHS = 3;
 const LOWS = 2;
 interface Peaks {
   readonly key: string;
+  readonly time: number;
   readonly highs: readonly Value[];
   readonly lows: readonly Value[];
 }
@@ -122,11 +124,15 @@ function samplesOf(stage: Stage, { at }: Metric, room: Room): readonly Value[] {
     }
   return samples;
 }
-/** While the map or the time moves they are the last ones, unless the shown metric changes. */
-function peaksIn(stage: Stage, metric: Metric, room: Room): Peaks {
+/** Defer another peak search during motion. Only show peaks of the current field. */
+function peaksIn(stage: Stage, metric: Metric, room: Room): Peaks | null {
   const key = metricKey();
   const last = found.get('last');
-  if (last && last.key === key && (stage.busy || isFlying() || S.scrub)) return last;
+  const time = mapMoment();
+  if (last && last.key === key) {
+    if (S.scrub && last.time !== time) return null;
+    if (stage.busy || isFlying()) return last.time === time ? last : null;
+  }
   const { view, size } = stage;
   const place = [
     view.x.toFixed(0),
@@ -142,11 +148,12 @@ function peaksIn(stage: Stage, metric: Metric, room: Room): Peaks {
     const apart = APART / view.k;
     return {
       key,
+      time,
       highs: peaks(samples, true, apart, HIGHS, metric.least),
       lows: metric.hasLows ? peaks(samples, false, apart, LOWS) : []
     };
   };
-  return found.of('last', find, [key, metric.at, metric.least, ...place]);
+  return found.of('last', find, [key, time, metric.at, metric.least, ...place]);
 }
 /** Between a place and its tag, around a tag, and between a tag and the edge of the map, px. */
 const BESIDE = 9;
@@ -174,7 +181,9 @@ function cornerOf(stage: Stage, [x, y]: readonly [number, number], width: number
 export function drawPeaks(stage: Stage, c: CanvasRenderingContext2D, room: Room): void {
   const metric = metricNow();
   if (!metric) return;
-  const { highs, lows } = peaksIn(stage, metric, room);
+  const shown = peaksIn(stage, metric, room);
+  if (!shown) return;
+  const { highs, lows } = shown;
   const write = ({ x, y, v }: Value, isHigh: boolean): void => {
     const at = stage.at(x, y);
     const words = metric.format(v);

@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { blank, type Reading } from '@av/feed';
 import { HOLD_MS } from '@av/map';
-import { S } from '@av/state/testing';
+import { S, scrubAxis } from '@av/state/testing';
 import { changed, DESKTOP, find, go, NOON, open, pass, PHONE, resize, settle, textOf, use } from './app.ts';
 import { fillScreen, finger, pointer } from './hand.ts';
 
@@ -81,10 +81,30 @@ describe('a name', () => {
     await open('open:elfer');
     const hand = finger(find(bar)).down(80, y);
     await pass(1.2 * HOLD_MS);
-    hand.to(94, y);
+    hand.to(94, y).to(100, y - 30);
     await settle();
     expect([isTipShown(), S.t]).toEqual([true, NOON]);
     hand.up();
+  });
+  it.each([
+    ['.hours', PHONE, 780, 'hour'],
+    ['.days', PHONE, 820, 'day'],
+    ['.weekline-days', DESKTOP, 100, 'day'],
+    ['.weekline-days', DESKTOP, 500, 'hour']
+  ])('gives way to a slow horizontal drag on %s', async (bar, screen, y, axis) => {
+    resize(screen);
+    await open('open:elfer');
+    const el = find(bar);
+    const hand = finger(el).down(80, y).to(85, y);
+    await pass(1.2 * HOLD_MS);
+    expect(isTipShown()).toBe(true);
+    hand.to(110, y);
+    await settle();
+    expect([isTipShown(), scrubAxis()]).toEqual([false, axis]);
+    expect(S.t).not.toBe(NOON);
+    pointer(el, 'pointercancel', 110, y);
+    await settle();
+    expect([scrubAxis(), S.t]).toEqual([null, NOON]);
   });
   it('of a slider without explanations is its own, and the hold sets nothing', async () => {
     await open();
@@ -93,7 +113,7 @@ describe('a name', () => {
     const { height } = S.map;
     const hand = finger(find('[data-slide=height]')).down(20, 300);
     await pass(1.2 * HOLD_MS);
-    hand.up();
+    hand.to(100, 300).up();
     expect([document.querySelector('.tip')!.textContent, S.map.height]).toEqual(['Wind altitude', height]);
   });
   it('of an hour without a signal is that of its day', async () => {

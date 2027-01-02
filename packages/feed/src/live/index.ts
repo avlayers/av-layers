@@ -211,10 +211,10 @@ function mapReaders(
   isOnline: () => boolean
 ): Pick<LiveFeed, 'field' | 'xc' | 'xcRoutes' | 'wind' | 'winds' | 'lines' | 'airspace' | 'layerLack'> {
   return {
-    field: (id, ms, view, choice, step) => readers.maps.field(id, ms, view, choice, step),
+    field: (...args) => readers.maps.field(...args),
     xc: (options, ms, view, choice, day) => fromLater(readXc(), r => r.xc(options, ms, view, choice, day)),
     xcRoutes: (...args) => (isOnline() ? fromLater(readXc(), r => r.xcRoutes(...args)) : blank('offline')),
-    wind: (height, ms, view, choice, step) => readers.maps.wind(height, ms, view, choice, step),
+    wind: (...args) => readers.maps.wind(...args),
     winds: (ms, view, choice) => readers.maps.winds(ms, view, choice),
     lines: (id, ms, view, choice) => readers.maps.lines(id, ms, view, choice),
     airspace: view => readers.airspaceOver(view),
@@ -234,7 +234,7 @@ export function createLiveFeed(opts: LiveOptions): LiveFeed {
   const network = connectNetwork({ fetchImpl, api: base, onChange: notify });
   const load = createStallTimeout()(network.fetch);
   const server = connectServer({ baseUrl: base, fetchImpl: load, now, memory });
-  const { api } = server;
+  const { api, tiles: source } = server;
   const requests = new RequestCache(network.isOnline);
   const runs = createRuns(api, requests, now, network, signal, opts.isMoving);
   const clocks = new Clocks(now);
@@ -244,15 +244,7 @@ export function createLiveFeed(opts: LiveOptions): LiveFeed {
   const weeks = createWeeks({ requests, runs, dayOf: wholeDay, clockOf });
   const landAfter = opts.landAfter ?? Promise.resolve();
   const places = createPlaces({ requests, base: files, fetchImpl: load, relief, landAfter });
-  const maps = {
-    api,
-    requests,
-    runs,
-    clockOf,
-    source: server.tiles,
-    missedTiles: network.missedTiles,
-    fetchFile: load
-  };
+  const maps = { api, requests, runs, clockOf, source, missedTiles: network.missedTiles, fetchFile: load };
   const readers = createTileReaders({ maps, airspace: { requests, base: files, release, fetchImpl: load } });
   const parts = laterParts(opts, { server: server.xc, requests, runs, clockOf, isOnline: network.isOnline }, notify);
   const launches = createLaunchHours(places, {
@@ -264,6 +256,9 @@ export function createLiveFeed(opts: LiveOptions): LiveFeed {
   const renewal = createRenewal({ now, renew: runs.renew, checkDevice: runs.checkDevice });
   return {
     ...draws(requests),
+    get canPrime() {
+      return server.canPrime;
+    },
     get canCompare() {
       return server.canCompare;
     },

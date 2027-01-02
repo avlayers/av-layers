@@ -109,7 +109,7 @@ describe('the hours ahead', () => {
     await settle();
     expect([...hours]).toEqual([S.t + 1, S.t + 24]);
   });
-  it.each(['pan', 'scrub'])('stop starting new reads while holding a %s without a page update', async gesture => {
+  it.each(['pan', 'scrub'])('retire the prior pass once on %s then use beats inside the same step', async gesture => {
     resize(DESKTOP);
     const reads = vi.fn(() => true);
     await asked(t => t > NOON && reads());
@@ -132,14 +132,13 @@ describe('the hours ahead', () => {
     await pass(SETTLE_MS);
     if (gesture === 'pan') hand.up();
     else endScrub();
-    /* A pan retires the old view. A drag can still use the pending hour. */
-    expect(first).toEqual(gesture === 'pan' ? [1, 1] : [0, 0]);
+    expect(first).toEqual([1, 1]);
     expect(draws()).toEqual(first);
-    expect(reads).not.toHaveBeenCalled();
+    expect(reads.mock.calls.length).toBe(gesture === 'pan' ? 0 : 1);
     await pass(SETTLE_MS + 200);
     expect(reads).toHaveBeenCalled();
   });
-  it('leave a drag to the selected wind and resume in the direction of release', async () => {
+  it('prepares wind during contact and resumes in the direction of release', async () => {
     resize(DESKTOP);
     const hours = new Set<number>();
     let loaded = false;
@@ -161,7 +160,8 @@ describe('the hours ahead', () => {
     await settle();
     scrubTo(0, NOON);
     await pass(SETTLE_MS + 100);
-    expect([...hours]).toEqual([NOON - 1, NOON]);
+    expect(hours.has(NOON + 1)).toBe(true);
+    expect(hours.has(NOON + 2)).toBe(false);
     expect(trails.hidden).toBe(false);
 
     scrubTo(0, NOON + 1);
@@ -170,7 +170,7 @@ describe('the hours ahead', () => {
     loaded = true;
     await settle();
     expect(trails.hidden).toBe(false);
-    expect([...hours]).toEqual([NOON - 1, NOON, NOON + 1]);
+    expect(hours.has(NOON + 2)).toBe(true);
     endScrub();
     await settle();
     expect(hours.has(NOON + 2)).toBe(true);
@@ -236,7 +236,7 @@ describe('the hours ahead', () => {
     await settle();
     expect(hours()).toEqual([NOON + 1]);
   });
-  it('keeps one direction when a drag returns to its starting hour on a metered link', async () => {
+  it('prepares a single neighbour in each direction when a metered drag reverses', async () => {
     Object.assign(navigator, { connection: { type: 'cellular' } });
     try {
       const hours = await asked(() => true, undefined, 8.14);
@@ -247,7 +247,7 @@ describe('the hours ahead', () => {
       await settle();
       endScrub();
       await pass(SETTLE_MS + 100);
-      expect(hours()).toEqual([NOON + 1]);
+      expect(hours()).toEqual([NOON - 1, NOON + 1]);
     } finally {
       Reflect.deleteProperty(navigator, 'connection');
     }

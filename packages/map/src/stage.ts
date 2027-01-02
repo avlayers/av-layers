@@ -4,7 +4,7 @@
  */
 import type { Pos, View } from '@av/pilot';
 import { clamp } from '@av/air/math';
-import { durations, type LandTheme } from '@av/tokens';
+import type { LandTheme } from '@av/tokens';
 import {
   clampView,
   edges,
@@ -68,7 +68,7 @@ interface MapHandlers {
   moved?(): void;
   /** The map is at rest. */
   settled?(): void;
-  /** Reduced motion: no throws and no cross-fades. */
+  /** Reduced motion stops a drag on release. */
   isStill(): boolean;
 }
 
@@ -247,22 +247,25 @@ export class Stage {
   }
 
   /** Repeated requests share one frame and its completion, even when drawing is skipped. */
-  redraw(finish?: () => void): void {
+  redraw(finish?: () => void, immediate = false): void {
     if (finish) this.#afterFrame = finish;
-    this.#request('all');
+    if (!immediate) return this.#request('all');
+    if (this.#frame) cancelAnimationFrame(this.#frame);
+    this.#flush('all');
   }
   #request(parts: Parts): void {
     if (parts === 'all') this.#parts = parts;
-    this.#frame ||= requestAnimationFrame(() => {
-      this.#frame = 0;
-      const finish = this.#afterFrame;
-      this.#afterFrame = undefined;
-      try {
-        this.draw(this.#parts);
-      } finally {
-        finish?.();
-      }
-    });
+    this.#frame ||= requestAnimationFrame(() => this.#flush(this.#parts));
+  }
+  #flush(parts: Parts): void {
+    this.#frame = 0;
+    const finish = this.#afterFrame;
+    this.#afterFrame = undefined;
+    try {
+      this.draw(parts);
+    } finally {
+      finish?.();
+    }
   }
   draw(asked: Parts = 'all'): void {
     if (!this.size.w || !this.el.isConnected) return;
@@ -279,20 +282,6 @@ export class Stage {
     const { x, y, k } = this.view;
     clampView(this.view, this.size, this.range);
     return x !== this.view.x || y !== this.view.y || k !== this.view.k;
-  }
-  /** Cross-fades a canvas from what it shows now to what it shows next. */
-  crossFade(name: Sheet): void {
-    if (this.#handlers.isStill() || !this.size.w) return;
-    const { canvas } = this.#sheets[name];
-    const copy = canvas.cloneNode() as HTMLCanvasElement;
-    copy.getContext('2d')!.drawImage(canvas, 0, 0);
-    canvas.after(copy);
-    copy.animate([{ opacity: 1 }, { opacity: 0 }], {
-      duration: durations.fade,
-      easing: 'ease-in-out',
-      fill: 'forwards'
-    });
-    setTimeout(() => copy.remove(), durations.fade);
   }
   zoom(factor: number, px = edges(this.size)[0] / 2, py = edges(this.size)[1] / 2): void {
     this.#takeOver();

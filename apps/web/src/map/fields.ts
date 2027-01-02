@@ -1,11 +1,12 @@
 /** Values and wind of the view, cached between frames. */
 import {
   blank,
+  lackOf,
   mapReading,
   solarDayIndex,
   solarDayWindow,
   valueOf,
-  whole,
+  type Feed,
   type Field,
   type FieldId,
   type LineId,
@@ -26,11 +27,13 @@ import {
   dayOf,
   extentAt,
   fullHour,
+  isWindShown,
   middle,
   msOf,
   nearestHour,
   noonOf,
   S,
+  scrubAxis,
   shownLayer,
   viewArea,
   viewBox,
@@ -80,7 +83,8 @@ export function heightKey(): string {
   return 'metres' in height ? `${height.kind}${height.metres}` : height.kind;
 }
 /* the feed is asked again in every draw, so it knows which data are visible */
-const windFields = new Cache<string, Reading<WindField>>(12);
+type WindReading = ReturnType<Feed['wind']>;
+const windFields = new Cache<string, WindReading>(12);
 const fields = new Cache<string, Reading<Field>>(40);
 beforeDraw(() => {
   windFields.clear();
@@ -94,16 +98,18 @@ export function windArea(): Area {
   const area = viewArea();
   return shownLayer() === 'speed' ? area : { ...area, step: gridStep(viewScale(), WINDS) };
 }
-function windField(t: number, area = windArea()): Reading<WindField> {
-  const reading = windFields.of(`${heightKey()}|${t}|${keyOf(area)}`, () =>
-    viewFeed().wind(S.map.height, msOf(t), area.box, chosen(), area.step)
-  );
+function windField(t: number, area = windArea(), warm = false): WindReading {
+  const read = () => viewFeed().wind(S.map.height, msOf(t), area.box, chosen(), area.step, !warm && !!scrubAxis());
+  const reading = warm ? read() : windFields.of(`${heightKey()}|${t}|${keyOf(area)}`, read);
   /* A map-only redraw can reuse the reading without calling the live sampler, even after expiry. */
   const expires = valueOf(reading)?.expiresAtMs;
   return expires !== undefined && expires <= Date.now() ? blank('failed') : reading;
 }
-export const fieldAt = (id: FieldId, t: number, area = viewArea()): Reading<Field> =>
-  fields.of(`${id}|${t}|${keyOf(area)}`, () => viewFeed().field(id, msOf(t), area.box, chosen(), area.step));
+export function fieldAt(id: FieldId, t: number, area = viewArea(), warm = false): Reading<Field> {
+  const read = () =>
+    viewFeed().field(id, msOf(t), area.box, chosen(), area.step, !warm && !!scrubAxis() && id === activeField());
+  return warm ? read() : fields.of(`${id}|${t}|${keyOf(area)}`, read);
+}
 
 type At<V> = (x: number, y: number) => V | null | undefined;
 type WindAt = At<readonly [east: number, north: number]>;
@@ -126,7 +132,26 @@ export function layerAt(id: Values, t: number, area = viewArea()): Reading<Layer
     return fields.of(`xc|${xcKey()}|${t}|${keyOf(area)}`, () =>
       viewFeed().xc(S.xc, msOf(t), area.box, chosen(), xcDayAt(t))
     );
-  return fieldAt(id === 'top' && S.above ? 'rise' : id, t, area);
+  return fieldAt(resolved(id), t, area);
+}
+const resolved = (id: FieldId): FieldId => (id === 'top' && S.above ? 'rise' : id);
+function activeField() {
+  const id = shownLayer();
+  return id && id !== 'speed' && id !== 'xc' && id !== 'ridge' ? resolved(id) : null;
+}
+/** Only the colour and drawn wind travel ahead of the thumb. A hidden read must never populate the visible draw memo. */
+export function scrubReadings(t: number, warm: boolean): readonly Reading<Field | WindField>[] {
+  const id = activeField();
+  const readings: Reading<Field | WindField>[] = [];
+  if (id) readings.push(fieldAt(id, t, viewArea(), warm));
+  if (isWindShown()) readings.push(windField(t, windArea(), warm));
+  return readings;
+}
+/** Wind and colour must fall back to the same selected hour if either blend is incomplete. */
+export function scrubPair(t: number) {
+  const start = Math.floor(t);
+  const reads = scrubReadings(start, false);
+  return t === start ? reads : reads.concat(scrubReadings(start + 1, false));
 }
 /** The scale of `vertical` stays the one of the last field while another hour loads, m/s. */
 let strongest = 1;
@@ -141,32 +166,40 @@ export function scalesOf(
 }
 /** The values of a layer at the current time, or why it has none. */
 export const layerReading = (id: Colour): Reading<Field> => layerAt(id, id === 'xc' ? xcHour() : mapHour());
-export const windReading = (t = mapHour()): Reading<WindField> => windField(t);
+export const windReading = (t = mapHour()): WindReading => windField(t);
 export const linesReading = (id: LineId, t = mapHour()): Reading<Lines> =>
   viewFeed().lines(id, fullHour(t), viewBox(), chosen());
 
+/** Never round into the other hour's mask or surface flag before the midpoint. */
+export function blendShare(fraction: number, steps: number): number {
+  const rounded = Math.round(fraction * steps) / steps;
+  return rounded === 0.5 && fraction < rounded ? fraction : rounded;
+}
 /** Steps between two hours. */
 const STEPS = 50;
 type Hourly<V> = (hour: number) => Reading<{ readonly at: At<V> } & AtSurface>;
-/** While dragging, a complete selected hour can stand alone until the earlier hour loads. */
+/** During a drag ask for both endpoints immediately. A missing selection must never show the preceding hour. */
 export function readPair<T>(hour: number, share: number, read: (hour: number) => Reading<T>) {
   const reading = read(hour);
-  if (reading.state === 'loading' && S.scrub && share >= 0.5 && mapHour() === hour + 1) {
-    const selected = read(hour + 1);
-    if (selected.state !== 'loading') {
-      const from = valueOf(whole(selected));
-      return { hour: hour + 1, from, to: null, blank: !from };
-    }
-  }
   const from = valueOf(reading);
-  const to = from && share ? valueOf(read(hour + 1)) : null;
-  return { hour, from, to, blank: reading.state === 'blank' };
+  const next = share && (from || S.scrub) ? read(hour + 1) : null;
+  const to = next && valueOf(next);
+  if (S.scrub && next && (!from || !to || scrubPair(mapMoment()).some(lackOf))) {
+    const selected = Math.round(mapMoment());
+    const at = selected === hour ? reading : next;
+    // Wait for parts still loading. A part that failed leaves the rest drawn, as at rest.
+    const lack = lackOf(at);
+    const waiting = lack?.state === 'loading' || (lack?.state === 'blank' && lack.why === 'preparing');
+    const shown = reading.state === 'blank' || waiting ? null : valueOf(at);
+    return { hour: selected, from: shown, to: null };
+  }
+  return { hour, from, to };
 }
 /** The full hour before the current moment, and the share of the next one, in steps. */
 function momentOf(): readonly [hour: number, share: number] {
   const t = mapMoment();
   const hour = Math.floor(t);
-  return [hour, Math.round((t - hour) * STEPS) / STEPS];
+  return [hour, blendShare(t - hour, STEPS)];
 }
 /**
  * The values at the current moment, between those of two hours. Where one of them has none, or only one is the wind at the surface, the nearest
@@ -228,8 +261,8 @@ export function valueReader(id: Colour): ValueAt | null {
 /** Where the wind of the map at the current moment is the one at the surface. */
 export function surfaceNow(): (x: number, y: number) => boolean {
   const [hour, share] = momentOf();
-  /* the hour whose level counts between two, as in atMoment; while the next one loads the map has the one before it */
-  const wind = (share < 0.5 ? null : valueOf(windReading(hour + 1))) ?? valueOf(windReading(hour));
+  const { from, to } = readPair(hour, share, windReading);
+  const wind = share >= 0.5 && to ? to : from;
   return wind?.isAtSurface ?? (() => S.map.height.kind === 'surface');
 }
 /** The speed of the wind of the map at a place, m/s, and whether it is the one at the surface. */

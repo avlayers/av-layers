@@ -24,6 +24,7 @@ export {
   moveHours,
   paceHours,
   pickDay,
+  scrubAxis,
   scrubTo,
   shownHour,
   startScrub,

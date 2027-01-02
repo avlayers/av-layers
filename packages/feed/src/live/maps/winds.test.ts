@@ -1,12 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { deferred } from '~tests/client-fetch';
 import type { LiftMosaic } from '@av/client';
 import { STATUS_NO_LIFT, STATUS_UNAVAILABLE } from '@av/contracts/layers';
 import { CLOUD_CUMULUS, CLOUD_TIER_SHIFT, WIND_HEIGHTS, WIND_MSL_HEIGHTS } from '@av/contracts/wind-data';
 import type { Box } from '@av/pilot';
 import { answerOf, evenLift, evenly, mapSourceWith } from '../../../test/mapsource.ts';
 import { windHeight, type WindHeight } from '../../feed.ts';
-import { blank, lackOf, LOADING, valueOf } from '../../reading.ts';
+import { blank, valueOf } from '../../reading.ts';
 import { windAtHeight, windsOver, type Wind } from './winds.ts';
 
 beforeEach(() => {
@@ -31,68 +30,64 @@ describe('the wind on the map', () => {
     more: Parameters<typeof mapSourceWith>[0] = {}
   ): Promise<Wind | null | undefined> => {
     const { maps } = mapSourceWith({ wind: slanted, ...more });
-    const answer = await answerOf(() => windAtHeight(maps, height, 0, BOX, CHOICE, 0));
+    const answer = await answerOf(() => windAtHeight(maps, height, 0, { box: BOX, step: 0 }, CHOICE));
     return valueOf(answer)?.at(X, Y);
   };
   it('at the surface is the one at 10 m', async () => {
     const wind = (height: unknown): Wind => (height === 'surface' ? [3, 1] : [9, 9]);
     expect(await at({ kind: 'surface' }, { wind })).toEqual([3, 1]);
   });
+  it('signals eligible native projections during loading only', () => {
+    const { maps, requests } = mapSourceWith({ wind: slanted });
+    const read = (height: WindHeight, step = 0) => windAtHeight(maps, height, 0, { box: BOX, step }, CHOICE);
+    expect(read({ kind: 'top' }).compact).toBe(true);
+    expect(read({ kind: 'surface' }).compact).toBe(true);
+    expect(read({ kind: 'surface' }, 1e6).compact).toBeUndefined();
+    expect(read({ kind: 'ground', metres: 100 }).compact).toBeUndefined();
+    Object.assign(valueOf(maps.viewAt(BOX, 0, CHOICE))!.frame.run, { isStored: true });
+    expect(read({ kind: 'surface' }).compact).toBeUndefined();
+    requests.dispose();
+  });
+  it('requests compact surface wind but keeps the full columns at other heights', async () => {
+    const { maps } = mapSourceWith({ wind: slanted });
+    const load = vi.spyOn(maps, 'winds');
+    for (const height of [{ kind: 'surface' }, { kind: 'ground', metres: 15 }, { kind: 'sea', metres: 2000 }] as const)
+      await answerOf(() => windAtHeight(maps, height, 0, { box: BOX, step: 0 }, CHOICE));
+    expect(load.mock.calls.map(([, request]) => request.compact)).toEqual([true, false, false]);
+  });
+  it.each(['native', 'coarse', 'nearest', 'missing'])(
+    'only uses compact TOL with native bilinear lift (%s)',
+    async kind => {
+      const lift = kind === 'missing' ? null : { ...evenLift(2400, 1200), stride: kind === 'coarse' ? 2 : 1 };
+      const { maps } = mapSourceWith({ wind: slanted, ground: 1200, lift });
+      const readLift = maps.lift;
+      if (kind === 'nearest')
+        maps.lift = async (...args) => {
+          const seen = await readLift(...args);
+          return seen && { ...seen, top: { ...seen.top, nearest: true } };
+        };
+      const readWind = maps.surfaceWinds;
+      const dispose = vi.fn();
+      const attempts: boolean[] = [];
+      maps.surfaceWinds = async (...args) => {
+        const compact = !!args[1].compact;
+        attempts.push(compact);
+        if (!compact) expect(dispose).toHaveBeenCalledOnce();
+        const sampler = await readWind(...args);
+        return sampler && Object.assign(sampler, { compact, dispose });
+      };
+      const result = await answerOf(() => windAtHeight(maps, { kind: 'top' }, 0, { box: BOX, step: 0 }, CHOICE));
+      expect(attempts).toEqual(kind === 'native' ? [true] : [true, false]);
+      expect(valueOf(result)?.compact).toBe(kind === 'native');
+    }
+  );
   it('carries the build expiry with cached winds', async () => {
     const { maps } = mapSourceWith({ wind: slanted });
     const expiresAtMs = Date.now() + 60_000;
     Object.assign(valueOf(maps.viewAt(BOX, 0, CHOICE))!.frame.run.build, { expiresAtMs });
-    const read = () => windAtHeight(maps, { kind: 'surface' }, 0, BOX, CHOICE, 0);
+    const read = () => windAtHeight(maps, { kind: 'surface' }, 0, { box: BOX, step: 0 }, CHOICE);
     expect(valueOf(await answerOf(read))?.expiresAtMs).toBe(expiresAtMs);
   });
-  it.each(['ready', 'failed', 'forgotten'])(
-    'shows the selected wind while the pan margin loads (%s)',
-    async outcome => {
-      const { maps, requests, held } = mapSourceWith({ wind: slanted });
-      const later = deferred();
-      const winds = maps.winds;
-      maps.winds = async (...how) => {
-        const made = await winds(...how);
-        const { screen } = how[1];
-        if (screen) screen.fill();
-        else if (held.taken === 3) await later.promise;
-        return made;
-      };
-      const start = await answerOf(() =>
-        windAtHeight(maps, { kind: 'surface' }, 0, [191000, 129000, 192000, 130000], CHOICE, 0)
-      );
-      expect(lackOf(start)).toBeNull();
-      expect(held.taken).toBe(1);
-      const read = () => windAtHeight(maps, { kind: 'surface' }, 0, BOX, CHOICE, 0);
-      const first = await answerOf(read);
-      expect(valueOf(first)?.at(X, Y)).toEqual([1, 0]);
-      expect(lackOf(first)).toEqual(LOADING);
-      expect(held).toEqual({ taken: 3, back: 0 });
-      if (outcome === 'forgotten') {
-        const [, [key]] = requests.held('wind');
-        requests.forget('wind', key);
-      }
-      if (outcome === 'failed') later.reject(new Error('offline'));
-      else later.resolve();
-      await vi.advanceTimersByTimeAsync(1);
-      if (outcome === 'forgotten') {
-        expect(requests.held('wind')).toHaveLength(1);
-      } else {
-        if (outcome === 'failed') {
-          expect(lackOf(read())).toEqual(blank('failed'));
-          expect(valueOf(read())).toBe(valueOf(first));
-          requests.retry();
-        }
-        const last = await answerOf(read);
-        expect(lackOf(last)).toBeNull();
-        expect(valueOf(last)?.at(X, Y)).toEqual([1, 0]);
-        expect(valueOf(last)).not.toBe(valueOf(first));
-        expect(held.back).toBe(held.taken - 2);
-      }
-      requests.dispose();
-      expect(held.back).toBe(held.taken);
-    }
-  );
   it('is found at the top of the lift, or at the cloud base below it', async () => {
     const [height, ground] = [{ kind: 'top' }, 1200] as const;
     const lift = evenLift(2400, 1200);
@@ -115,7 +110,9 @@ describe('the wind on the map', () => {
   it('at the top of the lift is the one at the surface without lift, and not known if the lift is not', async () => {
     const over = async (lift: LiftMosaic) => {
       const { maps } = mapSourceWith({ wind: slanted, ground: 1200, lift });
-      const field = valueOf(await answerOf(() => windAtHeight(maps, { kind: 'top' }, 0, BOX, CHOICE, 0)))!;
+      const field = valueOf(
+        await answerOf(() => windAtHeight(maps, { kind: 'top' }, 0, { box: BOX, step: 0 }, CHOICE))
+      )!;
       return [field.at(X, Y), field.isAtSurface!(X, Y)];
     };
     expect(await over(evenLift(1200, 0, STATUS_NO_LIFT))).toEqual([[1, 0], true]);
@@ -124,8 +121,8 @@ describe('the wind on the map', () => {
   });
   it('is loaded at both served heights around it', async () => {
     const { maps, loadHeight } = mapSourceWith({ wind: slanted });
-    await answerOf(() => windAtHeight(maps, { kind: 'sea', metres: 2750 }, 0, BOX, CHOICE, 0));
-    await answerOf(() => windAtHeight(maps, { kind: 'ground', metres: 500 }, 0, BOX, CHOICE, 0));
+    await answerOf(() => windAtHeight(maps, { kind: 'sea', metres: 2750 }, 0, { box: BOX, step: 0 }, CHOICE));
+    await answerOf(() => windAtHeight(maps, { kind: 'ground', metres: 500 }, 0, { box: BOX, step: 0 }, CHOICE));
     expect(loadHeight.mock.calls.map(([height, , isAlone, datum]) => [height, isAlone, datum])).toEqual([
       [3000, false, 'msl']
     ]);
@@ -156,7 +153,7 @@ describe('the wind on the map', () => {
   it('above the sea knows above which height it has a value: closer to a served one above the ground', async () => {
     const floorOver = async (height: WindHeight, ground?: number) => {
       const { maps } = mapSourceWith({ wind: slanted, ...(ground !== undefined && { ground }) });
-      return valueOf(await answerOf(() => windAtHeight(maps, height, 0, BOX, CHOICE, 0)))?.floor?.(X, Y);
+      return valueOf(await answerOf(() => windAtHeight(maps, height, 0, { box: BOX, step: 0 }, CHOICE)))?.floor?.(X, Y);
     };
     const sea = { kind: 'sea', metres: 1500 } as const;
     const floors = [];
@@ -170,7 +167,7 @@ describe('the wind on the map', () => {
     const failing: typeof winds = async (...how) =>
       Object.assign((await winds(...how))!, { warmTerrain: () => Promise.reject(new Error('offline')) });
     const answer = await answerOf(() =>
-      windAtHeight({ ...maps, winds: failing }, { kind: 'sea', metres: 2000 }, 0, BOX, CHOICE, 0)
+      windAtHeight({ ...maps, winds: failing }, { kind: 'sea', metres: 2000 }, 0, { box: BOX, step: 0 }, CHOICE)
     );
     expect(valueOf(answer)?.at(X, Y)).toEqual([2, 0]);
   });
@@ -183,7 +180,7 @@ describe('the wind on the map', () => {
   });
   it('fails if the run has none, and releases its memory', async () => {
     const none = mapSourceWith({ wind: () => [1, 1], state: 'unavailable' });
-    const answer = await answerOf(() => windAtHeight(none.maps, { kind: 'surface' }, 0, BOX, CHOICE, 0));
+    const answer = await answerOf(() => windAtHeight(none.maps, { kind: 'surface' }, 0, { box: BOX, step: 0 }, CHOICE));
     expect([answer, none.held]).toEqual([blank('failed'), { taken: 1, back: 1 }]);
   });
 });

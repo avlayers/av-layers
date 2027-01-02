@@ -3,7 +3,6 @@ import { Stage, type Ground, type Photo } from '@av/map';
 import {
   act,
   actText,
-  dayOf,
   define,
   isStill,
   leaveSections,
@@ -13,16 +12,15 @@ import {
   render,
   S,
   sameView,
-  shownLayer
+  scrubAxis
 } from '@av/state';
 import type { LandTheme } from '@av/tokens';
 import { covered, leavesNoMap, onCover, type Cover } from '../parts/pane/index.ts';
 import { handOver, setScreen } from './camera.ts';
-import { xcKey } from './fields.ts';
 import { landNow } from '../paint/look.ts';
 import { photoNow } from './photo.ts';
 import { paint, publishView } from './scene.ts';
-import { mapHour, openTool, pickerCoversTool, tapFor } from './tools.ts';
+import { mapMoment, openTool, pickerCoversTool, tapFor } from './tools.ts';
 
 type CreateGround = (look: LandTheme) => Promise<Ground>;
 let createGround: CreateGround | null = null;
@@ -95,7 +93,7 @@ function create(): Stage {
   setScreen(made);
   onCover(follow);
   onBeat(place => {
-    if (place === 'map') made.redraw();
+    if (place === 'map') redraw(made);
   });
   void createGround?.(landNow()).then(ground => {
     made.use(ground);
@@ -107,8 +105,14 @@ function create(): Stage {
 
 /** The look of the land, which also changes when its pictures do. */
 let shown: { readonly land: LandTheme; readonly photo: Photo | null } | null = null;
-/** When this changes, the coloured layer cross-fades. */
-let shownColours = '';
+/** Follow a change of time in the frame that moves the bar. */
+let shownAt: number | undefined;
+function redraw(map: Stage, finish?: () => void): void {
+  const at = mapMoment();
+  const immediate = !!scrubAxis() || (!S.play && shownAt !== undefined && shownAt !== at);
+  shownAt = at;
+  map.redraw(finish, immediate);
+}
 /** Runs after every render of the page. */
 export function syncMap(finish: () => void): void {
   if (!stage) return finish();
@@ -118,11 +122,7 @@ export function syncMap(finish: () => void): void {
     shown = { land, photo };
     stage.land?.look(land, photo);
   }
-  const layer = shownLayer();
-  const now = [layer, layer === 'xc' ? xcKey() : '', S.model, dayOf(mapHour())].join();
-  if (shownColours && now !== shownColours && !S.scrub && !S.play) stage.crossFade('colours');
-  shownColours = now;
-  stage.redraw(finish);
+  redraw(stage, finish);
 }
 
 /** Attach the document's live map when the map host mounts. */

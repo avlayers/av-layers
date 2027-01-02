@@ -125,7 +125,7 @@ export function mapScrub(wait: number, notify: () => void) {
     },
     /** Only a cold visible map read needs a redraw on a stationary hold. */
     admit<T>(found: Entry | undefined, visible: boolean, now: number, options: ReadOptions<T>) {
-      if (found || !visible || !options.blend) return options;
+      if (found || !visible || !options.blend || options.wait === 0) return options;
       if (this.released) return { ...options, wait: 0 };
       if (now >= readyAt) return options;
       wake ??= setTimeout(() => {
@@ -136,6 +136,12 @@ export function mapScrub(wait: number, notify: () => void) {
     },
     cancel
   };
+}
+
+/* A recent selection can finish, but never retry or reload it to retain it. */
+export function keepLoading<T>(held: Entry | undefined, pass: number, now: number): Reading<T> {
+  if (held?.running) [held.keptPass, held.keptAt] = [pass, now];
+  return (held?.reading as Reading<T> | undefined) ?? LOADING;
 }
 
 /** Grace against trimming, ms. Hidden answers still yield to memory pressure. */

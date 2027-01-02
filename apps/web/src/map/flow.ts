@@ -1,11 +1,10 @@
 /** Wind on the map as moving trails. */
 import { clamp } from '@av/air/math';
 import { Flow, type Rect, type Stage } from '@av/map';
-import { dataVersion, isStill, nextFrame, S } from '@av/state';
+import { dataVersion, dayOf, isStill, nextFrame, S } from '@av/state';
 import type { MapStyle } from '@av/tokens';
 import { isMapHidden } from '../parts/pane/index.ts';
-import { heightKey, windNow, windReading } from './fields.ts';
-import { createStay } from './stay.ts';
+import { heightKey, windNow } from './fields.ts';
 import { mapMoment } from './tools.ts';
 
 /** Pixels between two samples of the wind. */
@@ -19,7 +18,7 @@ interface Seen {
   readonly x: number;
   readonly y: number;
   readonly k: number;
-  readonly wind: WindAt | null;
+  readonly wind: WindAt;
   readonly key: string;
 }
 let flow: Flow | null = null;
@@ -46,12 +45,7 @@ function tick(c: CanvasRenderingContext2D, now: number): void {
   }
   cancel = nextFrame(next => tick(c, next));
 }
-/** The trails of another hour or height stay for a moment while the wind loads. */
-const stay = createStay();
-const mayStay = (stage: Stage): boolean =>
-  !!flow && isWanted() && windReading().state === 'loading' && stay.mayGoOn(() => stage.redraw());
 function stop(): void {
-  stay.end();
   cancel?.();
   cancel = null;
   flow = null;
@@ -131,7 +125,7 @@ function drawStill(stage: Stage, trails: Flow, wind: WindAt, now: Seen): void {
 }
 export function drawFlow(stage: Stage, style: MapStyle): void {
   const wind = isWanted() ? windNow(stage) : null;
-  if (!stage.size.w || !(wind || mayStay(stage))) {
+  if (!stage.size.w || !wind) {
     stop();
     stage.clear('flow');
     return;
@@ -140,25 +134,28 @@ export function drawFlow(stage: Stage, style: MapStyle): void {
   /* Measuring the stage when the land arrives also erases a still picture of this same view. */
   if (stage.isBlank('flow')) seen = null;
   const [x, y] = stage.at(0, 0);
+  const time = mapMoment();
   const now: Seen = {
     x,
     y,
     k: stage.view.k,
     wind,
-    key: wind && isStill() ? [heightKey(), mapMoment(), S.model, dataVersion()].join() : ''
+    key: [heightKey(), S.play && !isStill() ? dayOf(time) : time, S.model, dataVersion()].join()
   };
   const isMoved = follow(stage, flow, now);
-  if (isStill()) {
-    if (wind) drawStill(stage, flow, wind, now);
-  } else {
-    if (wind && (isMoved || seen?.wind !== wind || kept)) flow.setGrid(gridOf(stage, wind));
+  if (isStill()) drawStill(stage, flow, wind, now);
+  else {
+    const changed = seen?.wind !== wind;
+    if (isMoved || changed || kept) flow.setGrid(gridOf(stage, wind));
+    /* Show the new vectors in this draw, even between animation steps. A pan can keep the overlapping trails. */
+    const fresh = !!kept || stage.isBlank('flow') || (changed && seen?.key !== now.key);
     kept = null;
-    if (wind && !isCovered()) {
-      /* A zoom marks the sheet blank even while the animation holds its context. */
+    if (fresh) stage.clear('flow');
+    if (!isCovered()) {
       const c = stage.sheet('flow');
+      if (fresh) flow.step(c, 0);
       cancel ??= nextFrame(at => tick(c, at));
     }
   }
-  if (wind) stay.end();
   seen = now;
 }

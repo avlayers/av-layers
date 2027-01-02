@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { modelPointerSchema, storedModelPointerSchema, type ManifestV5 } from '@av/contracts';
 import { STATUS_OUTSIDE } from '@av/contracts/layers';
-import { FINE_CELL, FINE_CELL_OUTPUT, WIND_FINE_TILE_SIZE, windFrameLayout, frameLayoutSchema, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, WIND_FINE_CELL_BYTES, WIND_FRAME_VERSION, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES } from '@av/contracts/wind-data';
+import { decodePackedWindChunk } from '@av/records/wind';
+import { WIND_HEADER_BYTES, WIND_VECTOR_BYTES, windColumnBytes, FINE_CELL, FINE_CELL_OUTPUT, WIND_FINE_TILE_SIZE, windFrameLayout, frameLayoutSchema, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, WIND_FINE_CELL_BYTES, WIND_FRAME_VERSION, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES } from '@av/contracts/wind-data';
 import { OFFLINE_PRODUCT } from '@av/contracts/fixture-product';
 import { createApp } from '../src/index';
 import * as windData from '../src/wind-data';
@@ -387,6 +388,50 @@ it('fails numeric requests closed when the limiter or client IP is unavailable',
   expect((await call({ 'cf-connecting-ip': '192.0.2.1' }, { ...env, NUMERIC_RATE_LIMITER: { limit: vi.fn(async () => { throw new Error('private'); }) } })).status).toBe(503);
 });
 
+it('verifies and budgets the original wind and fine data before serving compact singles or mixed packs', async () => {
+  const callFrom = (store: Store) => {
+    const { get, app, runs } = serving(store);
+    const env = workerEnv({ get }, { NUMERIC_RATE_LIMITER: limiter(), AV_RESPONSE_CACHE: 'off' });
+    return (suffix: string) => app.fetch(apiRequest(`${runs}/data/${firstFrame()}/${suffix}`, {}, { ip: '192.0.2.10' }), env, ctx);
+  };
+  const store = bucket(), call = callFrom(store);
+  const [full, surface, tol] = await Promise.all(['wind/0', 'wind-surface/0', 'wind-tol/0'].map(call));
+  for (const result of [full, surface, tol]) {
+    expect(result.status).toBe(200);
+    expect(result.headers.get('content-encoding')).toBe('gzip');
+  }
+  expect(new Set([full, surface, tol].map(r => r.headers.get('etag'))).size).toBe(3);
+  const raw = new Uint8Array(await full.arrayBuffer()), low = new Uint8Array(await surface.arrayBuffer()), top = new Uint8Array(await tol.arrayBuffer());
+  const { count, levels } = decodePackedWindChunk(raw);
+  expect(decodePackedWindChunk(low, true).count).toBe(count);
+  expect(decodePackedWindChunk(top)).toMatchObject({ count, levels });
+  for (let i = 0; i < count; i++) {
+    const start = WIND_HEADER_BYTES + i * windColumnBytes(levels), offset = WIND_HEADER_BYTES + i * WIND_VECTOR_BYTES;
+    expect(low.subarray(offset, offset + WIND_VECTOR_BYTES)).toEqual(raw.subarray(start, start + WIND_VECTOR_BYTES));
+    expect(top.subarray(start, start + WIND_VECTOR_BYTES)).toEqual(raw.subarray(start, start + WIND_VECTOR_BYTES));
+  }
+  const clipped = await call('wind-tol-0012/0');
+  expect(clipped.status).toBe(200);
+  expect(clipped.headers.get('etag')).not.toBe(tol.headers.get('etag'));
+  const subset = new Uint8Array(await clipped.arrayBuffer());
+  expect(decodePackedWindChunk(subset)).toMatchObject({ count, levels });
+  expect(new Uint8Array(await (await call('pack?spans=wind-tol-0012:0')).arrayBuffer())).toEqual(subset);
+  for (const suffix of ['0303', '0321', '4011', '000']) expect((await call(`wind-tol-${suffix}/0`)).status).toBe(400);
+  const fine = new Uint8Array(await (await call('fine-top/0')).arrayBuffer());
+  store.reads.length = 0;
+  const mixed = await call('pack?spans=wind-surface:0,fine-top:0,wind-tol:0,wind:0,wind-surface:0');
+  expect(new Uint8Array(await mixed.arrayBuffer())).toEqual(Uint8Array.from([...low, ...fine, ...top, ...raw, ...low]));
+  expect(rangeReads(store).filter(read => read.key.endsWith('fine-0.bin'))).toHaveLength(1);
+  for (const kind of ['wind-surface', 'wind-tol']) {
+    expect((await callFrom(bucket('wind-0.bin'))(`${kind}/0`)).status).toBe(503);
+    const source = bucket();
+    await expect(windData.windPack(source.bucket, local.manifest, entry(), firstFrame(), [{ kind: 'wind', name: kind, start: 0, count: 1 }],
+      raw.length + (kind === 'wind-tol' ? WIND_FINE_TILE_SIZE ** 2 * WIND_FINE_CELL_BYTES : 0) - 1, ctx, signal)).rejects.toMatchObject({ status: 400 });
+    expect(rangeReads(source)).toHaveLength(0);
+  }
+  expect((await callFrom(bucket('fine-0.bin'))('wind-tol/0')).status).toBe(503);
+});
+
 it('sets edge cache revalidation on frame descriptors and validates multi-tile chunk spans', async () => {
   const { get, app, runs } = serving(), base = `${runs}/data/${firstFrame()}`;
   const env = workerEnv({ get }, { NUMERIC_RATE_LIMITER: limiter(), AV_RESPONSE_CACHE: 'off' });
@@ -561,6 +606,19 @@ it('serves bounded frame packs with exact range reads and handles checksum failu
   expect(new Uint8Array(await fallbackRes.arrayBuffer())).toEqual(parts[5]!);
   expect(missing.get.mock.calls.filter(([, options]) => Boolean(options?.range))).toHaveLength(1);
 });
+it('overlaps both cold TOL ranges with their indexes and waits for both digests', async () => {
+  const store = bucket(), held = gate();
+  const shared = through(store, (object, key) => key.endsWith('.idx') ? heldBody(object, held.released) : object);
+  let finished = false;
+  const pending = windData.windPack(shared, local.manifest, entry(), firstFrame(), [{ kind: 'wind', name: 'wind-tol', start: 0, count: 1 }],
+    512 * 1024, ctx, signal).then(result => { finished = true; return result; });
+  try {
+    await waitFor(() => expect(rangeReads(store)).toHaveLength(2));
+    expect(finished).toBe(false);
+  } finally { held.release(); }
+  expect(decodePackedWindChunk(await pending).count).toBeGreaterThan(0);
+});
+
 it('overlaps the native wind index with its range and waits for both before returning bytes', async () => {
   const store = bucket(), held = gate(), canceled = new AbortController();
   const shared = through(store, (object, key) => key.endsWith('wind-0.idx') ? heldBody(object, held.released) : object);

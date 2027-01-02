@@ -5,11 +5,10 @@
 import { isCovering, paintGrid, placesOver, sampleGrid, type Places, type Stage, type ValueGrid } from '@av/map';
 import type { Box } from '@av/pilot';
 import { Cache } from '@av/air/cache';
-import { dayOf, S, viewArea, type Area } from '@av/state';
+import { viewArea, type Area } from '@av/state';
 import type { Scale } from '@av/tokens';
-import { heightKey, layerAt, readPair, scalesOf, xcHour, xcKey, type LayerField } from './fields.ts';
+import { blendShare, layerAt, readPair, scalesOf, xcHour, type LayerField } from './fields.ts';
 import { toned, type Colour } from './layers.ts';
-import { createStay } from './stay.ts';
 import { mapMoment } from './tools.ts';
 
 /** Painted pixels for each sample, and the margin of the grid around the view, px. */
@@ -24,12 +23,6 @@ interface Sampling {
   readonly grid: ValueGrid;
   /** The values by scale: that of the legend, and at the top of the lift also the one for wind at the surface. Their colours do not mix. */
   readonly parts: readonly Float32Array[];
-}
-/** The samples on the map. The hour and the view can be older than the requested ones. */
-interface Sampled extends Sampling {
-  /** Layer, height and model. */
-  readonly kind: string;
-  readonly hour: number;
 }
 /** A picture and the area of the map it covers. Each picture is another object. */
 interface Drawn {
@@ -49,7 +42,6 @@ interface Canvas {
   readonly needed: Box;
   readonly sampled: Box;
   readonly isDark?: boolean;
-  redraw(): void;
 }
 /** The samples of fields at some places, in the units of the colour scale. */
 interface Samples {
@@ -102,22 +94,16 @@ function createColours() {
   const drawings = new Cache<'last', Drawn>(1);
   let picture: HTMLCanvasElement | null = null;
   let samples: Samples | null = null;
-  let shown: Sampled | null = null;
-  const stay = createStay();
 
   function samplesOn({ area: { step }, needed, sampled }: Canvas): Samples {
     if (samples?.places.step !== step || !isCovering(samples.places, needed))
       samples = samplesAt(placesOver(sampled, step), samples);
     return samples;
   }
-  function isOutdated(shownHour: number, hour: number, redraw: () => void): boolean {
-    if (shownHour !== hour) return dayOf(shownHour) !== dayOf(hour) || !stay.mayGoOn(redraw);
-    stay.end();
-    return false;
-  }
   function paint(
     id: Colour,
-    { hour, grid, parts }: Sampled,
+    hour: number,
+    { grid, parts }: Sampling,
     next: Sampling | null,
     share: number,
     isDark?: boolean
@@ -141,24 +127,18 @@ function createColours() {
       return { at: next ? hour + share : hour, grid, picture, x: grid.x0, y: grid.y0, w: w * pixel, h: h * pixel };
     };
     const looks = scales.map(({ steps, colors }) => `${steps}|${colors}`);
-    return drawings.of('last', make, [grid, next, next && share, ...looks]);
+    return drawings.of('last', make, [hour, grid, next, next && share, ...looks]);
   }
   /** The colours of a layer at the current time; null without values. */
   return (id: Colour, canvas: Canvas): Drawn | null => {
     const isXc = id === 'xc';
     const t = mapMoment();
     const start = isXc ? xcHour() : Math.floor(t);
-    const share = isXc ? 0 : Math.round((t - start) * BLENDS) / BLENDS;
-    const kind = `${isXc ? `xc|${xcKey()}` : `${id}|${S.above}|${heightKey()}`}|${S.model}`;
-    const { hour, from, to, blank } = readPair(start, share, h => layerAt(id, h, canvas.area));
-    if (from) shown = { kind, hour, ...samplesOn(canvas).of(id, from) };
-    else if (blank || shown?.kind !== kind) shown = null;
-    if (!shown || isOutdated(shown.hour, hour, canvas.redraw)) {
-      stay.end();
-      shown = null;
-      return null;
-    }
-    return paint(id, shown, to && samplesOn(canvas).of(id, to), share, canvas.isDark);
+    const share = isXc ? 0 : blendShare(t - start, BLENDS);
+    const { hour, from, to } = readPair(start, share, h => layerAt(id, h, canvas.area));
+    if (!from) return null;
+    const { of } = samplesOn(canvas);
+    return paint(id, hour, of(id, from), to && of(id, to), share, canvas.isDark);
   };
 }
 const coloursOfMap = createColours();
@@ -168,7 +148,7 @@ export const drawnColours = (): Drawn | null => last;
 export function drawColours(stage: Stage, id: Colour): void {
   const needed = stage.bounds();
   const sampled = stage.bounds(MARGIN);
-  last = coloursOfMap(id, { area: viewArea(), needed, sampled, redraw: () => stage.redraw() });
+  last = coloursOfMap(id, { area: viewArea(), needed, sampled });
   if (!last) return;
   const { picture, x, y, w, h } = last;
   const { k } = stage.view;

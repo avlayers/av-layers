@@ -5,11 +5,12 @@ import { LOADING } from './reading.ts';
 
 const wait = () => LOADING;
 /** Of a feed that loads nothing: draws and reads ahead are plain reads. */
-export const LOADS_NOTHING: Pick<Feed, 'beginDraw' | 'endDraw' | 'ahead' | 'aheadLost' | 'canCompare'> = {
+export const LOADS_NOTHING: Pick<Feed, 'beginDraw' | 'endDraw' | 'ahead' | 'aheadLost' | 'canCompare' | 'canPrime'> = {
   beginDraw() {},
   endDraw() {},
   ahead: read => read(),
   canCompare: true,
+  canPrime: true,
   aheadLost: { any: 0, room: 0 }
 };
 export const waitingFeed = (): Feed => ({

@@ -1,12 +1,13 @@
 /** Chart drags, the time bar and sliders. */
 import { describe, expect, it, vi } from 'vitest';
-import { dayOf, define, defineLazy, hourOf, S, shownT, toast, type CommandName } from '@av/state/testing';
+import { dayOf, define, defineLazy, hourOf, S, scrubAxis, shownT, toast, type CommandName } from '@av/state/testing';
 import { heightAt } from '@av/charts';
 import { rests } from '../src/parts/pane/index.ts';
 import { viewOf } from '../src/paint/view.ts';
 import { fillScreen, finger, pointer } from './hand.ts';
 import {
   barsNow,
+  changed,
   DESKTOP,
   find,
   findAll,
@@ -19,7 +20,8 @@ import {
   root,
   settle,
   tap,
-  textOf
+  textOf,
+  use
 } from './app.ts';
 
 fillScreen();
@@ -199,6 +201,28 @@ describe('the time bar', () => {
       pointer(bar, 'pointercancel', 365, 820);
       await settle();
       expect([S.t, S.message], name).toEqual([NOON, null]);
+    }
+  });
+  it.each(['blur', 'lostpointercapture', 'hidden', 'feed'])('ends time ownership on %s', async reason => {
+    await open();
+    for (const name of ['days:main', 'bar:main']) {
+      const bar = find(`[data-slide="${name}"]`);
+      const hand = finger(bar).down(140, 820).to(365, 820);
+      await settle();
+      expect(scrubAxis()).toBe(name === 'days:main' ? 'day' : 'hour');
+      pointer(bar, 'lostpointercapture', 365, 820, { pointerId: 2 });
+      expect(scrubAxis()).not.toBeNull();
+      if (reason === 'blur') window.dispatchEvent(new Event('blur'));
+      if (reason === 'lostpointercapture') pointer(bar, reason, 365, 820);
+      if (reason === 'feed') use(changed({}));
+      if (reason === 'hidden') {
+        const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+        document.dispatchEvent(new Event('visibilitychange'));
+        hidden.mockRestore();
+      }
+      await settle();
+      hand.to(90, 820).up();
+      expect([scrubAxis(), S.t]).toEqual([null, NOON]);
     }
   });
   it('cancels the hour without undoing another window’s saved places or a new map setting', async () => {

@@ -167,6 +167,7 @@ export function WeekLine() {
       <PlayButton size="lg" />
       <div
         class="weekline-days"
+        data-scrub
         ref={ref}
         data-slide={`weekline:${w}`}
         data-explain="weekline"

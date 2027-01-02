@@ -92,6 +92,24 @@ it('repeats the selected hour on a new run when a neighbour shares its profile b
   expect(neighbour).not.toHaveBeenCalled();
 });
 
+it('finishes a passed slot without starting or retrying any other work', async () => {
+  const { calls, load } = byHand();
+  const read = (hour: number) => requests.read('wind', String(hour), load);
+  draw(() => [read(1), read(2)]);
+  await settle();
+  calls[1]!.fail();
+  await settle();
+  now = 4000;
+  draw(() => requests.ahead(() => [1, 2, 3].map(read), 2, 'keep'));
+  await settle();
+  expect(calls).toHaveLength(2);
+  expect(requests.known('wind', '3')).toBeNull();
+  expect(calls[0]!.signal.aborted).toBe(false);
+  calls[0]!.done(7);
+  await settle();
+  now++;
+  expect(draw(() => read(1))).toEqual(ready(7));
+});
 it('keeps the next hour loading when Play stops and only look-ahead reads it', async () => {
   const { calls, load } = byHand();
   const read = () => requests.read('wind', 'next', load);

@@ -86,13 +86,21 @@ export function cancelHold(): void {
 export function leaveHold(event: PointerEvent): void {
   if (isMouse(event)) cancelHold();
 }
-/** A movement cancels the hold of a finger. A visible text stays, except over a mark that is dragged now. The mouse has to rest again. */
+/** After the tip appears, allow twice the usual slip before a horizontal drag takes over. */
 export function moveHold(event: PointerEvent): void {
   if (from?.pointerId !== event.pointerId) return;
   if (isSteady(from, event)) return;
   if (isMouse(event)) hover(event);
   else if (!isPressed) cancelHold();
-  else if ((from.target as Element).closest('[data-mark]')) hideTip();
+  else {
+    const at = from.target as Element;
+    if (at.closest('[data-mark]')) hideTip();
+    if (
+      at.closest('[data-scrub]') &&
+      Math.abs(event.clientX - from.clientX) > Math.max(2 * TAP_PX, Math.abs(event.clientY - from.clientY))
+    )
+      cancelHold();
+  }
 }
 /** Whether the touch is a hold, which changes nothing. */
 export const isHeld = (): boolean => isPressed;

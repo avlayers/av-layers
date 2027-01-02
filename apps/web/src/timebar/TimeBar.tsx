@@ -93,7 +93,7 @@ function Days({ rail, name }: RailProps & { readonly name: Name }) {
   const left = off * tabW;
   const dot = left + 3.5 + (offsetOf(mark) * (tabW - 7)) / dayHours().length;
   return (
-    <div class="days" data-slide={`days:${name}`} data-explain="days" role="tablist" aria-label="Day">
+    <div class="days" data-scrub data-slide={`days:${name}`} data-explain="days" role="tablist" aria-label="Day">
       <i class="open" style={{ '--x': `${f(left)}px`, '--w': `${f(tabW)}px` }} />
       {PAGES.map(i => (
         <DayTab key={first + i} day={first + i} open={i === rail.open} art={rail.pages.tab(i)} />
@@ -123,6 +123,7 @@ export function TimeBar({ name = 'main' }: { readonly name?: Name }) {
       <PlayButton />
       <div
         class="hours"
+        data-scrub
         data-slide={`bar:${name}`}
         data-explain="bar"
         {...asSlider({

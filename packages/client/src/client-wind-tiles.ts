@@ -8,7 +8,7 @@ export const MAX_CHUNKS = 64;
  * Stored tiles of `size` grid cells a side that cover `bounds` (plus `padding` cells), as logical
  * tile index and storage slot. Null when more than `maxChunks` tiles would be needed.
  */
-export function tileCellsForBounds(grid: Grid, bounds: GeographicBounds, size: number, padding = 2, mask?: TileMask, maxChunks = MAX_CHUNKS): Array<{ logical: number; slot: number }> | null {
+export function tileCellsForBounds(grid: Grid, bounds: GeographicBounds, size: number, padding = 2, mask?: TileMask, maxChunks = MAX_CHUNKS, quarters?: Map<number, string>): Array<{ logical: number; slot: number }> | null {
   const geometry = prepareGridGeometry(grid), [west, south, east, north] = bounds;
   const span = west <= east ? east - west : east + 360 - west;
   const w = Math.ceil(grid.width / size), h = Math.ceil(grid.height / size);
@@ -32,7 +32,8 @@ export function tileCellsForBounds(grid: Grid, bounds: GeographicBounds, size: n
   }
   if (!points.length) return [];
   const xs = points.map(p => p.x), ys = points.map(p => p.y), minX = Math.min(...xs), maxX = Math.max(...xs);
-  const y0 = Math.max(0, Math.floor((Math.min(...ys) - padding) / size)), y1 = Math.min(h - 1, Math.floor((Math.max(...ys) + padding) / size));
+  const minY = Math.min(...ys) - padding, maxY = Math.max(...ys) + padding;
+  const y0 = Math.max(0, Math.floor(minY / size)), y1 = Math.min(h - 1, Math.floor(maxY / size));
   const intervals: [number, number][] = grid.wrapLongitude && maxX - minX > grid.width / 2
     ? [[0, Math.max(...xs.filter(x => x < grid.width / 2)) + padding], [Math.min(...xs.filter(x => x >= grid.width / 2)) - padding, grid.width - 1]]
     : [[minX - padding, maxX + padding]];
@@ -40,11 +41,18 @@ export function tileCellsForBounds(grid: Grid, bounds: GeographicBounds, size: n
     if (s < 0) intervals.push([grid.width + s, grid.width - 1]);
     if (e >= grid.width) intervals.push([0, e - grid.width]);
   }
+  // Only the non-wrapping native TOL reader supplies this map. Snap the padded
+  // bilinear footprint outwards to fixed quarter-tile boundaries.
+  const quarter = (cell: number, tile: number) => Math.max(0, Math.min(3, Math.floor(4 * (cell / size - tile))));
   const result = new Map<number, number>();
   for (const [s, e] of intervals) {
     const x0 = Math.max(0, Math.floor(s / size)), x1 = Math.min(w - 1, Math.floor(e / size));
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       const logical = y * w + x, slot = mask ? mask.slot(logical) : logical;
+      if (quarters && slot >= 0) {
+        const key = [quarter(s, x), quarter(e, x), quarter(minY, y), quarter(maxY, y)].join('');
+        if (key !== '0303') quarters.set(slot, key);
+      }
       if (slot >= 0 && !result.has(slot) && result.set(slot, logical).size > maxChunks) return null;
     }
   }

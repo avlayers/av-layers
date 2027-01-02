@@ -67,8 +67,8 @@ describe('at the launches', () => {
       await settle();
       return speeds();
     };
-    /* the map steps in fiftieths of an hour: 0.495 is its half */
-    expect([await speedsAt(NOON + 0.48), await speedsAt(NOON + 0.495)]).toEqual([['60'], ['12']]);
+    expect(await speedsAt(NOON + 0.495)).toEqual(['60']);
+    expect(await speedsAt(NOON + 0.5)).toEqual(['12']);
   });
 });
 it('has the limits at launch in its picture where there is no lift', async () => {

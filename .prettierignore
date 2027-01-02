@@ -29,6 +29,7 @@
 !/scripts/web-live.ts
 !/scripts/web-smoke.ts
 !/scripts/web-speed.ts
+!/scripts/web-scrub.ts
 !/scripts/alps*
 !/scripts/fixtures
 /scripts/fixtures/*

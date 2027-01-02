@@ -67,6 +67,19 @@ it('shows only the canvases that have a drawing', () => {
     []
   ]);
 });
+it('joins a queued draw to this frame and finishes its reads exactly once', () => {
+  const paint = vi.fn();
+  const finish = vi.fn();
+  const { stage } = openMap({ paint });
+  stage.redraw(finish);
+  stage.redraw(undefined, true);
+  expect(paint).toHaveBeenCalledWith(stage, 'all');
+  expect(finish).toHaveBeenCalledOnce();
+  vi.advanceTimersByTime(20);
+  expect(paint).toHaveBeenCalledOnce();
+  expect(finish).toHaveBeenCalledOnce();
+});
+
 it('draws only the labels again for a pane beside the map, which stays in place', () => {
   const drawn: Parts[] = [];
   const { stage } = openMap({ paint: (_, parts) => void drawn.push(parts) });
