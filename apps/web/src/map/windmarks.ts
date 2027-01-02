@@ -18,7 +18,7 @@ export interface Barb {
 
 /** Keep the sampled vectors only for labels, which wait for launches and place names. */
 export function drawBarbs(stage: Stage, sheet: 'lines' | 'top', style: MapStyle): readonly Barb[] | undefined {
-  const wind = windNow();
+  const wind = windNow(stage);
   if (!wind) return;
   const c = stage.sheet(sheet);
   const isSouth = latLon([stage.view.x, stage.view.y]).lat < 0;

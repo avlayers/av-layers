@@ -47,7 +47,7 @@ const STYLE_PROPS = {
   message: 'Use CSS custom properties (--name) for values supplied by JSX.'
 };
 
-// v2 draws with class names and data attributes. Colours, sizes and weights are in @av/tokens and in the stylesheets (packages/tokens/README.md).
+// Drawings use class names and data attributes. Colours, sizes and weights are in @av/tokens and in the stylesheets (packages/tokens/README.md).
 const COLOUR = String.raw`#[0-9a-fA-F]{3,8}\b|\b(rgba?|hsla?|oklch)\(`;
 const DRAWING_STYLE = String.raw`(^|[\s"'])(fill|stroke|color|opacity|fill-opacity|stroke-[a-z]+|font-[a-z]+|letter-spacing|paint-order|stop-color|stop-opacity|style)=|var\(--`;
 const STYLE_RULES = ['Literal[value', 'TemplateElement[value.raw'].map(node => ({
@@ -55,15 +55,18 @@ const STYLE_RULES = ['Literal[value', 'TemplateElement[value.raw'].map(node => (
   message: 'Colours and styles belong in @av/tokens and the stylesheets.'
 }));
 
-// Size and complexity of v2 and its packages (docs/decisions/0014-two-front-ends.md).
+// v2 and its packages (docs/decisions/0014-two-front-ends.md).
 const V2 = ['apps/web/**/*.{ts,tsx}', `packages/{${V2_PACKAGES.flat().join(',')}}/**/*.{ts,tsx}`];
-const READABLE = {
+const SIZE = {
   complexity: ['error', 20],
-  eqeqeq: ['error', 'always', { null: 'ignore' }],
   'max-depth': ['error', 3],
   'max-lines': ['error', { max: 400, skipBlankLines: true, skipComments: true }],
   'max-lines-per-function': ['error', { max: 80, skipBlankLines: true, skipComments: true }],
-  'max-params': ['error', 6],
+  'max-params': ['error', 6]
+};
+const READABLE = {
+  ...SIZE,
+  eqeqeq: ['error', 'always', { null: 'ignore' }],
   'no-cond-assign': ['error', 'always'],
   'no-multi-assign': 'error',
   'no-nested-ternary': 'error',
@@ -128,7 +131,7 @@ export default tseslint.config(
   },
   {
     // `elements.ts` writes the attributes of all drawings.
-    files: ['{apps/web,packages/{ui,map,charts,air,sky,pilot,feed,sample,state}}/src/**/*.{ts,tsx}'],
+    files: ['{apps/{preview,web},packages/{ui,map,charts,air,sky,pilot,feed,sample,state}}/src/**/*.{ts,tsx}'],
     ignores: ['**/*.test.{ts,tsx}', 'packages/sky/src/elements.ts'],
     rules: { 'av/style-values': ['error', ...STYLE_RULES] }
   },
@@ -164,6 +167,14 @@ export default tseslint.config(
     }
   },
   { files: V2, rules: READABLE },
+  {
+    // v1 keeps what it has until it is deleted (docs/decisions/0014-two-front-ends.md). eslint-suppressions.json counts the reports of
+    // each file, and one more fails. A file or function already over a limit can still grow. `eslint . --prune-suppressions`
+    // takes off what a change removed.
+    files: ['{apps/preview,packages/route3d}/src/**/*.{ts,tsx}'],
+    ignores: ['**/*.test.{ts,tsx}'],
+    rules: SIZE
+  },
   {
     files: V2,
     languageOptions: { parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname } },

@@ -9,13 +9,13 @@ import { wholeDomainPlan, loadBundledFineCoverage, acquisitionSupport, nativeSpa
 import { admitWholeDomain, MAX_PACKED_COLUMN_BYTES, forecastShardGroups, wholeDomainCapacityInput } from './whole-domain/capacity.js';
 import { planWholeDomainGrid, sparseCoverageFromDense, sparseCoverageLookup, type ManifestV5, type RegularLatLonGrid, type SparseCoverage } from '@av/contracts';
 import { decodeLift, decodeTileMask, FIELD_CHUNK_BYTES, FIELD_ENCODINGS, FINE_CELL, fromBytePlanes, LIFT_OVERVIEW_CELL_BYTES, LIFT_VALUE_OFFSET, liftOverviewLayout, liftOverviewStrides, OVERVIEW_TERRAIN_CREST_SHIFT, OVERVIEW_TERRAIN_CREST_STEP_M, OVERVIEW_TERRAIN_FIELD,
-  WIND_FINE_CELL_BYTES, WIND_FRAME_VERSION, WIND_LIFT_MODE, WIND_MSL_HEIGHTS, WIND_OVERVIEW_CELLS, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES, overviewChunkId, overviewMode, overviewStatus, overviewU, overviewV, PRECIP_LIGHTNING, PRECIP_STORM, STAR_HAZARD_MISSING, windOverviewLayout, CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_LAND, CLOUD_MAYBE, CLOUD_SPREADS, CLOUD_TIER_SHIFT } from '@av/contracts/wind-data';
+  parseWindFrame, WIND_FINE_CELL_BYTES, WIND_FRAME_VERSION, WIND_LIFT_MODE, WIND_MSL_HEIGHTS, WIND_OVERVIEW_CELLS, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES, overviewChunkId, overviewMode, overviewStatus, overviewU, overviewV, PRECIP_LIGHTNING, PRECIP_STORM, STAR_HAZARD_MISSING, windOverviewLayout, CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_LAND, CLOUD_MAYBE, CLOUD_SPREADS, CLOUD_TIER_SHIFT } from '@av/contracts/wind-data';
 import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_CUMULUS } from '@av/contracts/layers';
 import type { NormalizedFrame } from '@av/forecast/inputs';
 import { useTempDirs } from '~tests/temp-dirs.js';
 import type { WholeDomainPrepared } from './whole-domain/prepare.js';
 import { BUILD_BUDGETS } from './capacity.js';
-import { aggregateLift, createWindDataWriter, estimateWindData, encodeFineTargets, localWindData } from './wind-data.js';
+import { aggregateLift, createWindDataWriter, estimateWindData, encodeFineTargets, localWindData, sharedWindLayoutBytes } from './wind-data.js';
 
 const temp = useTempDirs();
 const latlon = (width: number, height: number, more: Partial<RegularLatLonGrid> = {}): RegularLatLonGrid =>
@@ -68,6 +68,22 @@ async function expectReadBack(root: string, writer: ReturnType<typeof createWind
   const reference = await writer.finish();
   expect((await localWindData(root, manifest))!.reference).toEqual(reference);
 }
+
+it.each([0, 100])('shares a layout across changing winds only with identical terrain (change %i m)', async change => {
+  const root = await temp.dir('av-static-terrain-'), grid = latlon(2, 2), plan = { native: grid, fine: grid };
+  const coverage = dense(2, 2, () => true), cells = stored(coverage), msl = lift(cells, 1500);
+  const writer = createWindDataWriter(root, 'gfs', 'build', 1, plan, { ...oneFrame, mapFrames: 2 });
+  for (const hour of [1, 2]) {
+    const terrain = terrainOf(cells);
+    terrain.elevationM.fill((hour - 1) * change);
+    await writer.writeFrame(frameOf(indices(4), [hour, 1, 1, 1]), `f${hour}`, { msl, agl: msl }, prepare(plan, coverage), terrain);
+  }
+  await writer.finish();
+  const serial = JSON.parse((await mapData(root, '../map-data.json')).toString('utf8'));
+  const parallel = sharedWindLayoutBytes([parseWindFrame(await mapData(root, 'f1.json')), parseWindFrame(await mapData(root, 'f2.json'))]);
+  expect(serial.layout === 'heterogeneous').toBe(change !== 0);
+  expect(parallel === null).toBe(change !== 0);
+});
 
 it('admits the complete encoded, index and descriptor estimate before creating artifacts', async () => {
   const root = await temp.dir('av-wind-budget-'), grid = latlon(2, 2), plan = { native: grid, fine: grid }, frames = 2, levels = 3;

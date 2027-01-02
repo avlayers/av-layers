@@ -7,20 +7,20 @@ import { blank, isBlank, lackOf, LOADING, ready, type Blank, type Reading } from
 import { waitMs as pause } from '../retry.ts';
 import {
   beginLoad,
-  inFront,
   isDropped,
   isDue,
   kindOf,
   mapScrub,
   refreshAt,
-  unread,
+  recordRead,
+  promotionFor,
   wasAhead,
   type Entry,
   type Kind,
   type Load,
   type ReadOptions
 } from './entry.ts';
-import { isNoResponse, isUnsent } from './network.ts';
+import { isNoResponse, onceSent } from './network.ts';
 
 export type { Load } from './entry.ts';
 
@@ -30,23 +30,9 @@ export const DELAY_MS = 90;
 const PAUSES = [2000, 5000, 15_000, 30_000, 60_000] as const;
 /** Retry interval for async post-publish artifacts (`preparing`), ms. */
 const PREPARING_RETRY_MS = 30_000;
-/** Pause before a request for which the client had no room, ms. */
-const FULL_MS = 200;
-
 /** A programming error, as opposed to a failed request. */
 const isProgrammingError = (error: unknown): boolean =>
   !isNoResponse(error) && [TypeError, RangeError, ReferenceError].some(kind => error instanceof kind);
-/** Tries until the client has room, so a request that has not been sent does not count as failed. */
-async function onceSent<T>(signal: AbortSignal, load: () => Promise<T>): Promise<T> {
-  for (;;) {
-    try {
-      return await load();
-    } catch (error) {
-      if (signal.aborted || !isUnsent(error)) throw error;
-      await pause(FULL_MS, signal);
-    }
-  }
-}
 
 export class RequestCache {
   readonly #kinds = new Map<string, Kind>();
@@ -72,6 +58,7 @@ export class RequestCache {
   readonly #pinned = new Set<Entry>();
   /** Non-null during `ahead`. */
   #aheadPass: number | null = null;
+  #batchHours = false;
   /** The latest pass of `ahead`. */
   #pass = NaN;
   readonly #lost = { any: 0, room: 0 };
@@ -101,15 +88,22 @@ export class RequestCache {
    * themselves. Their loads come after those of the screen, and a new pass cancels them. Once loaded they are kept for 30 s after their last pass,
    * and during the pass. A failed one is tried again in the next pass, or at once when the screen shows it.
    */
-  ahead<T>(read: () => T, pass: number): T {
+  ahead<T>(read: () => T, pass: number, batchHours = false): T {
     const before = this.#aheadPass;
+    const previous = this.#batchHours;
+    this.#batchHours = batchHours;
     this.#pass = pass;
     this.#aheadPass = pass;
     try {
       return read();
     } finally {
       this.#aheadPass = before;
+      this.#batchHours = previous;
     }
+  }
+  /** Only adjacent hours on an unmetered link may share a forecast read. */
+  get batchHours(): boolean {
+    return this.#batchHours;
   }
   /** Answers loaded ahead that were removed once complete: all of them, and those removed to make room. */
   get aheadLost(): { readonly any: number; readonly room: number } {
@@ -179,22 +173,17 @@ export class RequestCache {
     if (!kind) this.#kinds.set(name, (kind = kindOf(options as ReadOptions<unknown>)));
     const { entries } = kind;
     const pass = this.#aheadPass;
-    const isAhead = pass !== null;
-    const found = entries.get(key);
+    const held = entries.get(key);
     const visible = this.isVisible;
-    const admitted = this.#scrub.admit(found, visible, now, options);
+    const admitted = this.#scrub.admit(held, visible, now, options);
     if (!admitted) return LOADING;
     /* all launches of a wide view read the same runs in one draw */
-    if (found?.lastRead === now && !found.failures && visible) return found.reading as Reading<T>;
-    const held = found && visible ? inFront(found, admitted.keepOnRead ? now : undefined) : found;
-    /* the reads of `prefetch` and `ahead` do not count, because their answers are not visible */
-    const entry: Entry = Object.assign(held ?? unread(), {
-      load: load as Load<unknown>,
-      options: admitted as ReadOptions<unknown>
-    });
-    /* Play may have read this hour on the previous draw. Only this draw can still need it on screen. */
-    if (isAhead && !this.#isNeeded(entry, this.#drawnAt)) [entry.keptAt, entry.keptPass] = [this.#clock(), pass];
-    else if (visible) [entry.lastRead, entry.keptPass] = [now, -1];
+    if (held?.lastRead === now && !held.failures && visible) return held.reading as Reading<T>;
+    /* Neighbouring hours can share a batch. A cycle refresh must replay the hour on screen. */
+    const entry =
+      pass !== null && held && this.#isNeeded(held, this.#drawnAt)
+        ? held
+        : recordRead(held, load, admitted, now, pass, visible);
     entries.delete(key);
     entries.set(key, entry);
     this.#prefetched?.add(entry);
@@ -210,6 +199,7 @@ export class RequestCache {
     beginLoad(entry, isAhead);
     entry.running = this.#load(kind, key, entry).finally(() => {
       entry.running = null;
+      delete entry.promotions;
     });
   }
   /** The latest answer whose key starts with this text, to show until the exact one has loaded. */
@@ -414,7 +404,7 @@ export class RequestCache {
       const value = await onceSent(signal, () => {
         const before = entry.reading.state === 'ready' ? entry.reading.value : null;
         if (!this.#isNeeded(entry) && entry.keptPass === this.#pass) entry.isAhead = true;
-        return entry.load(signal, part => apply(ready(part, LOADING)), before, isVisible);
+        return entry.load(signal, part => apply(ready(part, LOADING)), before, isVisible, promotionFor(entry));
       });
       if (isBlank(value) && (value.why === 'failed' || value.why === 'offline' || value.why === 'preparing'))
         this.#fail(entry, value);

@@ -3,7 +3,7 @@ import { fieldValue, type FieldMosaic, type LiftMosaic, type MosaicBox } from '@
 import { locateSampleCell, nearerContributor, snapGridCoordinate, type Grid } from '@av/contracts/geometry';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
 import {
-  sampleCells,
+  sampleCellsWithSpec,
   type Cell,
   type ReductionSpec,
   type Sample,
@@ -98,7 +98,7 @@ function sampler(box: MosaicBox, grid: Grid, reduction: ReductionSpec, cellAt: (
   };
   return (lat, lon) => {
     const contributors = cornersAt(lat, lon);
-    return contributors && sampleCells({ contributors }, contributors.map(read), reduction);
+    return contributors && sampleCellsWithSpec({ contributors }, contributors.map(read), reduction);
   };
 }
 /** The value of the nearest cell, matching the server's `nearerContributor` tie-break. */

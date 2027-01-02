@@ -162,12 +162,22 @@ describe('the wind', () => {
   });
   it('between two hours is that of the nearest hour if the other one is not known', async () => {
     await open();
-    use(changed({ wind: (_, ms) => ready({ at: () => (ms === clockNow().ms(14) ? null : [4, 0]), from: FROM }) }));
+    const winds = new Map([4, null, 8, undefined].map((east, i) => [clockNow().ms(13 + i), east]));
+    use(
+      changed({
+        wind: (_, ms) => {
+          const east = winds.get(ms);
+          return ready({ at: () => (east == null ? east : [east, 0]), from: FROM });
+        }
+      })
+    );
     const at = (t: number) => {
       S.t = t;
-      return windNow()!(S.map.x, S.map.y);
+      const wind = windNow()!(S.map.x, S.map.y);
+      expect(windNow(mapStage()!)!(S.map.x, S.map.y)).toEqual(wind);
+      return wind;
     };
-    expect([13.4, 13.6, 14.4, 14.6].map(at)).toEqual([[4, 0], null, null, [4, 0]]);
+    expect([13.4, 13.6, 14.4, 14.6, 15.4, 15.6].map(at)).toEqual([[4, 0], null, null, [8, 0], [8, 0], undefined]);
   });
   it('and the values of a layer between two hours are between theirs, as the colours are', async () => {
     await open();
@@ -294,7 +304,12 @@ describe('the colours', () => {
       await show(changed({ wind: half }), { wind: true, height: { kind: 'sea', metres: 1500 }, ...map });
       return inkIn('lines').some(({ color }) => color === drawn.noData.color);
     };
-    for (const map of [{ layer: 'top' }, { layer: 'top', marks: true }, { layer: 'speed', wind: false }] as const)
+    for (const map of [
+      { layer: 'top' },
+      { layer: 'top', marks: true },
+      { layer: 'call', marks: true, flow: false, cloud: false, rain: false },
+      { layer: 'speed', wind: false }
+    ] as const)
       expect([await isHatched(undefined, map), await isHatched(null, map), await isHatched([0, 0], map)]).toEqual([
         true,
         false,

@@ -2,7 +2,16 @@
  * One hour at some places, read like their pages: the profile of the cell of the model, which the places in it share, and the values at the place
  * itself. Only for places in many cells the tiles of the map are less to load, and they end before the forecast does.
  */
-import type { ApiClient, FrameSample, PointFrame } from '@av/client';
+import {
+  hasNativeProfiles,
+  hourlyFrameCount,
+  type ApiClient,
+  type FrameSample,
+  type PinnedBuild,
+  type PointFrame
+} from '@av/client';
+import { perObject } from '@av/air/cache';
+import { HOUR_MS } from '@av/air/math';
 import type { LatLon } from '@av/pilot';
 import type { Hour } from '@av/air';
 import type { Clock } from '../clock.ts';
@@ -11,7 +20,7 @@ import { blank, LOADING, mapReading, ready, unserved, valueOf, type Reading } fr
 import type { Frames } from './air.ts';
 import { cellAt, centreOf, cellOf, nativeGrid } from './cells.ts';
 import { createPairCache } from './paircache.ts';
-import { atPlace, layersOf, loadCell } from './point.ts';
+import { atPlace, demandFor, layersOf, loadCell } from './point.ts';
 import { DELAY_MS, type RequestCache } from './requests.ts';
 import { beyondRuns, nameOf, runsWith, type RunAtMoment, type Runs } from './runs/index.ts';
 import { isExcluded } from './runs/reach.ts';
@@ -25,7 +34,24 @@ const AGAIN = 0.7;
 /** Greatest number of cells for one hour, of simultaneous requests, and of cached cells. A wide screen has up to 200 cells of the Alps in view. */
 const MOST = 200;
 const AT_ONCE = 16;
-const MAX = 400;
+/** Three full hours amortise profile calls without waiting for the whole day. Keep the previous ceiling of 400 pairs. */
+const GROUP = 3;
+const MAX = Math.floor((400 * 2) / GROUP);
+const windows = perObject((build: PinnedBuild) => {
+  const groups = new Map<string, string[]>();
+  const { manifest } = build;
+  if (!hasNativeProfiles(build)) return groups;
+  let ids: string[] = [];
+  let last = NaN;
+  for (const { id, validTime } of manifest.frames.slice(0, hourlyFrameCount(manifest))) {
+    const at = Date.parse(validTime);
+    if (ids.length === GROUP || at - last !== HOUR_MS) ids = [];
+    ids.push(id);
+    groups.set(id, ids);
+    last = at;
+  }
+  return groups;
+});
 /** A place in the finest run that has the hour. */
 interface Stand extends RunAtMoment {
   readonly place: LatLon;
@@ -71,7 +97,7 @@ const standsIn =
     return beyondRuns(chain);
   };
 /** Whether the cells of places are less to load than the tiles of the map. A saved area has the tiles, and the forecasts of few places. */
-function createAreFew(standAt: StandAt, few: number): (asked: Asked) => boolean {
+function createAreFew(standAt: StandAt, few: number, requests: RequestCache): (asked: Asked) => boolean {
   let most = few;
   const count = ({ places, ms, choice }: Asked): number => {
     const cells = new Set<string>();
@@ -85,11 +111,72 @@ function createAreFew(standAt: StandAt, few: number): (asked: Asked) => boolean 
   };
   return asked => {
     const areFew = count(asked) <= most;
-    most = areFew ? few : AGAIN * few;
+    /* A different day's model can cover a different number of cells. Only the screen chooses its source. */
+    if (requests.isVisible) most = areFew ? few : AGAIN * few;
     return areFew;
   };
 }
-export function createPlaceHours({ api, requests, runs, weeks, clockOf, few = FEW }: Sources) {
+/** The frames of the cell of a place. */
+function readFrames(
+  { api, requests, runs }: Sources,
+  { run, moment, place, cell }: Stand,
+  repeat: () => unknown
+): Reading<Frames> {
+  const { build } = run;
+  const now = moment.now.id;
+  const next = moment.next.id;
+  const own = now === next ? [now] : [now, next];
+  const key = (ids: readonly string[]) => `${build.manifest.buildId}|${cell}|${ids.join(',')}`;
+  const nearby = now === next && windows(build).get(now);
+  let ids = own;
+  /* Visible and metered reads may join an existing batch. A failed speculative batch falls back to the selected hour. */
+  if (nearby && nearby.length > 1) {
+    const found = requests.known('cell-hour', key(nearby));
+    if (
+      found?.state === 'ready' ||
+      ((requests.batchHours || found?.state === 'loading') && !requests.known('cell-hour', key(own)))
+    )
+      ids = nearby;
+  }
+  const answer = requests.read<readonly PointFrame[]>(
+    'cell-hour',
+    key(ids),
+    async (signal, _publish, _before, visible, onPromote) => {
+      const grid = nativeGrid(build)!;
+      /* A previously selected hour can be inside this window. Share its frame until the group leaves. */
+      const held =
+        ids === own
+          ? []
+          : ids.flatMap(id => {
+              const previous = requests.known<readonly PointFrame[]>('cell-hour', key([id]));
+              return previous?.state === 'ready' ? previous.value : [];
+            });
+      if (held.length === ids.length) return held;
+      const frames = await loadCell(api, build, {
+        ...centreOf(grid, cellAt(grid, place)!),
+        frames: held.length ? ids.filter(id => !held.some(frame => frame.id === id)) : ids,
+        signal,
+        priority: demandFor(visible(), onPromote),
+        terrain: 'model'
+      });
+      signal.throwIfAborted();
+      const all = held.length ? [...held, ...frames] : frames;
+      if (!ids.every(id => all.some(frame => frame.id === id))) return blank('failed');
+      /* Only exclude the cell if every hour agrees. Request a single hour on conflicting coverage. */
+      if (isExcluded(all)) runs.leaveOut(run, place);
+      else if (ids !== own && all.some(frame => isExcluded([frame]))) return blank('failed');
+      return all;
+    },
+    { max: MAX, atOnce: AT_ONCE, wait: DELAY_MS, repeat }
+  );
+  if (answer.state !== 'ready') return answer;
+  const a = answer.value.find(frame => frame.id === now);
+  const b = now === next ? a : answer.value.find(frame => frame.id === next);
+  return a && b ? ready({ now: a, next: b }, answer.rest) : blank('failed');
+}
+
+export function createPlaceHours(sources: Sources) {
+  const { api, requests, runs, weeks, clockOf, few = FEW } = sources;
   const standAt = standsIn({ runs, clockOf });
   const hourOf = createHourOf();
   const samplesAt = createSheets<Samples>({
@@ -101,29 +188,6 @@ export function createPlaceHours({ api, requests, runs, weeks, clockOf, few = FE
   const frameAt = (frame: PointFrame, own: FrameSample): PointFrame =>
     once(frame, own.layers, () => atPlace(frame, own));
 
-  /** The frames of the cell of a place. */
-  function framesOf({ run, moment, place, cell }: Stand, repeat: () => unknown): Reading<Frames> {
-    const { build } = run;
-    return requests.read<Frames>(
-      'cell-hour',
-      `${nameOf({ run, moment })}|${cell}`,
-      async signal => {
-        const grid = nativeGrid(build)!;
-        const now = moment.now.id;
-        const next = moment.next.id;
-        const frames = await loadCell(api, build, {
-          ...centreOf(grid, cellAt(grid, place)!),
-          frames: now === next ? [now] : [now, next],
-          signal,
-          terrain: 'model'
-        });
-        if (isExcluded(frames)) runs.leaveOut(run, place);
-        const [a, b] = [now, next].map(id => frames.find(frame => frame.id === id));
-        return a && b ? { now: a, next: b } : blank('failed');
-      },
-      { max: MAX, atOnce: AT_ONCE, wait: DELAY_MS, repeat }
-    );
-  }
   /** The samples of each run for all of its places. */
   function samplesFor(stands: readonly Stand[]): ReadonlyMap<string, SheetReading<Samples>> {
     const groups = new Map<string, RunAtMoment & { readonly places: Map<string, LatLon> }>();
@@ -137,7 +201,7 @@ export function createPlaceHours({ api, requests, runs, weeks, clockOf, few = FE
     return new Map([...groups].map(([name, group]) => [name, samplesAt(group)]));
   }
   return {
-    areFew: createAreFew(standAt, few),
+    areFew: createAreFew(standAt, few, requests),
     /** The hour at each place, undefined while it is loading. The first places are served if they are in too many cells. */
     hoursAt({ places, ms, choice, repeat }: PlacesAt): readonly Reading<Hour | null | undefined>[] {
       const stands = places.map(place => standAt(place, ms, choice));
@@ -150,7 +214,7 @@ export function createPlaceHours({ api, requests, runs, weeks, clockOf, few = FE
         if (run.isStored) return mapReading(weeks.day(place, choice, ms), week => week.at(ms));
         if (cells.size >= MOST && !cells.has(cell)) return unserved('map-days');
         cells.add(cell);
-        const frames = framesOf(stand.value, repeat);
+        const frames = readFrames(sources, stand.value, repeat);
         const own = samples.get(nameOf(stand.value));
         const here = own ? own.at(keyOf(place)) : null;
         if (here === undefined) return LOADING;

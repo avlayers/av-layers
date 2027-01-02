@@ -26,7 +26,9 @@ function targetOf(el: Element): Target {
     const value = el.getAttribute(name);
     if (value) return { el, selector: `[${name}="${CSS.escape(value)}"]` };
   }
-  return { el, selector: null };
+  /* the value of a dial, beside its buttons */
+  const slide = el.matches('[role=slider]') ? el.parentElement?.getAttribute('data-slide') : null;
+  return { el, selector: slide ? `[data-slide="${CSS.escape(slide)}"] > [role=slider]` : null };
 }
 const findAgain = (root: HTMLElement, target: Target | null): Element | null => {
   if (!target || target.el.isConnected) return target?.el ?? null;

@@ -266,7 +266,7 @@ export function createLiveFeed(opts: LiveOptions): LiveFeed {
     subscribe: listener => requests.subscribe(listener),
     beginDraw: hour => requests.beginDraw(hour),
     endDraw: () => requests.endDraw(),
-    ahead: (read, pass) => requests.ahead(read, pass),
+    ahead: (read, pass, batchHours) => requests.ahead(read, pass, batchHours),
     get aheadLost() {
       return requests.aheadLost;
     },

@@ -26,7 +26,6 @@ import { updateLaunches, type Shown } from './launches.ts';
 import { Marks, type PlacedExtra } from './Marks.tsx';
 import { isFlatMapVisible, isScreenLoading, playWind, weatherOverlay } from './loading.ts';
 import { onDemand, overlay } from './overlay.ts';
-import { drawNoData } from './nodata.ts';
 import { isDarkMap, landNow } from '../paint/look.ts';
 import { drawShade, mask } from './shade.ts';
 import { standingMarks } from './standing.ts';
@@ -75,7 +74,8 @@ function paintSheets(stage: Stage): void {
   if (layer) weather?.drawColours(stage, layer);
 
   stage.clear('lines');
-  drawNoData(stage);
+  /* Barbs can be visible before the colours and trails, and on their own. */
+  (weather ?? onDemand.value)?.drawNoData(stage);
   const xcField = layer === 'xc' ? valueOf(layerAt('xc', xcHour())) : null;
   const xc = xcOverlays.prepare(!!xcField);
   if (xcField) xc?.drawXcHazard(stage, xcField, onLand);

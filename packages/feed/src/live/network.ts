@@ -1,5 +1,7 @@
 /** Requests to servers, and to the service worker that answers from the storage of the phone. Knows whether the forecast API answers. */
 
+import { waitMs as pause } from '../retry.ts';
+
 /** No response. A separate class, because a programming error is also a `TypeError`. */
 export class NoResponse extends TypeError {}
 /** The code of an `ApiError` of @av/client after its timeout. */
@@ -14,6 +16,21 @@ export const isNoResponse = (error: unknown): boolean =>
 export const isUnsent = (error: unknown): boolean =>
   error instanceof Error &&
   (error.name === 'AbortError' || ('code' in error && error.code === 'queue-full') || isUnsent(error.cause));
+
+/** Pause before a request for which the client had no room, ms. */
+const FULL_MS = 200;
+
+/** Tries until the client has room, so a request that has not been sent does not count as failed. */
+export async function onceSent<T>(signal: AbortSignal, load: () => Promise<T>): Promise<T> {
+  for (;;) {
+    try {
+      return await load();
+    } catch (error) {
+      if (signal.aborted || !isUnsent(error)) throw error;
+      await pause(FULL_MS, signal);
+    }
+  }
+}
 
 /** Set by the service worker (packages/packs/src/reply.ts): the phone has the answer, or neither the phone nor the server. */
 const STORED_HEADER = 'x-av-device';

@@ -38,6 +38,13 @@ describe('the wind on the map', () => {
     const wind = (height: unknown): Wind => (height === 'surface' ? [3, 1] : [9, 9]);
     expect(await at({ kind: 'surface' }, { wind })).toEqual([3, 1]);
   });
+  it('carries the build expiry with cached winds', async () => {
+    const { maps } = mapSourceWith({ wind: slanted });
+    const expiresAtMs = Date.now() + 60_000;
+    Object.assign(valueOf(maps.viewAt(BOX, 0, CHOICE))!.frame.run.build, { expiresAtMs });
+    const read = () => windAtHeight(maps, { kind: 'surface' }, 0, BOX, CHOICE, 0);
+    expect(valueOf(await answerOf(read))?.expiresAtMs).toBe(expiresAtMs);
+  });
   it.each(['ready', 'failed', 'forgotten'])(
     'shows the selected wind while the pan margin loads (%s)',
     async outcome => {

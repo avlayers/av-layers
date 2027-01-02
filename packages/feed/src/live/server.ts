@@ -8,7 +8,6 @@ import {
   MAX_REQUEST_MS,
   readLaunchTile,
   WindDataCache,
-  type ForecastRequestSpec,
   type PinnedBuild
 } from '@av/client';
 import { runPath } from '@av/contracts/paths';
@@ -71,7 +70,7 @@ export function connectServer({ baseUrl, fetchImpl: outside, now, memory }: Serv
       budget,
       now,
       requestTimeoutMs: MAX_REQUEST_MS,
-      request: (spec: ForecastRequestSpec) => requests.request(spec),
+      request: requests.request,
       evictCache: () => {
         cache.evictUnreferenced();
       }
@@ -82,8 +81,7 @@ export function connectServer({ baseUrl, fetchImpl: outside, now, memory }: Serv
       cache,
       budget,
       fetchImpl,
-      /* the client asks for the ground of the winds in the background, but the marks wait for it */
-      request: (spec: ForecastRequestSpec) => requests.request({ ...spec, priority: 'foreground' }),
+      request: requests.request,
       coalesceSpans: true
     },
     dispose() {

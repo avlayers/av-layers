@@ -6,7 +6,8 @@ import {
   type ApiClient,
   type FrameSample,
   type PinnedBuild,
-  type PointFrame
+  type PointFrame,
+  type RequestDemand
 } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
 import type { LatLon } from '@av/pilot';
@@ -37,6 +38,17 @@ export const layersOf = perObject((build: PinnedBuild): Layers => {
   };
 });
 
+/** Keep the same request while an hour moves from look-ahead to the screen, even across retries. */
+export function demandFor(visible: boolean, onPromote: (wake: () => void) => void): RequestDemand {
+  const demand: RequestDemand = { priority: visible ? 'foreground' : 'background' };
+  if (!visible)
+    onPromote(() => {
+      demand.priority = 'foreground';
+      demand.promote?.();
+    });
+  return demand;
+}
+
 interface Asked extends LatLon {
   readonly frames: readonly string[];
   readonly signal: AbortSignal;
@@ -45,7 +57,7 @@ interface Asked extends LatLon {
 export async function loadCell(
   api: Pick<ApiClient, 'profile' | 'sample'>,
   build: PinnedBuild,
-  asked: Asked & { readonly terrain?: 'model' }
+  asked: Asked & { readonly terrain?: 'model'; readonly priority?: RequestDemand }
 ): Promise<readonly PointFrame[]> {
   const wanted = { ...asked, layers: layersOf(build).cell };
   const { frames } = await (hasNativeProfiles(build) ? api.profile(build, wanted) : api.sample(build, wanted));

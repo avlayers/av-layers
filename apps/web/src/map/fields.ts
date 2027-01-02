@@ -1,5 +1,6 @@
 /** Values and wind of the view, cached between frames. */
 import {
+  blank,
   mapReading,
   solarDayIndex,
   solarDayWindow,
@@ -93,10 +94,14 @@ export function windArea(): Area {
   const area = viewArea();
   return shownLayer() === 'speed' ? area : { ...area, step: gridStep(viewScale(), WINDS) };
 }
-const windField = (t: number, area = windArea()): Reading<WindField> =>
-  windFields.of(`${heightKey()}|${t}|${keyOf(area)}`, () =>
+function windField(t: number, area = windArea()): Reading<WindField> {
+  const reading = windFields.of(`${heightKey()}|${t}|${keyOf(area)}`, () =>
     viewFeed().wind(S.map.height, msOf(t), area.box, chosen(), area.step)
   );
+  /* A map-only redraw can reuse the reading without calling the live sampler, even after expiry. */
+  const expires = valueOf(reading)?.expiresAtMs;
+  return expires !== undefined && expires <= Date.now() ? blank('failed') : reading;
+}
 export const fieldAt = (id: FieldId, t: number, area = viewArea()): Reading<Field> =>
   fields.of(`${id}|${t}|${keyOf(area)}`, () => viewFeed().field(id, msOf(t), area.box, chosen(), area.step));
 
@@ -181,15 +186,37 @@ function atMoment<K, V>(cache: Cache<K, At<V>>, key: K, read: Hourly<V>, blend: 
   };
   return cache.of(key, () => between, [from, to, share]);
 }
-const winds = new Cache<'now', WindAt>(1);
+/** Trails and barbs revisit a fixed set of points while the clock moves. Keep the exact vectors and their
+ * surface flags together for each hour, only for this view and only as long as the feed holds the field. */
+function sampled(field: WindField): WindField {
+  type Sample = { wind: ReturnType<WindAt>; surface: boolean };
+  const rows = new Map<number, Map<number, Sample>>();
+  const sample = (x: number, y: number) => {
+    let row = rows.get(y);
+    if (!row) rows.set(y, (row = new Map()));
+    let point = row.get(x);
+    if (!point) {
+      point = { wind: field.at(x, y), surface: !!field.isAtSurface?.(x, y) };
+      row.set(x, point);
+    }
+    return point;
+  };
+  return { ...field, at: (x, y) => sample(x, y).wind, isAtSurface: (x, y) => sample(x, y).surface };
+}
+const samples = new Cache<'view', typeof sampled>(1);
+const winds = new Cache<'now' | 'grid', WindAt>(2);
 /** Wind at the current moment, m/s to the east and north. The same function for the same wind. */
-export const windNow = (): WindAt | null =>
-  atMoment(
+export function windNow(stage?: Stage): WindAt | null {
+  const grid =
+    stage &&
+    samples.of('view', () => perObject(sampled), [stage.view.k, ...stage.bounds(), stage.size.w, stage.size.h]);
+  return atMoment(
     winds,
-    'now',
-    hour => windField(hour),
+    grid ? 'grid' : 'now',
+    hour => (grid ? mapReading(windField(hour), grid) : windField(hour)),
     (a, b, share) => [mix(a[0], b[0], share), mix(a[1], b[1], share)]
   );
+}
 const values = new Cache<Colour, ValueAt>(Object.keys(LAYERS).length);
 /** The values of a layer at the current moment, SI units. The same function for the same values. */
 export function valueReader(id: Colour): ValueAt | null {

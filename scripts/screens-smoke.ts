@@ -1,7 +1,8 @@
 /**
  * `pnpm smoke:screens`: opens every screen of v2 with the sample week on four screen sizes. Fails on an error, a part that does not load, a
  * command without effect, a button that is out of reach, below something else or without a click, a name of a button below something else, a
- * part of a page from which it cannot be scrolled, or a chart that is not drawn at its own size.
+ * part of a page from which it cannot be scrolled, a chart that is not drawn at its own size, or a Glide dial whose buttons a screen reader
+ * cannot reach.
  */
 import { fileURLToPath } from 'node:url';
 import type { Browser, Page } from 'playwright';
@@ -206,6 +207,13 @@ async function checkOn(size: (typeof SIZES)[number], browser: Browser, url: stri
       await page.locator('[role=tab][data-act="page:windgram"]').press('ArrowRight');
       await page.locator('[data-act="page:meteogram"][aria-selected=true]:focus').waitFor();
       if ((await demo.evaluate(app => app.S.t)) !== hour) add('Moving between chart tabs changed the hour');
+    }
+    if (name === 'glide tuned') {
+      // The buttons of a dial are beside its slider, where screen readers reach them.
+      const tree = await page.locator('[data-slide="dial:ratio"]').ariaSnapshot();
+      const shape = tree.replaceAll("'", '').replace(/(slider "[^"]*"): .*/, '$1');
+      const DIAL = '- group:\n  - slider "Glide ratio"\n  - button "Glide ratio: less"\n  - button "Glide ratio: more"';
+      if (shape !== DIAL) add(`The ratio dial reads as ${JSON.stringify(tree)}`);
     }
     if (isPhone && name === 'route') {
       await run('later:-2'); // Stubai has a cloud warning at 10:00.

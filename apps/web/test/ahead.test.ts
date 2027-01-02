@@ -12,7 +12,8 @@ import { finger } from './hand.ts';
 async function asked(
   loads: (t: number) => boolean,
   fails: (t: number) => boolean = () => false,
-  zoom = 11
+  zoom = 11,
+  from = NOON - 1
 ): Promise<() => number[]> {
   const hours = new Set<number>();
   const field: Feed['field'] = (id, ms, ...how) => {
@@ -27,7 +28,7 @@ async function asked(
   S.map.k = scaleOf(zoom);
   S.t = NOON;
   await settle();
-  S.t = NOON - 1;
+  S.t = from;
   await settle();
   hours.clear();
   S.t = NOON;
@@ -37,18 +38,10 @@ async function asked(
 describe('the hours ahead', () => {
   it('take turns nearest first: forward, the same hour on another day, back from the second turn', async () => {
     await open();
-    const order = hoursAround(NOON, 1, 1, FREE_REACH.days);
-    expect(order.slice(0, 7)).toEqual([
-      ['forward', NOON + 1],
-      ['days', NOON + 24],
-      ['forward', NOON + 2],
-      ['days', NOON + 48],
-      ['back', NOON - 1],
-      ['forward', NOON + 3],
-      ['days', NOON + 72]
-    ]);
+    const order = hoursAround(NOON, 1, 1, FREE_REACH);
+    expect(order.slice(0, 7)).toEqual([NOON + 1, NOON + 24, NOON + 2, NOON + 48, NOON - 1, NOON + 3, NOON + 72]);
     const days = (step: 1 | -1, dayStep: 1 | -1, count: number) =>
-      hoursAround(NOON + 24, step, dayStep, count).flatMap(([queue, h]) => (queue === 'days' ? [h] : []));
+      hoursAround(NOON + 24, step, dayStep, { forward: 0, back: 0, days: count });
     expect([days(-1, -1, 2), days(-1, 1, 1)]).toEqual([[NOON, NOON + 48], [NOON + 48]]);
   });
   it('load only the next hour until time and the map are still, then two at a time', async () => {
@@ -58,7 +51,7 @@ describe('the hours ahead', () => {
     await settle();
     expect(hours()).toEqual([NOON + 1, NOON + 24]);
   });
-  it.each(['pan', 'scrub'])('retire pending hours once during a held %s without a page update', async gesture => {
+  it.each(['pan', 'scrub'])('stop starting new reads while holding a %s without a page update', async gesture => {
     resize(DESKTOP);
     const reads = vi.fn(() => true);
     await asked(t => t > NOON && reads());
@@ -81,7 +74,8 @@ describe('the hours ahead', () => {
     await pass(SETTLE_MS);
     if (gesture === 'pan') hand.up();
     else endScrub();
-    expect(first).toEqual([1, 1]);
+    /* A pan retires the old view. A drag can still use the pending hour. */
+    expect(first).toEqual(gesture === 'pan' ? [1, 1] : [0, 0]);
     expect(draws()).toEqual(first);
     expect(reads).not.toHaveBeenCalled();
     await pass(SETTLE_MS + 200);
@@ -123,11 +117,11 @@ describe('the hours ahead', () => {
     await settle();
     expect(hours.has(NOON + 2)).toBe(true);
   });
-  it('count only hours that have to load', async () => {
+  it('keep a fixed window even when nearby hours are cached', async () => {
     const hours = await asked(t => t === NOON + 1);
     await pass(SETTLE_MS);
     await settle();
-    expect(hours().length).toBeGreaterThan(FREE_REACH.forward + FREE_REACH.back + FREE_REACH.days);
+    expect(hours().length).toBe(FREE_REACH.forward + FREE_REACH.back + FREE_REACH.days);
   });
   it('end at a failure until the hour or the map changes', async () => {
     const hours = await asked(
@@ -149,12 +143,46 @@ describe('the hours ahead', () => {
       Reflect.deleteProperty(navigator, 'connection');
     }
   });
-  it('are only the next hour far out', async () => {
-    const hours = await asked(() => true, undefined, 9);
-    expect(viewScale()).toBe(scaleOf(9));
+  it('warm the adjoining hours and the same hour on another day when zoomed out', async () => {
+    const hours = await asked(() => false, undefined, 8.14, NOON - 4);
+    expect(hours()).toEqual([NOON + 1]);
+    await pass(SETTLE_MS);
+    await settle();
+    expect(hours()).toEqual([NOON - 1, NOON + 1, NOON + 24]);
+  });
+  it('never warms a whole second day while stepping through a wide view', async () => {
+    const hours = await asked(() => false, undefined, 8.14);
     await pass(SETTLE_MS);
     await settle();
     expect(hours()).toEqual([NOON + 1]);
+  });
+  it('keeps one direction when a drag returns to its starting hour on a metered link', async () => {
+    Object.assign(navigator, { connection: { type: 'cellular' } });
+    try {
+      const hours = await asked(() => true, undefined, 8.14);
+      startScrub();
+      scrubTo(0, NOON + 1);
+      await settle();
+      scrubTo(0, NOON);
+      await settle();
+      endScrub();
+      await pass(SETTLE_MS + 100);
+      expect(hours()).toEqual([NOON + 1]);
+    } finally {
+      Reflect.deleteProperty(navigator, 'connection');
+    }
+  });
+  it('keep wide views to the next hour on a mobile link', async () => {
+    Object.assign(navigator, { connection: { type: 'cellular' } });
+    try {
+      const hours = await asked(() => false, undefined, 9, NOON - 4);
+      expect(viewScale()).toBe(scaleOf(9));
+      await pass(SETTLE_MS);
+      await settle();
+      expect(hours()).toEqual([NOON + 1]);
+    } finally {
+      Reflect.deleteProperty(navigator, 'connection');
+    }
   });
   it('do not load when saving data', async () => {
     Object.assign(navigator, { connection: { saveData: true } });

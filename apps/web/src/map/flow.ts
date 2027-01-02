@@ -19,6 +19,7 @@ interface Seen {
   readonly x: number;
   readonly y: number;
   readonly k: number;
+  readonly wind: WindAt | null;
   readonly key: string;
 }
 let flow: Flow | null = null;
@@ -106,7 +107,9 @@ function gridOf(stage: Stage, wind: WindAt) {
   return { nx, ny, gap: CELL, u, v };
 }
 /** Draws the reduced-motion picture: full on wind/zoom/size/style changes, or only newly exposed strips at rest. */
-function drawStill(stage: Stage, trails: Flow, wind: WindAt, full: boolean): void {
+function drawStill(stage: Stage, trails: Flow, wind: WindAt, now: Seen): void {
+  /* A pan changes the sampling grid without changing the forecast. Keep the overlapping picture. */
+  const full = seen?.k !== now.k || (seen.wind !== wind && seen.key !== now.key);
   const { w, h } = stage.size;
   const box = full ? null : kept;
   const [bw, bh] = box ? [box[2] - box[0], box[3] - box[1]] : [0, 0];
@@ -126,7 +129,7 @@ function drawStill(stage: Stage, trails: Flow, wind: WindAt, full: boolean): voi
   kept = [0, 0, w, h];
 }
 export function drawFlow(stage: Stage, style: MapStyle): void {
-  const wind = isWanted() ? windNow() : null;
+  const wind = isWanted() ? windNow(stage) : null;
   if (!stage.size.w || !(wind || mayStay(stage))) {
     stop();
     stage.clear('flow');
@@ -140,14 +143,14 @@ export function drawFlow(stage: Stage, style: MapStyle): void {
     x,
     y,
     k: stage.view.k,
-    key: wind ? [heightKey(), mapMoment(), S.model, dataVersion()].join() : ''
+    wind,
+    key: wind && isStill() ? [heightKey(), mapMoment(), S.model, dataVersion()].join() : ''
   };
   const isMoved = follow(stage, flow, now);
-  const isNew = seen?.key !== now.key;
   if (isStill()) {
-    if (wind) drawStill(stage, flow, wind, isNew || seen?.k !== now.k);
+    if (wind) drawStill(stage, flow, wind, now);
   } else {
-    if (wind && (isMoved || isNew || kept)) flow.setGrid(gridOf(stage, wind));
+    if (wind && (isMoved || seen?.wind !== wind || kept)) flow.setGrid(gridOf(stage, wind));
     kept = null;
     if (wind && !isCovered()) {
       /* A zoom marks the sheet blank even while the animation holds its context. */

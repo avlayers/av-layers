@@ -61,7 +61,7 @@ async function withRoom<T>(requests: RequestCache, isVisible: () => boolean, loa
 async function loadAnswer<T>(
   { requests, source, missedTiles }: Pick<MapSourceOptions, 'requests' | 'source' | 'missedTiles'>,
   { frame: { run, moment }, kind, load, first }: Pick<MapRequest<T>, 'frame' | 'kind' | 'load' | 'first'>,
-  ...[signal, publish, before, isVisible]: Parameters<Load<Retained<T>>>
+  ...[signal, publish, before, isVisible, onPromote]: Parameters<Load<Retained<T>>>
 ): Promise<Retained<T> | Blank> {
   /* the request cache decides when a failed tile is requested again */
   for (const { id } of [moment.now, moment.next]) source.cache.clearFailuresFor(run.build.manifest.buildId, id);
@@ -79,7 +79,7 @@ async function loadAnswer<T>(
   const read = () =>
     withRoom(requests, isVisible, () => {
       failure = null;
-      return loadRetained(hold => load(signal, hold, optional), isVisible());
+      return loadRetained(hold => load(signal, hold, optional), isVisible(), onPromote);
     });
   let answer: Retained<T> | Blank;
   /* At startup, delaying the margin can hold up the next hour. Stage only changes to an established map. */

@@ -164,6 +164,7 @@ export const MAP_ONLY_FIELDS: ReadonlySet<LayerId> = new Set<LayerId>(['mslp-hpa
 /**
  * Map-data scalar field carrying the terrain datum (m MSL) that overview `WIND_HEIGHTS` layers are
  * indexed above: 1 m, −1,000 … 64,535 m, aggregated by `mean` to match the overview pyramid.
+ * A shared v6 layout guarantees identical shards of this field across all frames of the build.
  */
 export const OVERVIEW_TERRAIN_FIELD = 'overview-terrain-m' as const;
 export const OVERVIEW_TERRAIN_ENCODING: FieldEncoding = { scale: 1, offset: LIFT_VALUE_OFFSET, aggregate: 'mean' };
