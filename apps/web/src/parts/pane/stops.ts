@@ -5,7 +5,7 @@
  */
 import { clamp } from '@av/air/math';
 import { heights } from '@av/tokens';
-import { PICTURE_H, SCALE_H } from '@av/charts';
+import { PICTURE_H } from '@av/charts';
 import {
   update,
   BIG,
@@ -76,7 +76,7 @@ function fullHeight(): number {
 export function dayHeight(): number {
   const room = Math.max(MIN_PICTURE, fullHeight() - HEAD - TABS - VALUES);
   if (isLandscape()) return room;
-  if (isWide()) return clamp(room - PICTURE_H - SCALE_H, WIDE_DAY.min, WIDE_DAY.max);
+  if (isWide()) return clamp(room - PICTURE_H, WIDE_DAY.min, WIDE_DAY.max);
   return Math.min(room, isShort() ? SHORT_DAY : Math.round(clamp(frame.h * 0.345, 250, 300)));
 }
 /** Greatest height of the picture of a day, and of the start of the next chart below it, px. */

@@ -45,9 +45,9 @@ interface ColumnProps {
   /** Above the first page. */
   readonly children?: ComponentChildren;
 }
-/** Pages with the hours of the open day from left to right. Three days have numbers of their own. */
-const HOURLY: readonly LaunchPage[] = ['windgram', 'meteogram', 'models'];
-const isHourly = (page: LaunchPage): boolean => HOURLY.includes(page) && !(page === 'windgram' && S.span > 1);
+/** Pages with the hours of the open day from left to right. The Windgram has numbers of its own. */
+const HOURLY: readonly LaunchPage[] = ['meteogram', 'models'];
+const isHourly = (page: LaunchPage): boolean => HOURLY.includes(page);
 /** Pages above a common scale of hours. */
 export function Column({ spot, w, pages, children }: ColumnProps) {
   return (

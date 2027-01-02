@@ -2,7 +2,7 @@
 import { ALOFT, type Format } from '@av/pilot';
 import { RULES as R, type Zone } from '@av/air';
 import { NAMES, shapes, SHEARED } from '@av/sky';
-import { dots, drawingParts, hatching, path, rect, words, type DrawingParts } from '@av/sky/svg';
+import { dots, drawingParts, hatching, path, rect, type DrawingParts } from '@av/sky/svg';
 import { liftStep, scales } from '@av/tokens';
 import { chartIcons } from '@av/tokens/icons';
 import { artAt } from '@av/ui';
@@ -24,7 +24,7 @@ export const CHART_LINES: readonly (readonly [name: string, title: string, ...en
   ['freezing-level', NAMES.freeze, '{temperature 0}'],
   ['isotherm', 'Isotherms', 'Equal temperature']
 ];
-type ChartRow = 'climb' | 'torn' | 'suck' | 'cover' | 'ground' | 'model' | 'humid' | 'barb';
+type ChartRow = 'climb' | 'torn' | 'suck' | 'cover' | 'model' | 'humid' | 'barb';
 export const CHART_ROWS: readonly (readonly [id: ChartRow, title: string, ...entry: Entry])[] = [
   ['climb', 'Strongest climb', 'For each hour'],
   ['torn', NAMES.shear, SHEARED],
@@ -35,7 +35,6 @@ export const CHART_ROWS: readonly (readonly [id: ChartRow, title: string, ...ent
     `Cumulus from {height ${R.suckDepth}} depth, climb from {climb ${R.suckClimb}}`
   ],
   ['cover', 'Cloud cover', 'Dark: overcast'],
-  ['ground', 'Ground temperature', '{height 2} above the ground'],
   [
     'model',
     'Model ground',
@@ -101,9 +100,6 @@ const ROWS: Readonly<Record<ChartRow, (format: Format) => string>> = {
   torn: () => shapes.climbArrows(10, 10, 20, 1.2, true) + artAt(chartIcons.shear, 31, 10, 'sm'),
   suck: () => shapes.updraft(20, 0, 2.6),
   cover: () => rect('cover', { y: 8, width: 40, height: 4 }, { share: 0.9 }),
-  ground: format =>
-    rect('key-ground', { y: 2, width: 40, height: 16 }) +
-    words('ground-number', 20, 14, format.degrees(18), { size: 'xs', anchor: 'middle' }),
   model: () => path('model-ground', 'M0 20V9L14 6L26 8L40 5V20Z'),
   humid: () => filled(dots, 5),
   barb: format => shapes.barb(28, 7, STRONG, { half: format.halfFeather })

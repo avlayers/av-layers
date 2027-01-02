@@ -1,9 +1,10 @@
-/** Above and below the weather of a day: the greatest climb rate of each hour in its colour, the cloud cover, and the temperature on the ground. */
+/** Above and below the weather of a day: the greatest climb rate of each hour in its colour, the cloud cover, and the hours on the ground. */
 import type { Format } from '@av/pilot';
 import { shapes } from '@av/sky';
-import { groundAir, type Air } from '@av/air';
+import type { Air } from '@av/air';
 import { rect, words } from '@av/sky/svg';
 import { liftStep } from '@av/tokens';
+import { hourNumber } from './sheet.ts';
 import { climbText, onClock, ownTexts } from './texts.ts';
 
 /** The rows above the weather, px from the top, and the space beside the text of a chip. */
@@ -52,11 +53,17 @@ export const GROUND_ROW = 15;
 /** A number on the ground of a drawing `h` px high. */
 export const groundNumber = (x: number, h: number, text: string): string =>
   words('ground-number', x, h - 4, text, { size: 'xs', anchor: 'middle' });
-/** At ground `z` m above the sea. */
-export function warmthRow(format: Format, h: number, z: number, { airs, x, now }: Hours): string {
-  const { own } = ownTexts(airs);
-  const temps = own.map(({ hour }) => groundAir(hour, z).temp);
-  const texts = temps.map(temp => (temp === null ? null : format.degrees(temp)));
-  const shown = onClock(own, texts, x(1) - x(0), now);
-  return own.map(({ hour }, i) => (shown[i] ? groundNumber(x(hour.hour), h, texts[i]!) : '')).join('');
+/** The hours of the day, the current one on a chip while the time is on the hour, in a drawing `h` px high. */
+export function clockRow(h: number, { airs, x, now }: Hours): string {
+  const texts = airs.map(({ hour }) => String(hour.hour));
+  const shown = onClock(airs, texts, x(1) - x(0), now);
+  return airs
+    .map(({ hour }, i) => {
+      if (!shown[i]) return '';
+      const at = x(hour.hour);
+      return hour.hour === now
+        ? hourNumber(hour.hour, at, { y: h - 4, size: 'xs', isNow: true })
+        : groundNumber(at, h, texts[i]!);
+    })
+    .join('');
 }
