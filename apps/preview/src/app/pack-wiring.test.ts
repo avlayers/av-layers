@@ -112,6 +112,8 @@ describe('createPackWiring startup gating', () => {
       expect(routeDownload(route)).toEqual({ offline: true, offlinePack: null });
       progress(null, false, true, new Map([[ROUTE_PACK, { status: 'whole', route }]]), new Set());
       expect(routeDownload(route).offlinePack?.route).toBe(route);
+      progress(null, false, true, new Map([[ROUTE_PACK, { status: 'whole', route, noRoute: true }]]), new Set());
+      expect(routeDownload(route).offlinePack?.noRoute).toBe(true);
     }
     controller.abort();
   });

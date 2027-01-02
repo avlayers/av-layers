@@ -11,6 +11,7 @@ import { batchFrameSpans, PACK_SPANS, packModels, packSpan, packSpans, packTiles
 import { retryDelayMs, waitForRetry } from '@av/client/retry';
 import { pool } from './pool';
 import { downloadPoints } from './points';
+import { areaKey } from './ids';
 import { boxRoutePackUrls, PAST_FRAME_MS, drop, hasValidRoutePack, routeKey, routePackUrls, routePackWork, type RoutePackPlanner, type RoutePackRead } from './route';
 import { syncBuildXc } from './xc';
 import { syncBuildLaunches } from './launches';
@@ -429,9 +430,12 @@ async function downloadBuild(
   // An evicted invalid route pack that was not replaced before stopping leaves every held area needing it incomplete and retryable.
   if (damagedRoute.size) await markPacks(deps.store, area => {
     const b = area.builds.find(x => x.buildId === buildId && x.held);
-    const keys = b ? planRoute(plan.root, plan.manifest, area, nowOf(deps)).reads.map(routeKey).filter(k => damagedRoute.has(k)) : [];
+    if (!b || b.previous === 'unknown') return;
+    // A missing block on the requested line need not belong to the route still in use.
+    const heldArea = b.previous && area.covered ? { bounds: area.covered, line: area.coveredLine } : area;
+    const keys = planRoute(plan.root, plan.manifest, heldArea, nowOf(deps)).reads.map(routeKey).filter(k => damagedRoute.has(k));
     if (!keys.length) return;
-    const route = [...new Set([...(b!.missing?.route ?? []), ...keys])];
+    const route = [...new Set([...(b.missing?.route ?? []), ...keys])];
     return { ...area, whole: false, builds: area.builds.map(x => x === b ? { ...x, missing: { ...x.missing, route } } : x) };
   }).catch(() => {});
   signal.throwIfAborted();
@@ -444,7 +448,9 @@ async function downloadBuild(
 }
 
 /** An area or asset update still in progress needs the old generation until its replacement is complete. */
-async function dropAssets(cache: Cache, packs: readonly Pack[], site: PackSite, tiles?: string, airspace?: ReadonlySet<number>) {
+async function dropAssets(cache: Cache, packs: readonly Pack[], site: PackSite, tileJson: { tiles?: string[]; maxzoom?: number }, airspace?: ReadonlySet<number>) {
+  await updateZoom(cache, tileJson, packs).catch(() => {});
+  const tiles = tileJson.tiles?.[0];
   if (!tiles || packs.some(pack => pack.covered || pack.moved || (packBasemap(pack) && !packAssetsCurrent(pack, site.airspaceTag)))) return;
   const needed = new Set(packs.flatMap(pack => packAssetUrls(pack.bounds, tiles, site, airspace)).map(assetKey));
   await Promise.all((await cache.keys()).map(({ url }) => needed.has(assetKey(url)) || url === VECTOR_TILEJSON_URL ? undefined : cache.delete(url)));
@@ -578,12 +584,11 @@ async function planAssets(deps: PackDownloadDeps, pack: Pack, packs: readonly Pa
       await download(basemap, step, signal);
       // Written after the tiles, so the stored document never names tiles that are not stored. The worker answers
       // with it only without a network; the map then overzooms from the deepest zoom every pack holds.
-      const maxzoom = vectorZoom(packs, pack);
-      if (fresh || tileJson.maxzoom !== maxzoom) await putTileJson(cache, tileJson, maxzoom).catch(quota);
+      await updateZoom(cache, tileJson, packs, pack.id, fresh).catch(quota);
     },
     terrain: (step: () => void) => download(terrain, step, signal),
     async prune() {
-      await dropAssets(cache, await deps.store.getAll('packs'), deps, tileJson.tiles[0], airspaceTiles);
+      await dropAssets(cache, await deps.store.getAll('packs'), deps, tileJson, airspaceTiles);
     }
   };
 }
@@ -591,7 +596,7 @@ async function planAssets(deps: PackDownloadDeps, pack: Pack, packs: readonly Pa
 const announce = (): void => { if (typeof BroadcastChannel === 'function') { const channel = new BroadcastChannel(PACK_CHANNEL); channel.postMessage('changed'); channel.close(); } };
 
 /** The pack was deleted, or its area changed, while it downloaded. */
-class PackChangedError extends Error { override name = 'PackChangedError'; }
+export class PackChangedError extends Error { override name = 'PackChangedError'; }
 
 /** Shared top-up for XC and launches. Standalone launches need neither this inventory nor either reader. */
 async function topUp(deps: PackDownloadDeps, pack: Pack, runs: Map<string, BuildPlan>, key: keyof PackOptionalPending, signal: AbortSignal) {
@@ -616,8 +621,10 @@ async function topUp(deps: PackDownloadDeps, pack: Pack, runs: Map<string, Build
 async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSignal, onProgress: (progress: PackProgress) => void, planRoute: RoutePackPlanner, optional?: typeof topUp): Promise<Pack> {
   const now = deps.now ?? Date.now;
   const first = await deps.store.get('packs', id);
-  if (!first) throw new PackChangedError(`No pack ${id}`);
+  if (!first) throw new PackChangedError(id);
   let pack = first;
+  // A peer can keep the previous route active after a complete download, including across a rollback.
+  const replacing = !!(first.moved || first.coveredLine);
   const required = new Set<string>();
   /** Only a usable plan for the model can replace a prior box or supply optional tiles. */
   const planned = new Map<string, BuildPlan>();
@@ -627,9 +634,9 @@ async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSig
     const [current, text] = await Promise.all([store.get(id), tx.objectStore('meta').get('withdrawn')]);
     signal.throwIfAborted();
     const blocked = withdrawn(text);
-    const next = current && builds(current.builds.filter(b => !blocked.has(b.buildId)));
-    if (!current || !next || current.bounds.join() !== first.bounds.join() || JSON.stringify(current.detail) !== JSON.stringify(first.detail)
-      || next.some(b => blocked.has(b.buildId)) || [...required].some(id => !next.some(b => b.buildId === id && b.held))) throw new PackChangedError(`Pack ${id} changed`);
+    if (!current || current.createdAt !== first.createdAt || areaKey(current) !== areaKey(first)) throw new PackChangedError(id);
+    const next = builds(current.builds.filter(b => !blocked.has(b.buildId)));
+    if (next.some(b => blocked.has(b.buildId)) || [...required].some(id => !next.some(b => b.buildId === id && b.held))) throw new PackChangedError(id);
     pack = { ...current, builds: next, ...patch };
     await Promise.all([store.put(pack), tx.done]).catch(quota);
   };
@@ -658,7 +665,7 @@ async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSig
     const plan = planRun(run, first, now(), planRoute);
     if (!plan) return null;
     planned.set(entry.model, plan);
-    return run.cached && !first.moved && await holds(plan) ? null : plan;
+    return run.cached && !replacing && await holds(plan) ? null : plan;
   }))).filter((plan): plan is BuildPlan => plan !== null);
   // A checked run with missing keys must stay incomplete if the repair is interrupted.
   const repairing = plans.some(plan => first.builds.some(build => build.held && build.buildId === plan.build.buildId));
@@ -689,12 +696,18 @@ async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSig
     onProgress({ done, total });
     // The basemap downloads beside the forecasts: its failure waits until they are stored, and theirs stops it.
     const beside = new AbortController();
-    let retained = false, stale = false, unpromoted = false;
+    let unpromoted = false;
+    // A catalog entry without a usable plan (e.g. differing frame layouts) cannot replace the previous box.
+    const kept = (build: PackBuild) => wanted.some(entry => entry.model === build.model) || !models.some(entry => entry.model === build.model && entry.available);
+    const retained = pack.builds.filter(b => b.held && kept(b) && !planned.has(b.model) && keptUntil(b) > now());
+    const hold = (build: PackBuild): PackBuild => ({
+      ...build, held: true, heldAt: now(), previous: replacing ? false : undefined, pendingOptional: optional && { xc: true, launches: true }
+    });
     let pointTopUp: boolean | undefined;
     const basemap = assets?.basemap(step, AbortSignal.any([signal, beside.signal])).then(() => undefined, (error: unknown) => error);
     const checkedPoints = new Set<string>();
-    const hasFallback = (builds: readonly PackBuild[], model: string, excludeBuildId: string, at: number): boolean =>
-      builds.some(build => build.model === model && build.buildId !== excludeBuildId && build.held && keptUntil(build) > at && !buildMissing(build));
+    const hasFallback = (builds: readonly PackBuild[], { model, buildId }: PackBuild): boolean =>
+      builds.some(b => b.model === model && b.buildId !== buildId && b.held && keptUntil(b) > now() && !buildMissing(b));
     const fetchPoints = (build: PackBuild): Promise<boolean> =>
       downloadPoints(deps, build, points, signal, () => { if (pointSteps-- > 0) step(); }).catch((error: unknown) => {
         signal.throwIfAborted();
@@ -703,49 +716,32 @@ async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSig
       });
     try {
       for (const plan of plans) {
+        const { build } = plan;
         let missing = await downloadBuild(deps, plan, signal, step, planRoute);
-        const fallbackNow = hasFallback(pack.builds, plan.build.model, plan.build.buildId, now());
-        if (points.length && (!missing || !fallbackNow)) {
-          checkedPoints.add(plan.build.buildId);
-          if (!await fetchPoints(plan.build)) missing = { ...missing, points: points.map(pointKey) };
+        if (points.length && (!missing || !hasFallback(pack.builds, build))) {
+          checkedPoints.add(build.buildId);
+          if (!await fetchPoints(build)) missing = { ...missing, points: points.map(pointKey) };
         }
-        const staged = missing ? { ...plan.build, missing } : plan.build;
+        // A move can reuse the same build ID. Publish the new line and its runs together after the map passes.
+        if (replacing) {
+          if (missing) unpromoted = true;
+          continue;
+        }
+        const staged = missing ? { ...build, missing } : build;
         // Promote once required hourly chunks and points pass; keep a complete eligible fallback active otherwise.
         await save(current => {
-          if (!current.some(b => b.buildId === plan.build.buildId)) throw new PackChangedError(`Pack ${id} changed`);
-          const fallback = hasFallback(current, plan.build.model, plan.build.buildId, now());
-          if (fallback && missing) {
-            unpromoted = true;
-            return [
-              ...current.filter(build => build.buildId !== plan.build.buildId),
-              staged
-            ];
-          }
-          required.add(plan.build.buildId);
-          return [
-            ...current.filter(build => build.held ? build.buildId !== plan.build.buildId : build.model !== plan.build.model),
-            { ...staged, held: true, heldAt: now(), previous: first.moved ? false : undefined, pendingOptional: optional && { xc: true, launches: true } }
-          ];
+          if (!current.some(b => b.buildId === build.buildId)) throw new PackChangedError(id);
+          const wait = missing && hasFallback(current, build);
+          if (wait) unpromoted = true;
+          else required.add(build.buildId);
+          const others = current.filter(b => b.held || wait ? b.buildId !== build.buildId : b.model !== build.model);
+          return [...others, wait ? staged : hold(staged)];
         });
         announce();
       }
-      // Best-effort top-up for held builds whose optional XC tiles were not ready on an earlier sync.
-      const clearXc = await optional?.(deps, pack, planned, 'xc', signal);
-      // A catalog entry without a usable plan (e.g. differing frame layouts) cannot replace the previous box.
-      const takes = (build: PackBuild) => planned.has(build.model);
-      const kept = (build: PackBuild) => wanted.some(entry => entry.model === build.model) || !models.some(entry => entry.model === build.model && entry.available);
-      const markRetained = (build: PackBuild): PackBuild => {
-        if (!build.held) return build;
-        const next = clearXc?.(build) ?? build;
-        return { ...next, retained: !takes(build) || undefined, previous: build.previous ?? (first.moved || undefined) };
-      };
-      // A moved pack that keeps such a run stays moved: that run holds the old area, which it goes on serving (`covered`).
-      retained = pack.builds.some(build => kept(build) && !takes(build) && build.held && keptUntil(build) > now());
-      stale = Boolean(first.moved) && (!planned.size || unpromoted || retained);
-      await save(current => current.filter(kept).map(markRetained), { moved: stale });
-      // The launches' forecasts, for every remaining held run the pack holds: a launch saved since the last sync joins here. Only a model's latest run can leave the pack short.
-      for (const build of pack.builds) {
-        if (!build.held || !points.length || checkedPoints.has(build.buildId)) continue;
+      // Top up launches saved since the last sync. A previous route keeps its own points.
+      if (!replacing && points.length) for (const build of pack.builds) {
+        if (!build.held || build.previous || !kept(build) || checkedPoints.has(build.buildId)) continue;
         if (!await fetchPoints(build) && wanted.some(entry => entry.latestBuildId === build.buildId)) pointTopUp = true;
       }
       while (pointSteps-- > 0) step();
@@ -763,8 +759,18 @@ async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSig
     }
     // A launch forecast that failed, a moved pack waiting on a model, an unpromoted replacement, or missing chunks/route blocks on a model's newest live build leaves the pack short of whole.
     const checked = now();
-    const incomplete = pack.builds.some(b => (required.has(b.buildId) || (b.retained && keptUntil(b) > checked)) && buildMissing(b));
-    await save(current => current.map(b => required.has(b.buildId) ? { ...b, verified: true } : b), {
+    const stale = replacing && (!planned.size || unpromoted || !!retained.length);
+    const incomplete = retained.some(buildMissing) || pack.builds.some(b => required.has(b.buildId) && buildMissing(b));
+    const moving = replacing && !stale;
+    if (moving) for (const { build } of plans) required.add(build.buildId);
+    await save(current => {
+      const builds = current.filter(b => stale || kept(b)).map(b => {
+        if (required.has(b.buildId)) return { ...(moving ? hold(planned.get(b.model)!.build) : b), verified: true, retained: undefined };
+        return b.held ? { ...b, retained: !planned.has(b.model) || undefined, previous: b.previous ?? (replacing || undefined) } : b;
+      });
+      return moving ? builds.filter(b => b.held) : builds;
+    }, {
+      moved: stale,
       whole: !unpromoted && !pointTopUp && !stale && !incomplete,
       pointTopUp,
       map: true,
@@ -772,15 +778,16 @@ async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSig
       airspaceFormat: deps.airspaceTag ? TILE_FORMAT : undefined,
       siteVersion: SITE_TILES.version,
       checkedAt: checked,
-      ...(retained || unpromoted || stale ? {} : { syncedAt: checked })
+      ...(retained.length || unpromoted || stale ? {} : { syncedAt: checked })
     });
-    const swept = (await sweepPackStore(deps.store, deps.caches, now())).find(item => item.id === id) ?? pack;
+    pack = (await sweepPackStore(deps.store, deps.caches, now())).find(item => item.id === id) ?? pack;
     await assets.prune();
-    // Launch tiles need the site tiles. Once the area is whole, stopping leaves only the optional files due.
-    const clearLaunches = await optional?.(deps, swept, planned, 'launches', signal);
+    // Once the area is whole, stopping leaves only the optional files due.
+    if (!stale) for (const key of ['xc', 'launches'] as const) {
+      const clear = await optional?.(deps, pack, planned, key, signal);
+      if (clear) await save(current => current.map(clear));
+    }
     step();
-    if (!clearLaunches) return swept;
-    await save(current => current.map(clearLaunches));
     return pack;
   } finally { announce(); }
 }
@@ -809,16 +816,18 @@ export async function createPack(store: PackStore, area: Pick<Pack, 'name' | 'bo
   return pack;
 }
 
-const vectorZoom = (packs: readonly Pack[], extra?: Pack) => Math.min(
-  ...(extra ? [vectorMaxZoom(extra.bounds)] : []),
-  ...packs.flatMap(item => item.id === extra?.id ? [] : [
-    ...(packBasemap(item) ? [vectorMaxZoom(item.bounds)] : []),
-    ...(item.covered && item.builds.some(b => b.held) ? [vectorMaxZoom(item.covered)] : [])
-  ])
-);
-
-const putTileJson = (cache: Cache, tileJson: { tiles?: string[]; maxzoom?: number }, maxzoom: number) =>
-  cache.put(VECTOR_TILEJSON_URL, new Response(JSON.stringify({ ...tileJson, maxzoom }), { headers: { 'content-type': 'application/json', [REVALIDATE_HEADER]: '1' } }));
+/** The requested box joins the saved ones once its tiles finish. The previous box counts until released. */
+async function updateZoom(cache: Cache, tileJson: { maxzoom?: number }, packs: readonly Pack[], ready?: string, fresh = false) {
+  let maxzoom = Infinity;
+  for (const pack of packs) {
+    if (pack.id === ready || packBasemap(pack)) maxzoom = Math.min(maxzoom, vectorMaxZoom(pack.bounds));
+    if (pack.covered && pack.builds.some(b => b.held)) maxzoom = Math.min(maxzoom, vectorMaxZoom(pack.covered));
+  }
+  if (Number.isFinite(maxzoom) && (fresh || tileJson.maxzoom !== maxzoom)) {
+    tileJson.maxzoom = maxzoom;
+    await cache.put(VECTOR_TILEJSON_URL, Response.json(tileJson, { headers: { [REVALIDATE_HEADER]: '1' } }));
+  }
+}
 
 /**
  * Removes the pack `id`, and with `sweep` everything only it held. The sweep drops every run no pack lists, so beside a
@@ -834,11 +843,6 @@ export async function deletePack(deps: Pick<PackDownloadDeps, 'store' | 'caches'
     // Without the stored basemap document the tiles cannot be named. Either way, and if the browser refuses, the next sync drops them.
     const cache = packs.length ? await deps.caches.open(ASSET_CACHE) : undefined;
     const tileJson = await (await cache?.match(VECTOR_TILEJSON_URL))?.json().catch(() => undefined) as { tiles?: string[]; maxzoom?: number } | undefined;
-    if (cache && tileJson) {
-      const maxzoom = vectorZoom(packs);
-      if (Number.isFinite(maxzoom) && tileJson.maxzoom !== maxzoom) await putTileJson(cache, tileJson, maxzoom).catch(() => {});
-      const tiles = tileJson.tiles?.[0];
-      await dropAssets(cache, packs, deps, tiles).catch(() => {});
-    }
+    if (cache && tileJson) await dropAssets(cache, packs, deps, tileJson).catch(() => {});
   } finally { announce(); }
 }

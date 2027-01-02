@@ -6,10 +6,10 @@ import type { PackStatus } from '@av/packs/status';
 import { encodePoints, latLon, xy, type Pos } from '@av/pilot';
 import { ROUTE_OFFLINE_KEY } from '@av/versions';
 import { createLiveAreas } from '../../../packages/feed/src/live/areas/index.ts';
-import { NOW, session } from '../../../packages/feed/test/areas.ts';
+import { idle, NOW, session, V1 } from '../../../packages/feed/test/areas.ts';
 import { addPoint, pull, settle } from '../src/route/commands.ts';
 import { host } from '../src/shell/offline.ts';
-import { changed, find, go, has, open, setLine, textOf, use } from './app.ts';
+import { changed, find, go, has, nameOf, open, setLine, textOf, use } from './app.ts';
 
 const A: Pos = xy(47.26, 11.39);
 const B: Pos = xy(47.3, 11.5);
@@ -19,14 +19,16 @@ const isOn = (): boolean => find(SWITCH).getAttribute('aria-checked') === 'true'
 const kept = (): string | null => localStorage.getItem(ROUTE_OFFLINE_KEY);
 let engine: ReturnType<typeof createLiveAreas>;
 let calls: ReturnType<typeof session>['calls'];
+let change: ReturnType<typeof session>['change'];
 /** The live areas over v1's packs, read through `read`. */
 function start(read = (areas: Areas) => areas, online = true) {
   const fake = session();
   calls = fake.calls;
+  change = fake.change;
   engine = createLiveAreas({
     api: 'https://api.test',
     airspaceTag: '',
-    host,
+    host: { ...host, serving: () => true },
     foreground: () => false,
     isOnline: () => true,
     onChange: () => {},
@@ -63,6 +65,23 @@ it('reads a route that v1 kept as kept, and gives its areas the route as v1 read
   await open('route', setLine(A, B, C), 'route-page:send');
   expect([isOn(), host.saved().route]).toEqual([true, decodeRoute(v1)]);
 });
+it.each([
+  ['full', undefined, '', 'downloaded', null],
+  ['capped', { held: 2, total: 3 }, '2/3 d', 'downloaded, 2 of 3 days', 'Route 2 d'],
+  ['empty', { held: 0, total: 3 }, '0/3 d', '0 of 3 days', 'No route'],
+  ['elapsed', { held: 1, total: 3, throughMs: NOW }, '0/3 d', '0 of 3 days', 'No route']
+] as const)('shows the %s route horizon in Export and Offline areas', async (_, routeDays, text, said, label) => {
+  const route = V1[1]!;
+  const line = [A, B, C].map(latLon);
+  localStorage.setItem(ROUTE_OFFLINE_KEY, encodeRoute(line));
+  change({ ...idle, packs: [{ ...route, line, points: line, builds: [{ ...route.builds[0]!, routeDays }] }] });
+  await open('route', setLine(A, B, C), 'route-page:send');
+  expect([textOf('.route-offline small'), nameOf(SWITCH)]).toEqual([text, `Keep offline, ${said}`]);
+  expect(has('.route-offline small svg')).toBe(label !== 'No route');
+  expect(has('[data-act="area-refresh:route"]')).toBe(false);
+  await open('show:offline');
+  expect(textOf('.line:has([data-act="area-refresh:route"]) small span')).toBe(label ?? '3 Windgrams');
+});
 /** The route's area in another state. */
 const routeIs =
   (to: { readonly status: PackStatus; readonly progress?: number }) =>
@@ -73,7 +92,6 @@ const routeIs =
     )
   });
 it.each([
-  ['whole', { status: 'whole' }, '2/3 d', false],
   ['downloading', { status: 'active', progress: 0.42 }, '42%', false],
   ['stopped', { status: 'stopped' }, 'Stopped', true]
 ] as const)('shows a kept route %s', async (_, to, text, retry) => {

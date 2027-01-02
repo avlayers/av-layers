@@ -121,7 +121,7 @@ function areaOf(pack: ListedPack, m: Moment): SavedArea {
     retained: packRetained(pack),
     map: packMap(pack),
     windgrams: heldWindgrams(pack, at, served),
-    routeDays: pack.line ? { held: days?.held ?? 0, total: days?.total ?? 0 } : null,
+    routeDays: days ? { held: days.held, total: days.total } : null,
     follows: followOf(pack)
   };
 }

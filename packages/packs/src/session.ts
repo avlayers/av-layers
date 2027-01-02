@@ -1,9 +1,9 @@
 import { withinGeographicBounds, type GeographicBounds } from '@av/contracts/geometry';
 import { airspaceIndexUrl, estimateAssetBytes, parseAirspaceIndex, type AssetEstimateOptions } from './assets';
-import { detailArea, launchArea, launchPack, ROUTE_PACK, routePackBounds, pointsInBounds, type SavedPack } from './ids';
+import { areaKey, detailArea, launchArea, launchPack, ROUTE_PACK, routePackBounds, pointsInBounds, type SavedPack } from './ids';
 import { downloadPoints } from './points';
 import { finishPointRepair, heldFrames, MAX_EXTRA_POINTS, servedRuns, withPointCoverage, type ListedPack } from './inventory';
-import { createPack, deletePack, syncLaunchPack, syncPack, type PackDownloadDeps } from './download';
+import { createPack, deletePack, PackChangedError, syncLaunchPack, syncPack, type PackDownloadDeps } from './download';
 import { createEstimator } from './estimate';
 import { pointFrameBytes } from './sizing';
 import { ASSET_CACHE, assetKey, hasPoint, clearPackStore, openPackStore, PackQuotaError, storageFull, packBasemap, packHeld, packWhole, pointKey, readPacks, servedBuilds, sweepPackStore, withdrawn, type Pack, type PackBuild, type PackPoint, type PackStore, type RouteDays } from './store';
@@ -133,15 +133,11 @@ function areaSession(env: Environment) {
     return { usage, quota, persisted: persisted ?? state().persisted };
   }
 
-  async function follow(db: PackStore, saved: SavedPlan, download = false) {
-    const { next, changed, removed } = await saved.reconcile(db, (env.now ?? Date.now)(), unpause);
-    if (download && next.some(pack => !paused(pack.id))) { void requestPersistence(); await worker(true); }
-    return { changed, removed };
-  }
+  const follow = (db: PackStore, saved: SavedPlan) => saved.reconcile(db, (env.now ?? Date.now)(), unpause);
 
   async function refresh(db: PackStore, signal: AbortSignal, targets: Set<string>, saved?: SavedPlan, only?: string): Promise<void> {
     if (signal.aborted) return;
-    if (saved) await follow(db, saved, true);
+    if (saved && (await follow(db, saved)).next.some(pack => !paused(pack.id))) { void requestPersistence(); await worker(true); }
     if (signal.aborted) return;
     await sweepPackStore(db, env.caches, (env.now ?? Date.now)());
     await list();
@@ -222,20 +218,11 @@ function areaSession(env: Environment) {
       return transfer(explicit, only, saved && savedPlan(saved, env.airspaceTag));
     },
     retitle(next) {
-      return schedule(savedPlan(next, env.airspaceTag), async target => {
-        const db = await open(), deps = { ...env, store: db };
-        const apply = async (sweep: boolean) => {
-          const { changed, removed } = await follow(db, target);
-          if (removed && sweep) await deletePack(deps);
-          else if (changed) broadcast();
-          return removed;
-        };
-        if (!env.locks) await apply(true);
-        else if (!await env.locks.request(LOCK, { ifAvailable: true }, async lock => { if (lock) await apply(true); return Boolean(lock); })) {
-          if (await apply(false)) void env.locks.request(LOCK, () => deletePack(deps)).then(list).catch(() => {});
-        }
-        await list();
-      });
+      return schedule(savedPlan(next, env.airspaceTag), target => base.edit(async db => {
+        const { changed, removed } = await follow(db, target);
+        if (changed) broadcast();
+        return removed;
+      }));
     },
     progress() {
       const { active, pass } = state(), part = active?.total ? active.done / active.total : 0;
@@ -403,10 +390,11 @@ function savedPlan(saved: SavedPlaces, airspaceTag: string) {
       const area = wanted.get(pack.id);
       // A pack that moved keeps serving what it holds (`covered`); the next sync fills the new area and drops that box.
       if (!area) return pack;
-      if (JSON.stringify([pack.bounds, pack.detail, pack.line]) === JSON.stringify([area.bounds, area.detail, area.line])) return { ...pack, name: area.name };
+      if (areaKey(pack) === areaKey(area)) return { ...pack, name: area.name };
       return {
         ...pack, ...area, builds: pack.builds.map(b => ({ ...b, previous: pack.covered && b.previous !== true ? 'unknown' as const : true })), moved: true, whole: false, map: false,
-        covered: pack.covered ?? pack.bounds, coveredLine: pack.covered ? pack.coveredLine : pack.line
+        covered: pack.covered ?? pack.bounds, coveredLine: pack.covered ? pack.coveredLine : pack.line,
+        coveredPoints: pack.covered ? pack.coveredPoints : pack.line && pack.points?.map(pointKey)
       };
     });
     for (const area of wanted.values()) if (!stored.some(pack => pack.id === area.id)) next.push({ ...area, points: [], createdAt: now, builds: [], whole: false, map: false });
@@ -418,12 +406,7 @@ function savedPlan(saved: SavedPlaces, airspaceTag: string) {
       for (const point of kept.points) keptPoints.add(pointKey(point));
       if (JSON.stringify(kept) !== JSON.stringify(stored.find(old => old.id === pack.id))) { await store.put(kept); changed = true; }
     }
-    if (!removed) {
-      for (const pack of stored) {
-        for (const point of pack.points ?? []) if (!keptPoints.has(pointKey(point))) { removed = true; break; }
-        if (removed) break;
-      }
-    }
+    removed ||= stored.some(pack => pack.points?.some(point => !keptPoints.has(pointKey(point))));
     await tx.done;
     return { changed, removed, next };
   }
@@ -530,7 +513,7 @@ function baseSession(env: Environment, area?: { room: () => Promise<StorageUsage
       });
     }
     catch (error) {
-      if (signal.aborted || (error instanceof Error && error.name === 'PackChangedError')) return;
+      if (signal.aborted || error instanceof PackChangedError) return;
       patch({ failed: error instanceof PackQuotaError ? 'full' : 'network' });
     } finally { running = null; }
   }
@@ -548,19 +531,24 @@ function baseSession(env: Environment, area?: { room: () => Promise<StorageUsage
   const activeAbort = () => { running?.abort(); };
   const enqueue = (work: () => Promise<void>) => queue = queue.catch(() => {}).then(work);
 
-  async function remove(id: string): Promise<void> {
-    unpause(id);
-    // Only the pack's own download stops; a pack another tab is downloading stops when its next write finds it gone.
-    if (state().active?.id === id) running?.abort();
-    const db = await open(), deps = { ...env, store: db };
-    // The sweep drops every run no pack lists, so it must not run beside a download that is recording one: with a
-    // download running, here or in another tab, the pack goes from the list now and what it held once that download ends.
-    if (!env.locks) await deletePack(deps, id);
-    else if (!await env.locks.request(LOCK, { ifAvailable: true }, async lock => { if (lock) await deletePack(deps, id); return Boolean(lock); })) {
-      await deletePack(deps, id, false);
-      void env.locks.request(LOCK, () => deletePack(deps)).then(list).catch(() => {});
+  // Edits take effect immediately. Only the sweep must wait for a download recording a new run in another tab.
+  async function edit(change: (db: PackStore) => Promise<boolean>): Promise<void> {
+    const db = await open(), { locks } = env;
+    const sweep = () => deletePack({ ...env, store: db });
+    if (await change(db)) {
+      if (!locks) await sweep();
+      else await locks.request(LOCK, { ifAvailable: true }, lock => {
+        if (lock) return sweep();
+        void locks.request(LOCK, sweep).then(list).catch(() => {});
+      });
     }
     await list();
+  }
+
+  function remove(id: string): Promise<void> {
+    unpause(id);
+    if (state().active?.id === id) running?.abort();
+    return edit(async db => { await db.delete('packs', id); broadcast(); return true; });
   }
 
   function dispose(): void {
@@ -570,5 +558,5 @@ function baseSession(env: Environment, area?: { room: () => Promise<StorageUsage
   }
 
   void list().catch(() => {});
-  return { state, subscribe, open, paused, unpause, patch, list, requestPersistence, worker, serial, syncOne, switchedOff, broadcast, activeAbort, enqueue, cancel, remove, dispose };
+  return { state, subscribe, open, paused, unpause, patch, list, requestPersistence, worker, serial, syncOne, switchedOff, broadcast, activeAbort, enqueue, cancel, edit, remove, dispose };
 }

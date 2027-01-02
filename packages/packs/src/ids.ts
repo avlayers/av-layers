@@ -16,6 +16,8 @@ const around = ({ lat, lon }: PackPoint, half: number): GeographicBounds => {
 
 export type SavedPack = Pick<Pack, 'id' | 'name' | 'bounds' | 'detail' | 'line'>;
 
+export const areaKey = ({ bounds, detail, line }: SavedPack): string => JSON.stringify([bounds, detail, line]);
+
 /** Full wind detail around a launch or turnpoint. */
 export const detailArea = (point: PackPoint): GeographicBounds => around(point, DETAIL_HALF);
 export const launchArea = (launch: PackPoint & { readonly name: string }): SavedPack =>

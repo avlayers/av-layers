@@ -41,14 +41,15 @@ const FOLLOWS = {
   route: { icon: 'route', name: 'Kept route' }
 } as const;
 const windgrams = (count: number): string | null => (count ? `${count} Windgram${count === 1 ? '' : 's'}` : null);
-const route = (days: SavedArea['routeDays']): string => (days?.held ? `Route ${days.held} d` : 'No route');
+const route = (days: SavedArea['routeDays']): string | null =>
+  days && (days.held ? `Route ${days.held} d` : 'No route');
 function Details(area: SavedArea) {
   const { extent, routeDays, map, status } = area;
   const size = 'box' in extent ? sidesText(extent.box) : route(routeDays);
   const count = windgrams(area.windgrams);
   return (
     <small>
-      <span>{size}</span>
+      {size && <span>{size}</span>}
       {count && <span>{count}</span>}
       {status === 'stopped' && <span data-care="">Stopped</span>}
       <Age {...area} />
