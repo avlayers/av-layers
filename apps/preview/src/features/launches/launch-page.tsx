@@ -39,6 +39,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { AltitudeReference } from '../../layers/registry';
 import type { MapTheme } from '../../themes/registry';
 import { Glyph } from '../../ui/glyphs';
+import { Guard } from '../../ui/guard';
 import { TermTip } from '../../ui/term-tip';
 import { onResume, useLaunchSite } from './use-launch-site';
 import { createLaunchSeries, hasMapFrame } from './launch-series';
@@ -279,7 +280,8 @@ export function LaunchPage({
     if (content.current) saveScroll(content.current);
     navigate(url);
   }
-  const modelsHost = useRef<HTMLDivElement>(null);
+  // A state ref: the Models panel sits inside the chart Guard, so a Retry brings a new host that the table fills again.
+  const [modelsHost, setModelsHost] = useState<HTMLDivElement | null>(null);
 
   const deckRef = useRef<ChartControls>(null);
   const compareRef = useRef<ModelComparison | null>(null);
@@ -522,19 +524,19 @@ export function LaunchPage({
 
   // The table sits below the charts: it loads once its panel nears the screen.
   useEffect(() => {
-    const panel = modelsHost.current?.parentElement;
+    const panel = modelsHost?.parentElement;
     if (modelsNear || !panel) return;
     const observer = new IntersectionObserver(entries => {
       if (entries.some(entry => entry.isIntersecting)) setModelsNear(true);
     }, { rootMargin: '0px 0px 50% 0px' });
     observer.observe(panel);
     return () => observer.disconnect();
-  }, [modelsNear, visibleDays]);
+  }, [modelsHost, modelsNear, visibleDays]);
 
   useEffect(() => {
-    if (!modelsNear || !modelsHost.current || siteLat === null || siteLon === null || !visibleDays?.length || expired) return;
-    compareRef.current?.show(modelsHost.current, visibleDays, timeZone);
-  }, [expired, modelsNear, siteLat, siteLon, timeZone, visibleDays]);
+    if (!modelsNear || !modelsHost || siteLat === null || siteLon === null || !visibleDays?.length || expired) return;
+    compareRef.current?.show(modelsHost, visibleDays, timeZone);
+  }, [expired, modelsHost, modelsNear, siteLat, siteLon, timeZone, visibleDays]);
 
   // Derived point card summary values for the selected hour
   const selectedFrame = frameId ? series?.frames.find(f => f.id === frameId) : undefined;
@@ -938,7 +940,7 @@ export function LaunchPage({
             {savedFallback}
           </div>
         ) : deckOptions && (
-          <LaunchCharts controls={deckRef} options={deckOptions} build={expired ? null : build} series={series}
+          <Guard><LaunchCharts controls={deckRef} options={deckOptions} build={expired ? null : build} series={series}
             isSwitching={isSwitching} showLoadingSkeleton={showLoadingSkeleton}>
             <section class="launch-card-panel launch-models-panel" aria-labelledby="launch-models-heading">
               <div class="launch-panel-head">
@@ -949,9 +951,9 @@ export function LaunchPage({
                   {expired ? (isForecastLoading ? 'Loading models…' : unavailable) : hasForecastError ? 'Models unavailable' : 'Loading models…'}
                 </div>
               ) : null}
-              <div class="launch-models-host" ref={modelsHost} hidden={!visibleDays?.length || expired} />
+              <div class="launch-models-host" ref={setModelsHost} hidden={!visibleDays?.length || expired} />
             </section>
-          </LaunchCharts>
+          </LaunchCharts></Guard>
         )}
 
         {nearbyLaunches.length > 0 ? (
