@@ -72,16 +72,41 @@ describe('the wind on the map', () => {
       maps.surfaceWinds = async (...args) => {
         const compact = !!args[1].compact;
         attempts.push(compact);
+        if (!compact) expect(dispose).toHaveBeenCalledOnce();
         const sampler = await readWind(...args);
         return sampler && Object.assign(sampler, { compact, dispose });
       };
       const result = await answerOf(() => windAtHeight(maps, { kind: 'top' }, 0, { box: BOX, step: 0 }, CHOICE));
       expect(attempts).toEqual(kind === 'native' ? [true] : [true, false]);
       expect(valueOf(result)?.compact).toBe(kind === 'native');
-      // A rejected compact read is stopped and released, never kept.
-      await vi.waitFor(() => expect(dispose).toHaveBeenCalledTimes(kind === 'native' ? 0 : 1));
     }
   );
+  it('stops a compact TOL read that the lift rules out, without waiting for it', async () => {
+    const { maps } = mapSourceWith({ wind: slanted, ground: 1200, lift: { ...evenLift(2400, 1200), stride: 2 } });
+    const readWind = maps.surfaceWinds;
+    const attempts: boolean[] = [];
+    maps.surfaceWinds = (...args) => {
+      const [, { compact }, signal] = args;
+      attempts.push(!!compact);
+      if (!compact) return readWind(...args);
+      return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason as Error)));
+    };
+    const result = await answerOf(() => windAtHeight(maps, { kind: 'top' }, 0, { box: BOX, step: 0 }, CHOICE));
+    expect(attempts).toEqual([true, false]);
+    expect(valueOf(result)?.at(X, Y)).toEqual([33, 0]);
+  });
+  it.each([true, false])('never keeps compact TOL over coarse lift, and reads other winds once (%s)', async compact => {
+    const { maps } = mapSourceWith({ wind: slanted, ground: 1200, lift: { ...evenLift(2400, 1200), stride: 2 } });
+    const readWind = maps.surfaceWinds;
+    const load = vi.fn<typeof readWind>(async (...args) => {
+      const sampler = await readWind(...args);
+      return sampler && Object.assign(sampler, { compact: compact && !!args[1].compact, dispose: vi.fn() });
+    });
+    maps.surfaceWinds = load;
+    /* averaged, so no compact read is predicted */
+    await answerOf(() => windAtHeight(maps, { kind: 'top' }, 0, { box: BOX, step: 1e6 }, CHOICE));
+    expect(load).toHaveBeenCalledTimes(compact ? 2 : 1);
+  });
   it('carries the build expiry with cached winds', async () => {
     const { maps } = mapSourceWith({ wind: slanted });
     const expiresAtMs = Date.now() + 60_000;

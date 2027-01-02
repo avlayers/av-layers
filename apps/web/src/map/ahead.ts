@@ -3,7 +3,7 @@
  * first and on the side time was last moved to first. Compact winds and the selected colour lead other overlays.
  * A failure ends it until the map or the hour changes.
  */
-import { hasFailed, lackOf, valueOf, type Feed } from '@av/feed';
+import { hasFailed, lackOf, valueOf, type Feed, type Reading } from '@av/feed';
 import { zoomOf } from '@av/pilot';
 import {
   barHour,
@@ -232,6 +232,12 @@ function activeMap(t: number, pair: boolean) {
   const screen = readMap();
   return { screen, complete: !isMapLoading(screen) && !screen.some(hasFailed) };
 }
+/**
+ * On a mobile link the first neighbours start before the selected pair is whole, or a drag right after opening outruns them. Elsewhere they
+ * wait: sharing the link delays the selected hour.
+ */
+const startsEarly = (screen: readonly Reading<unknown>[], metered: boolean): boolean =>
+  compact && metered && !screen.some(hasFailed);
 /** A compact pair counts as complete before launch verdicts and other overlays arrive. */
 export function lookAhead(enabled = true): void {
   const feed = viewFeed();
@@ -254,9 +260,7 @@ export function lookAhead(enabled = true): void {
   trackView(key, t, complete ? screen.map(valueOf) : shown, metered, turn, order);
   checkRoom(feed.aheadLost);
   if (hasEnded) return;
-  // On a mobile link the first neighbours start early, or a drag right after opening outruns them. Elsewhere they wait:
-  // sharing the link delays the selected hour.
-  if (complete || (compact && metered && !screen.some(hasFailed)))
+  if (complete || startsEarly(screen, metered))
     walk(t, metered, !!drag || performance.now() - changedAt >= SETTLE_MS, complete);
   else feed.ahead(() => inFlight.forEach(readAhead), pass);
 }
