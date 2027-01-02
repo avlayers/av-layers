@@ -16,6 +16,6 @@
     "@av/pilot": "workspace:*",
     "@av/sky": "workspace:*",
     "@av/tokens": "workspace:*",
-    "maplibre-gl": "6.16.0"
+    "maplibre-gl": "6.23.0"
   }
 }

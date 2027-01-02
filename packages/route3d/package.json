@@ -24,9 +24,9 @@
     "@takram/three-geospatial": "0.9.1",
     "postprocessing": "6.39.6",
     "preact": "10.29.8",
-    "three": "0.172.0"
+    "three": "0.187.0"
   },
   "devDependencies": {
-    "@types/three": "0.172.0"
+    "@types/three": "0.187.0"
   }
 }

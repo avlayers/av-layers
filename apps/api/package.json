@@ -15,7 +15,7 @@
     "@av/xc": "workspace:*",
     "fresh": "2.0.0",
     "hono": "4.13.19",
-    "lru-cache": "11.5.3",
+    "lru-cache": "11.6.3",
     "p-limit": "7.3.3",
     "p-map": "7.1.2"
   },
