@@ -83,9 +83,9 @@ export function App() {
       {isBig ? <WideLayout /> : <Phone />}
       {full && isBig && <i class="page-veil" data-act="shut:all" />}
       {full && <Cover key={full} id={full} />}
-      {isLoadingCommand() && <Loading label="Loading" />}
-      {/* always present, so screen readers announce its changes */}
+      {/* always present, so screen readers announce their changes */}
       <div role="status">{S.message && <Toast of={S.message} />}</div>
+      <div role="status">{isLoadingCommand() && <Loading label="Loading" live={false} />}</div>
     </div>
   );
 }

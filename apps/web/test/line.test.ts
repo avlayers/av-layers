@@ -11,7 +11,7 @@ import {
   DESKTOP,
   find,
   go,
-  has,
+  nameOf,
   open,
   pass,
   press,
@@ -323,11 +323,13 @@ describe('the line', () => {
   it('is saved and removed with the same star, in its head and in the list', async () => {
     await open('route', setLine(A, B), 'route-page:saved');
     const kept = S.routes.length;
-    for (const star of ['.route-row[data-here] [aria-pressed]', '.head [aria-pressed]']) {
+    /* the label says whether it is saved */
+    for (const part of ['.route-row[data-here]', '.head']) {
+      const star = `${part} :is([data-act="route-keep"], [data-act^="route-forget:"])`;
       await tap(star);
-      expect([has(`${star}[aria-pressed=true]`), S.routes.length]).toEqual([true, kept + 1]);
+      expect([nameOf(star)?.startsWith('Saved'), S.routes.length]).toEqual([true, kept + 1]);
       await tap(star);
-      expect([has(`${star}[aria-pressed=false]`), S.routes.length]).toEqual([true, kept]);
+      expect([nameOf(star), S.routes.length]).toEqual(['Save', kept]);
     }
   });
   it('shows one distance in the head of a 3 x 50 km closed FAI triangle', async () => {

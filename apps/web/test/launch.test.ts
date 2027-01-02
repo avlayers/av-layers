@@ -32,7 +32,6 @@ import {
   headMark,
   headText,
   meteogramRows,
-  nameOf,
   namesOf,
   NOON,
   open,
@@ -339,7 +338,7 @@ describe('the comparison', () => {
     const shows = async (runs: Feed['runs']): Promise<readonly (string | null)[]> => {
       use({ ...changed({ runs }), retry });
       await go('page:models');
-      return [nameOf(`${MODELS} .loading`), ...textsOf(`${MODELS} .blank`)];
+      return [textOf(`${MODELS} .loading`) ?? null, ...textsOf(`${MODELS} .blank`)];
     };
     expect(await shows(() => LOADING)).toEqual(['Loading']);
     expect(await shows(() => blank('failed'))).toEqual([null, 'Not loaded']);

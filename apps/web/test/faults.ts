@@ -53,6 +53,25 @@ function doubleIds(root: ParentNode): string[] {
     return isTwice ? [`id twice: ${id}`] : [];
   });
 }
+/** Facts that only a long press shows: screen readers find them in the element, beside it or in its name. Inside a drawing a hold explains its marks. */
+function heldOnly(root: ParentNode): string[] {
+  /** What a screen reader finds: the text without its hidden parts, and the names. */
+  function words(el: Element | null): string[] {
+    if (!el) return [];
+    const heard = el.cloneNode(true) as Element;
+    for (const hidden of heard.querySelectorAll('[aria-hidden=true]')) hidden.remove();
+    return [
+      heard.textContent,
+      ...[el, ...el.querySelectorAll('[aria-label]')].map(one => one.getAttribute('aria-label') ?? '')
+    ];
+  }
+  return all(root, '[data-hold]').flatMap(el => {
+    if (el.parentElement?.closest('svg')) return [];
+    const hold = el.dataset['hold']!;
+    const near = [el, el.previousElementSibling, el.nextElementSibling, el.closest('[aria-label]')].flatMap(words);
+    return near.some(text => text.includes(hold)) ? [] : [`only a long press says ${hold}`];
+  });
+}
 const nested = (root: ParentNode): string[] =>
   all(root, 'button button, button a, a button').map(el => `button in a button: ${el.outerHTML.slice(0, 80)}`);
 
@@ -68,6 +87,7 @@ export function faults(root: HTMLElement): string[] {
       ...outOfRange(root),
       ...emptyHeadings(root),
       ...doubleIds(root),
+      ...heldOnly(root),
       ...nested(root)
     ])
   ];

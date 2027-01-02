@@ -1,5 +1,5 @@
 /** Facts about a launch that do not change with the weather: directions, height, access. */
-import type { Spot } from '@av/pilot';
+import { pointName, type Spot } from '@av/pilot';
 import { NO_DATA } from '@av/air';
 import { rose } from '@av/sky';
 import { drawing, words } from '@av/sky/svg';
@@ -32,7 +32,16 @@ function compass(spot: Spot): string {
   );
   const { sectors, guessed } = spot;
   const art = rose(MIDDLE, MIDDLE, 46, { sectors, guessed, wind }) + letters.join('');
-  return drawing('', { width: SIZE, height: SIZE }, art);
+  return drawing('', { width: SIZE, height: SIZE, label: sectorText(spot) }, art);
+}
+const sectorsName = (guessed: boolean): string =>
+  guessed ? 'Launch sector estimated from the terrain' : 'Launch sectors';
+/** The compass in words: the good wind directions, then the possible ones. */
+function sectorText({ sectors, guessed }: Spot): string {
+  const fitting = (fit: number): string =>
+    sectors.flatMap((one, i) => (one === fit ? [pointName((i * 360) / sectors.length)] : [])).join(', ');
+  const [good, possible] = [fitting(2), fitting(1)];
+  return [`${sectorsName(guessed)}: ${good || 'none'}`, possible && `possible ${possible}`].filter(Boolean).join('; ');
 }
 
 /* ---- parts ---- */
@@ -45,8 +54,9 @@ interface FactProps {
 }
 const Fact = ({ icon, name, value, more }: FactProps) => (
   <>
-    <dt aria-label={name} data-hold={name}>
+    <dt data-hold={name}>
       <Icon id={icon} />
+      <span class="sr-only">{name}</span>
     </dt>
     <dd data-hold={name}>
       {value ?? NO_DATA}
@@ -100,7 +110,7 @@ export function PlacePage({ spot }: { readonly spot: Spot }) {
   return (
     <>
       <div class="place">
-        <Svg of={compass(spot)} data-hold={guessed ? 'Launch sector estimated from the terrain' : 'Launch sectors'} />
+        <Svg of={compass(spot)} data-hold={sectorsName(guessed)} />
         <dl>
           <Fact icon="sock" name="Launch altitude" value={format().altitude(spot.alt)} />
           <SunFact spot={spot} />

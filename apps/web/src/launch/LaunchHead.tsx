@@ -29,7 +29,6 @@ export function SaveButton({ spot }: { readonly spot: Spot }) {
       icon="star"
       label={saved ? savedLabel(spot) : 'Save'}
       word={saved ? 'Saved' : 'Save'}
-      pressed={saved}
       filled={saved}
     />
   );

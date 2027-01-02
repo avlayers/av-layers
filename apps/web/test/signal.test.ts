@@ -26,7 +26,7 @@ const change = async (doors: Partial<Feed>): Promise<void> => {
   use(changed(doors));
   await settle();
 };
-const isLoading = (): boolean => has('.app > .loading');
+const isLoading = (): boolean => has('.app > .loading, .app > [role=status] > .loading');
 /** A goal that a glide from Elfer reaches. */
 const GOAL = 'tap:195912,129480';
 
