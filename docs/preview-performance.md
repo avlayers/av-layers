@@ -16,6 +16,8 @@ Compare runs on the same renderer. Software and hardware GL differ too much.
 
 ## Phone scrub
 
+For v2, use [the time bar driver and screen checks](research/map-scrubbing.md). They cover hourly and daily drags, including wind at top of lift.
+
 Run `pnpm bench:scrub --url 'https://www.windmark.app/?lat=47.12&lon=11.33&z=10.6' --touch`
 against a v1 build with wind and launches visible. Start early in the forecast. For a
 comparison, pin the same hour with `t` and check the build IDs and final frames in both runs.
