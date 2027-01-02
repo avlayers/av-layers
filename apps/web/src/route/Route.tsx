@@ -181,7 +181,6 @@ function RouteHead({ flown, isOpen }: { readonly flown: Flight | null; readonly 
         act={kept ? `route-forget:${kept.id}` : 'route-keep'}
         icon="star"
         label={kept ? 'Saved' : 'Save'}
-        pressed={!!kept}
         filled={!!kept}
       />
       <IconButton act="show:share" icon={paneIcons.share} label="Share" />

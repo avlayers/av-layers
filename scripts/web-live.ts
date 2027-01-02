@@ -138,7 +138,8 @@ function watchRequests(page: Page): ReadonlyMap<string, number> {
 function watchModels(page: Page, say: (what: string) => void): void {
   page.on('response', async answer => {
     if (!new URL(answer.url()).pathname.endsWith('/v1/catalog') || !answer.ok()) return;
-    const { models = [] } = (await answer.json()) as {
+    /* the body is gone once the page has closed */
+    const { models = [] } = (await answer.json().catch(() => ({}))) as {
       models?: { model: string; available: boolean; error?: string }[];
     };
     const lost = models.filter(({ available }) => !available).map(({ model, error }) => `${model} ${error ?? ''}`);

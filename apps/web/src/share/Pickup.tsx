@@ -24,13 +24,16 @@ const When = (end: Arrival) => {
   const zone = zoneLabel(end);
   const [from, to] = [inTens(t - EARLY, Math.floor), inTens(t + LATE, Math.ceil)];
   return (
-    <p class="pickup-when" data-hold={source}>
-      <b>
-        <RoughTime text={timeText(inTens(t))} rough={rough} />
-      </b>{' '}
-      {clock(from)}–{clock(to)}
-      {zone && ` ${zone}`}
-    </p>
+    <>
+      <p class="pickup-when" data-hold={source}>
+        <b>
+          <RoughTime text={timeText(inTens(t))} rough={rough} />
+        </b>{' '}
+        {clock(from)}–{clock(to)}
+        {zone && ` ${zone}`}
+      </p>
+      <p class="sr-only">{source}</p>
+    </>
   );
 };
 const NoteLine = ({ icon, text, isDry }: Note) => (
