@@ -20,11 +20,11 @@
     "@av/thermodynamics": "workspace:*",
     "@av/versions": "workspace:*",
     "@mapbox/vector-tile": "3.0.0",
-    "pbf": "5.1.2"
+    "pbf": "5.2.1"
   },
   "devDependencies": {
     "@av/xc": "workspace:*",
     "@maplibre/geojson-vt": "6.3.0",
-    "@maplibre/vt-pbf": "4.3.3"
+    "@maplibre/vt-pbf": "4.3.5"
   }
 }
