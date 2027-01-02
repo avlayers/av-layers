@@ -1,10 +1,11 @@
 /**
  * `pnpm smoke:screens`: opens every screen of v2 with the sample week on four screen sizes. Fails on an error, a part that does not load, a
  * command without effect, a button that is out of reach, below something else or without a click, a name of a button below something else, a
- * part of a page from which it cannot be scrolled, a chart that is not drawn at its own size, or a Glide dial whose buttons a screen reader
- * cannot reach.
+ * part of a page from which it cannot be scrolled, a chart that is not drawn at its own size, a Glide dial whose buttons a screen reader
+ * cannot reach, or an unknown axe finding (WCAG 2.1 A and AA; text over the map is not checked).
  */
 import { fileURLToPath } from 'node:url';
+import axe from 'axe-core';
 import type { Browser, Page } from 'playwright';
 import { createServer } from 'vite';
 import { SCREENS } from '../apps/web/test/screens.js';
@@ -120,6 +121,64 @@ async function clickOnSliders(page: Page): Promise<string[]> {
   }
   return problems;
 }
+const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
+/**
+ * Known axe findings: a rule, the elements it finds that match a selector, and the issue that fixes them. A known finding that is found on no
+ * screen fails too, so the list stays true.
+ */
+const AXE_KNOWN: readonly { readonly rule: string; readonly where: string; readonly issue: number }[] = [
+  { rule: 'color-contrast', where: '.values i', issue: 2703 },
+  { rule: 'color-contrast', where: '.r3d-pin-sub', issue: 2703 },
+  { rule: 'scrollable-region-focusable', where: '.guide', issue: 2704 },
+  ...[
+    '[data-key-act^="day:"]',
+    '.key',
+    '.title',
+    '.wind-ref',
+    '.speed',
+    '.leg',
+    '.mark-pin',
+    '.r3d-pin',
+    'g[role=button]',
+    '.layer-grid button',
+    '.board-row',
+    '.xc-task',
+    '[data-act^="route-load:"]',
+    '.hour-row'
+  ].map(where => ({ rule: 'label-content-name-mismatch', where, issue: 2705 }))
+];
+/** `AXE_PLANT=1` adds a button without a name to every screen, so the smoke must fail. */
+const isPlanted = process.env['AXE_PLANT'] === '1';
+const axeSeen = new Set<number>();
+/** axe's findings on the app that are not known, one for each rule and element. Notes which known findings it saw. */
+async function axeFindings(page: Page): Promise<string[]> {
+  const [found, seen] = await page.evaluate(
+    async ([tags, known, planted]) => {
+      /* finish transitions: axe reads a half-faded word as low contrast */
+      for (const motion of document.getAnimations()) if (motion instanceof CSSTransition) motion.finish();
+      const app = document.querySelector('.app')!;
+      const plant = planted ? app.appendChild(document.createElement('button')) : null;
+      const { violations } = await (globalThis as unknown as { axe: typeof axe }).axe.run(app, {
+        runOnly: { type: 'tag', values: tags },
+        resultTypes: ['violations'],
+        elementRef: true
+      });
+      const seen = new Set<number>();
+      const found = violations.flatMap(({ id, impact, nodes }) =>
+        nodes.flatMap(({ target, element }) => {
+          const at = known.findIndex(({ rule, where }) => rule === id && element?.matches(where));
+          if (at >= 0) seen.add(at);
+          return at >= 0 ? [] : [`${id} (${impact}): ${target.join(' ')}`];
+        })
+      );
+      plant?.remove();
+      return [found, [...seen]] as const;
+    },
+    [AXE_TAGS, AXE_KNOWN, isPlanted] as const
+  );
+  for (const at of seen) axeSeen.add(at);
+  return found.map(problem => `axe ${problem}`);
+}
 /** The driver opens the Stubai pickup link before Route has loaded. */
 async function checkPickup(browser: Browser, url: string): Promise<void> {
   const page = await browser.newPage({ viewport: SIZES[0], hasTouch: true, isMobile: true });
@@ -180,6 +239,7 @@ async function draw(app: Demo, action: string | Start): Promise<string | null> {
 async function checkOn(size: (typeof SIZES)[number], browser: Browser, url: string): Promise<string[]> {
   const isPhone = size.width < 1000;
   const page = await browser.newPage({ viewport: size, hasTouch: isPhone, isMobile: isPhone });
+  await page.addInitScript({ content: axe.source });
   const problems: string[] = [];
   let screen = 'start';
   const add = (problem: string): void => {
@@ -204,6 +264,7 @@ async function checkOn(size: (typeof SIZES)[number], browser: Browser, url: stri
     for (const check of [cutOff, covered, stuck, resized])
       for (const problem of await page.evaluate(check)) add(problem);
     if (!isPhone) for (const problem of await clickOnSliders(page)) add(problem);
+    for (const problem of await axeFindings(page)) add(problem);
     if (name === 'windgram') {
       const hour = await demo.evaluate(app => app.S.t);
       await page.locator('[role=tab][data-act="page:windgram"]').press('ArrowRight');
@@ -245,6 +306,8 @@ try {
     const pair = await Promise.all(SIZES.slice(i, i + 2).map(size => checkOn(size, browser, url)));
     problems.push(...pair.flat());
   }
+  for (const [at, { rule, where, issue }] of AXE_KNOWN.entries())
+    if (!axeSeen.has(at)) problems.push(`axe ${rule} on ${where} is gone: remove it from AXE_KNOWN (#${issue})`);
   if (problems.length) throw new Error(`Problems on the screens of v2:\n${problems.join('\n')}`);
   console.log(`SCREENS ok ${Object.keys(SCREENS).length} on ${SIZES.length} sizes`);
 } finally {
