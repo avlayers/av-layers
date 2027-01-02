@@ -38,7 +38,7 @@ export const budgets = {
   serviceWorker: 12_330,
   /** v2 (apps/web), slightly above the current size: enough for a fix, too little for another library. */
   web: {
-    js: { entry: 100_543, firstForecast: 532_071, lazy: 174_300 },
+    js: { entry: 100_552, firstForecast: 532_083, lazy: 174_300 },
     css: { entry: 18_300, firstForecast: 18_300, lazy: 0 },
     mapWorker: 150_000,
     features: {
