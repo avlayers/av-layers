@@ -6,16 +6,15 @@ import type { GapId } from './gaps.ts';
  * - `outside`: no model covers this place or hour
  * - `offline`: no connection, and there is no saved copy
  * - `failed`: the server returned an error; another request may succeed
+ * - `preparing`: the server is still building a post-publish artifact (`404 xc-not-ready`); asked again at a steady pace
  */
-type Why = 'unserved' | 'outside' | 'offline' | 'failed';
+type Why = 'unserved' | 'outside' | 'offline' | 'failed' | 'preparing';
 
 /** No data, with the reason. */
 export interface Blank {
   readonly state: 'blank';
   readonly why: Why;
   readonly gap?: GapId;
-  /** True when the server is still building an async post-publish artifact (e.g. `404 xc-not-ready`). */
-  readonly preparing?: true;
 }
 /** Loading, or no data. */
 type Lack = { readonly state: 'loading' } | Blank;
@@ -28,9 +27,9 @@ export type Reading<T> = { readonly state: 'ready'; readonly value: T; readonly 
 export const ready = <T>(value: T, rest?: Reading<never> | null): Reading<T> =>
   rest ? { state: 'ready', value, rest: rest as Lack } : { state: 'ready', value };
 export const LOADING: Reading<never> = { state: 'loading' };
-export const blank = (why: Exclude<Why, 'unserved'>): Blank => ({ state: 'blank', why });
+export const blank = (why: Exclude<Why, 'unserved' | 'preparing'>): Blank => ({ state: 'blank', why });
 /** Post-publish data still being built on the server; retried automatically at a steady cadence. */
-export const preparing = (): Blank => ({ state: 'blank', why: 'failed', preparing: true });
+export const preparing = (): Blank => ({ state: 'blank', why: 'preparing' });
 /** Data that no server supplies yet. The app shows an area without data. */
 export const unserved = (gap: GapId): Blank => ({ state: 'blank', why: 'unserved', gap });
 
@@ -55,7 +54,7 @@ export function joined<T>(parts: readonly Reading<unknown>[], make: () => T): Re
 /** Whether something is missing because of a failure, so another request may bring it. */
 export function hasFailed(reading: Reading<unknown>): boolean {
   const lack = lackOf(reading);
-  return lack?.state === 'blank' && !lack.preparing && (lack.why === 'failed' || lack.why === 'offline');
+  return lack?.state === 'blank' && (lack.why === 'failed' || lack.why === 'offline');
 }
 /** The value; null if there is none, undefined while it is loading. */
 export function known<T>(reading: Reading<T>): T | null | undefined {

@@ -127,7 +127,9 @@ function finderBody(
   if (!isOnline() || r.state === 'loading') return <XcWait />;
   if (r.state === 'blank') {
     if (r.why === 'offline') return <XcWait online={false} />;
-    return r.why === 'failed' ? tileBlank('off', 'Not loaded', 'retry') : tileBlank('help', 'No data');
+    return r.why === 'failed' || r.why === 'preparing'
+      ? tileBlank('off', 'Not loaded', 'retry')
+      : tileBlank('help', 'No data');
   }
   const fmt = format();
   const c = startClock(origin);

@@ -19,6 +19,8 @@ import {
   BESIDE,
   blank,
   boundsOf,
+  hasFailed,
+  preparing,
   tooLongKm,
   LOADING,
   mapReading,
@@ -41,6 +43,16 @@ describe('a reading', () => {
     for (const reading of [LOADING, blank('offline'), unserved('wave')])
       expect(mapReading(reading, () => 1)).toBe(reading);
     expect([valueOf(ready(0)), valueOf(LOADING)]).toEqual([0, null]);
+  });
+  it('that is preparing is its own reason, not a failure', () => {
+    expect(preparing()).toEqual({ state: 'blank', why: 'preparing' });
+    expect([hasFailed(preparing()), hasFailed(ready(1, preparing())), hasFailed(blank('failed'))]).toEqual([
+      false,
+      false,
+      true
+    ]);
+    // @ts-expect-error only preparing() makes one
+    blank('preparing');
   });
 });
 describe('a saved area', () => {

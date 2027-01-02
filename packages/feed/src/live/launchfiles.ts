@@ -32,8 +32,7 @@ const MAX_FULL_ROWS = 24;
 /** Greatest number of decoded frames kept per mark row (`Cache` holds at most twice as many). */
 const MAX_MARK_FRAMES = 8;
 
-const restKey = (rest: Blank | null): string =>
-  rest ? `${rest.why}|${rest.gap ?? ''}|${rest.preparing ? 1 : ''}` : '';
+const restKey = (rest: Blank | null): string => (rest ? `${rest.why}|${rest.gap ?? ''}` : '');
 
 /** Per-tile decoded rows: bounded mark frames for every viewed launch, and at most `MAX_FULL_ROWS` full rows for lists. */
 function createTileRows() {

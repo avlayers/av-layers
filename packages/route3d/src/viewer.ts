@@ -628,7 +628,7 @@ export function createRoute3DViewer(
   const rebuildSceneForData = (next: Route3DData, geometryChanged: boolean) => {
     const theme = next.theme;
     const tps = next.turnpoints;
-    isPointMode = next.mode === 'point' || tps.length === 1;
+    isPointMode = next.mode === 'point';
     if (tps.length === 0 || next.samples.length === 0) return;
 
     track = isPointMode
