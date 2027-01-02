@@ -1,6 +1,6 @@
 /** The coloured layer during pans and scrubs. */
 import { expect, it, vi } from 'vitest';
-import { blank, LOADING, mapReading, ready, type Reading } from '@av/feed';
+import { blank, LOADING, mapReading, preparing, ready, type Reading } from '@av/feed';
 import { perObject } from '@av/air/cache';
 import { clockNow, DAYS, endScrub, holdDays, invalidate, pickDay, S, scrubTo, startScrub } from '@av/state/testing';
 import { drawnColours } from '../src/map/colours.ts';
@@ -170,10 +170,12 @@ it('shows the selected hour and its wind while scrubbing until both hours can bl
   };
   const warm = [NOON + 1, 6, [6, 0], false];
   const empty = [undefined, undefined, undefined, true];
-  for (const lost of [blank('failed'), ready(6, LOADING), ready(6, blank('failed'))]) {
+  for (const lost of [blank('failed'), ready(6, LOADING), ready(6, preparing())]) {
     expect(await shown()).toEqual(warm);
     expect(await shown(lost)).toEqual(empty);
   }
+  // A part that failed must not hide the parts that arrived, as at rest.
+  expect(await shown(ready(6, blank('failed')))).toEqual(warm);
   expect(await shown()).toEqual(warm);
   earlier = blank('offline');
   expect(await shown()).toEqual(empty);

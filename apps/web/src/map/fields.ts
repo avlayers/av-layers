@@ -6,7 +6,6 @@ import {
   solarDayIndex,
   solarDayWindow,
   valueOf,
-  whole,
   type Feed,
   type Field,
   type FieldId,
@@ -188,7 +187,11 @@ export function readPair<T>(hour: number, share: number, read: (hour: number) =>
   if (S.scrub && next && (!from || !to || scrubPair(mapMoment()).some(lackOf))) {
     const selected = Math.round(mapMoment());
     const at = selected === hour ? reading : next;
-    return { hour: selected, from: reading.state === 'blank' ? null : valueOf(whole(at)), to: null };
+    // Wait for parts still loading. A part that failed leaves the rest drawn, as at rest.
+    const lack = lackOf(at);
+    const waiting = lack?.state === 'loading' || (lack?.state === 'blank' && lack.why === 'preparing');
+    const shown = reading.state === 'blank' || waiting ? null : valueOf(at);
+    return { hour: selected, from: shown, to: null };
   }
   return { hour, from, to };
 }

@@ -202,6 +202,9 @@ export async function windPack(bucket: R2Bucket, m: ManifestV5, entry: Entry, fr
         const tile = plan(span.start + k);
         if (!tile) continue;
         if (!fineAt.has(tile.fineSlot)) {
+          // Without a complete donor tile of the expected size keep this tile's full columns.
+          const fineShard = parts.get('fine')?.[Math.floor(tile.fineSlot / WIND_INDEX_ENTRIES)];
+          if (!fineShard || tile.fineSlot % WIND_INDEX_ENTRIES >= fineShard.count || fineShard.bytes / fineShard.count !== tileBytes) continue;
           spans.push({ name: 'fine', kind: 'fine', start: tile.fineSlot, count: 1 });
           chunkBytes.push(tileBytes);
           fineAt.set(tile.fineSlot, bytes);

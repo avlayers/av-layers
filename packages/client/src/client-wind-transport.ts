@@ -449,9 +449,9 @@ export class WindTransport implements WindOwner {
         if (attemptSignal.aborted) cancel();
       }
       const res = await (handle ? handle.response : (this.options.fetchImpl ?? fetch)(url, init));
-      // A rejected compact span should not disable span support for the full product.
-      if ((res.status === 400 && url.includes(`/${FINE_TOP}/`)) ||
-        ((res.status === 400 || res.status === 404) && /\/wind-(?:surface|tol(?:-\d{4})?)\/\d/.test(url))) {
+      // A rejected compact span should not disable span support for the full product. Older servers answer an unknown
+      // kind with 400. A 404 is a missing tile, as for full columns, and must not turn projections off.
+      if (res.status === 400 && (url.includes(`/${FINE_TOP}/`) || /\/wind-(?:surface|tol(?:-\d{4})?)\/\d/.test(url))) {
         await res.body?.cancel();
         throw new UnsupportedProjection();
       }

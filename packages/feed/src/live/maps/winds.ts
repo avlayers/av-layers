@@ -163,22 +163,42 @@ const loadAt =
  * is at the surface.
  */
 const loadAtTop: Load = async (maps, mapView, isAveraged, [signal, hold]) => {
-  const read = (compact: boolean) =>
+  const read = (compact: boolean, own = signal) =>
     maps.surfaceWinds(
       mapView,
       { heights: WIND_HEIGHTS, withGround: true, withLift: true, isAveraged, compact },
-      signal,
+      own,
       hold
     );
-  const [first, { at: liftAt, native }] = await Promise.all([
-    read(true),
-    loadLift(maps, mapView, signal, hold, { topOnly: isAveraged })
-  ]);
-  /* A coarsened lift mosaic can select a height outside the compact donor range. */
-  let source = first;
-  if (source?.compact && !native) {
-    source.dispose();
-    source = await read(false);
+  /* Start compact wind with the lift. A coarsened lift mosaic can select a height outside the compact donor range:
+     then stop the compact read at once and read full columns, rather than after it finishes. */
+  const early = new AbortController();
+  const stop = () => early.abort(signal.reason);
+  signal.addEventListener('abort', stop, { once: true });
+  const first = read(true, early.signal);
+  let source: Awaited<ReturnType<typeof read>>;
+  let liftAt: Awaited<ReturnType<typeof loadLift>>['at'];
+  try {
+    const lift = await loadLift(maps, mapView, signal, hold, { topOnly: isAveraged });
+    liftAt = lift.at;
+    if (lift.native) source = await first;
+    else {
+      early.abort();
+      void first.then(
+        s => s?.dispose(),
+        () => {}
+      );
+      source = await read(false);
+    }
+  } catch (error) {
+    early.abort();
+    void first.then(
+      s => s?.dispose(),
+      () => {}
+    );
+    throw error;
+  } finally {
+    signal.removeEventListener('abort', stop);
   }
   if (!source) return blank('failed');
   /* the wind at a place and its level are read together */

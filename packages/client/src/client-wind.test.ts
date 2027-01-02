@@ -302,8 +302,8 @@ it('reuses a clipped tile for surface but never for full TOL outside its quarter
   expect(reads.sort()).toEqual(['fine', 'wind-tol', 'wind-tol-0000']);
 });
 
-it.each([400, 404])('retries the standard product on an older server (%s)', async status => {
-  const { cache, view, source, reads } = compactFixture(status);
+it('retries the standard product on an older server', async () => {
+  const { cache, view, source, reads } = compactFixture(400);
   const surface = source();
   expect(await surface.load(view)).toBe('ready');
   expect(surface.sample(0.5, 0.5, 'surface')).toEqual({ status: 'valid', u: 1, v: 2 });
@@ -311,6 +311,14 @@ it.each([400, 404])('retries the standard product on an older server (%s)', asyn
   expect(cache.fullWindOnly).toBe(true);
   surface.dispose();
   cache.clear();
+  expect(cache.fullWindOnly).toBe(false);
+});
+
+it('keeps compact tiles after a missing compact tile', async () => {
+  const { cache, view, source, reads } = compactFixture(404);
+  // Missing like any full tile. It must not switch the session to full columns.
+  await expect(source().load(view)).rejects.toThrow('Numeric chunk missing');
+  expect(reads).not.toContain('wind');
   expect(cache.fullWindOnly).toBe(false);
 });
 

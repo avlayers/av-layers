@@ -72,13 +72,14 @@ describe('the wind on the map', () => {
       maps.surfaceWinds = async (...args) => {
         const compact = !!args[1].compact;
         attempts.push(compact);
-        if (!compact) expect(dispose).toHaveBeenCalledOnce();
         const sampler = await readWind(...args);
         return sampler && Object.assign(sampler, { compact, dispose });
       };
       const result = await answerOf(() => windAtHeight(maps, { kind: 'top' }, 0, { box: BOX, step: 0 }, CHOICE));
       expect(attempts).toEqual(kind === 'native' ? [true] : [true, false]);
       expect(valueOf(result)?.compact).toBe(kind === 'native');
+      // A rejected compact read is stopped and released, never kept.
+      await vi.waitFor(() => expect(dispose).toHaveBeenCalledTimes(kind === 'native' ? 0 : 1));
     }
   );
   it('carries the build expiry with cached winds', async () => {
