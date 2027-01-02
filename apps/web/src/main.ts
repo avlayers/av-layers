@@ -9,7 +9,7 @@ import { firstLook, preloadLand } from './shell/firstlook.ts';
 import { reloadOnDeploy } from './shell/fresh.ts';
 import { keepTime } from './shell/minute.ts';
 import { welcome } from './shell/welcome.ts';
-import { keepWorker, openNewVersion } from './shell/worker.ts';
+import { keepWorker, openNewVersion, takeNewVersion } from './shell/worker.ts';
 import { writeBack } from './shell/writeback.ts';
 import './styles/index.css';
 
@@ -49,7 +49,7 @@ function run(root: HTMLElement): void {
     })
   );
   const store = localStore();
-  reloadOnDeploy();
+  reloadOnDeploy(takeNewVersion);
   const { timeZone: zone } = Intl.DateTimeFormat().resolvedOptions();
   restore(store, { language: navigator.language, zone, now: Date.now() });
   const hasPlace = !!(link.camera || link.site || link.route || link.glide);
