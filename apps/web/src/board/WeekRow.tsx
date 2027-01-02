@@ -14,7 +14,7 @@ interface WeekRowProps extends Row {
   readonly open: number;
   readonly bars: (day: number) => Reading<Bars>;
 }
-/** The Tab key stops at the open day only. PageUp and PageDown change it. */
+/** The Tab key stops at the open day only. PageUp and PageDown change it. Its button stays the same, so it keeps the focus. */
 function SevenDays({ spot: { id, name }, w, open, bars }: Omit<WeekRowProps, 'assessment'>) {
   const own = (w - 8) / DAYS;
   const pattern = `seven-${id.replace(/\W/g, '')}`;
@@ -24,7 +24,7 @@ function SevenDays({ spot: { id, name }, w, open, bars }: Omit<WeekRowProps, 'as
         const { art, words } = dayStrip(`${pattern}-${i}`, bars(day), own, HIGH, STYLE);
         return (
           <button
-            key={i}
+            key={day === open ? 'open' : day}
             tabIndex={day === open ? undefined : -1}
             aria-pressed={day === open}
             data-act={`cell:${id},${day}`}

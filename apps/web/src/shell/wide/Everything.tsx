@@ -68,6 +68,7 @@ export function Everything({ spot }: { readonly spot: Spot }) {
   return (
     <div class="wide-columns">
       {columns.map((pages, i) => (
+        // eslint-disable-next-line av/no-index-key -- positional
         <Column key={i} spot={spot} w={w} pages={pages}>
           {i === 2 && <Picture spot={spot} w={w} h={HIGH_PICTURE} />}
         </Column>

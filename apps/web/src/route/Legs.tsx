@@ -64,6 +64,7 @@ export function Legs({ flown }: { readonly flown: Flight }) {
   return (
     <div class="rows" data-scroll>
       {S.route.points.slice(1).map((_, i) => (
+        // eslint-disable-next-line av/no-index-key -- positional
         <Leg key={i} i={i + 1} flown={flown} isOpen={open === i + 1} />
       ))}
     </div>
