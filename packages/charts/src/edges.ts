@@ -53,17 +53,15 @@ export const GROUND_ROW = 15;
 /** A number on the ground of a drawing `h` px high. */
 export const groundNumber = (x: number, h: number, text: string): string =>
   words('ground-number', x, h - 4, text, { size: 'xs', anchor: 'middle' });
-/** The hours of the day, the current one on a chip, in a drawing `h` px high. */
+/** The hours of the day, the current one on a chip while the time is on the hour, in a drawing `h` px high. */
 export function clockRow(h: number, { airs, x, now }: Hours): string {
-  const { own } = ownTexts(airs);
-  const texts = own.map(({ hour }) => String(hour.hour));
-  const shown = onClock(own, texts, x(1) - x(0), now);
-  const current = now === undefined ? null : Math.round(now);
-  return own
+  const texts = airs.map(({ hour }) => String(hour.hour));
+  const shown = onClock(airs, texts, x(1) - x(0), now);
+  return airs
     .map(({ hour }, i) => {
       if (!shown[i]) return '';
       const at = x(hour.hour);
-      return hour.hour === current
+      return hour.hour === now
         ? hourNumber(hour.hour, at, { y: h - 4, size: 'xs', isNow: true })
         : groundNumber(at, h, texts[i]!);
     })
