@@ -35,10 +35,10 @@ const findAgain = (root: HTMLElement, target: Target | null): Element | null => 
   return target.selector === null ? null : root.querySelector(target.selector);
 };
 const focusOn = (el: Element | null | undefined): void => (el as Control | null)?.focus({ preventScroll: true });
-/** The scrolling element gets the focus, so the scroll keys work at once. */
+/** The scrolling element gets the focus, so the scroll keys work at once. One that Tab reaches keeps its place. */
 function focusOnPage(opened: HTMLElement): void {
   const scroller = opened.querySelector<HTMLElement>(':scope > [data-scroll]');
-  if (scroller) scroller.tabIndex = -1;
+  if (scroller && !scroller.hasAttribute('tabindex')) scroller.tabIndex = -1;
   focusOn(scroller ?? opened);
 }
 /** The head of the open pane, or its first control. */

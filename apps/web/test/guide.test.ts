@@ -75,3 +75,10 @@ it('names the models that publish visibility and lightning', () => {
     expect(text).toContain(`. ${modelNames(VISIBILITY_MODELS)} only`);
   expect(WORDS.dry.how).toMatch(new RegExp(`^${modelNames(LIGHTNING_MODELS)} only `));
 });
+it('lets Tab reach the text of every guide page, to scroll it', async () => {
+  await open('show:guide');
+  expect(document.activeElement).toBe(find('.guide'));
+  expect(find('.guide').tabIndex).toBe(0);
+  await go('guide:symbols');
+  expect(find('.guide').tabIndex).toBe(0);
+});

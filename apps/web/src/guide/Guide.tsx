@@ -41,7 +41,8 @@ export function Guide() {
   return (
     <>
       <PageHead tabs={<Tabs of={TABS} open={open} act={id => `guide:${id}`} />} />
-      <div class="guide" data-scroll key={open} ref={sheet}>
+      {/* Tab reaches the text to scroll it: most pages hold no control */}
+      <div class="guide" data-scroll tabIndex={0} key={open} ref={sheet}>
         {lack ? <Nothing of={lack} /> : <Page />}
       </div>
     </>
