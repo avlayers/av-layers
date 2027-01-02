@@ -10,6 +10,7 @@ const AV = {
   rules: {
     layers,
     'no-html-sinks': syntax,
+    'no-index-key': syntax,
     'state-writes': syntax,
     'style-props': syntax,
     'style-values': syntax,
@@ -32,6 +33,18 @@ const COPY_RULES = [
 const HTML_SINKS = {
   selector: 'AssignmentExpression > MemberExpression.left:matches([property.name=/^(innerHTML|outerHTML)$/], [property.value=/^(innerHTML|outerHTML)$/]), CallExpression[callee.property.name="insertAdjacentHTML"], JSXAttribute[name.name="dangerouslySetInnerHTML"]',
   message: 'Only the imperative islands write HTML.'
+};
+
+// A key names the item, so focus and state follow it when the list shifts. Lists that are only positions say so beside the key.
+const INDEX_KEY = {
+  selector: [
+    'JSXAttribute[name.name="key"] > JSXExpressionContainer > Identifier',
+    'JSXAttribute[name.name="key"] > JSXExpressionContainer > TemplateLiteral > Identifier',
+    'JSXAttribute[name.name="key"] > JSXExpressionContainer > CallExpression[callee.name="String"] > Identifier'
+  ]
+    .map(key => `${key}[name=/^(i|j|index|idx)$/]`)
+    .join(', '),
+  message: 'Key by what the item is, not its place in the list.'
 };
 
 // `import * as z` lets the Worker and browser bundles drop zod's locales (docs/decisions/0002-libraries-and-kept-infrastructure.md);
@@ -174,6 +187,11 @@ export default tseslint.config(
     files: ['{apps/preview,packages/route3d}/src/**/*.{ts,tsx}'],
     ignores: ['**/*.test.{ts,tsx}'],
     rules: SIZE
+  },
+  {
+    files: V2,
+    ignores: ['**/*.test.{ts,tsx}'],
+    rules: { 'av/no-index-key': ['error', INDEX_KEY] }
   },
   {
     files: V2,

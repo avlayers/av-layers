@@ -128,11 +128,13 @@ export function Key() {
         style={{ '--fade': String(S.map.opacity * drawn.layer.opacity) }}
       >
         {cells.map(({ color }, i) => (
+          // eslint-disable-next-line av/no-index-key -- positional
           <i key={i} data-clear={attr(!color)} style={{ '--c': color ?? 'transparent' }} />
         ))}
       </span>
       <span class="key-steps">
         {cells.map(({ text }, i) => (
+          // eslint-disable-next-line av/no-index-key -- positional
           <u key={i}>{text}</u>
         ))}
       </span>
