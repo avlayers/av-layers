@@ -310,17 +310,16 @@ it('the models fold tells loading and failed models from no models, and retries 
   const shows = async (runs: Feed['runs']): Promise<readonly (string | null)[]> => {
     use({ ...changed({ runs }), retry });
     await settle();
-    return textsOf('.layers .blank');
+    return [nameOf('.layers .loading'), ...textsOf('.layers .blank')];
   };
   expect(await shows(() => LOADING)).toEqual(['Loading']);
-  expect(textOf('.layers [role=status]')).toBe('Loading');
-  expect(await shows(() => blank('failed'))).toEqual(['Not loaded']);
+  expect(await shows(() => blank('failed'))).toEqual([null, 'Not loaded']);
   await tap('.layers .blank[data-act=retry]');
   expect(retry).toHaveBeenCalledOnce();
   expect(await shows(() => ready([], LOADING))).toEqual(['Loading']);
-  expect(await shows(() => ready([], blank('failed')))).toEqual(['Not loaded']);
+  expect(await shows(() => ready([], blank('failed')))).toEqual([null, 'Not loaded']);
   for (const none of [blank('outside'), ready([])])
-    expect(await shows(() => none)).toEqual([expect.stringMatching(/^No forecast for this location/)]);
-  expect(await shows(feed.runs.bind(feed))).toEqual([]);
+    expect(await shows(() => none)).toEqual([null, expect.stringMatching(/^No forecast for this location/)]);
+  expect(await shows(feed.runs.bind(feed))).toEqual([null]);
   expect(textsOf('.layers .hour-row .model-name')).toEqual(['ICON7 km', 'GFS28 km']);
 });

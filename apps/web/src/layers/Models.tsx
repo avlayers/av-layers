@@ -6,7 +6,7 @@ import { modelsHere } from './picker.ts';
 
 export function Models({ w }: { readonly w: number }) {
   const models = modelsHere();
-  if (models.state !== 'ready') return <Nothing of={models} isRow />;
+  if (models.state !== 'ready') return <Nothing of={models} />;
   const { runs, best, day } = models.value;
   return <ModelRows runs={runs} best={best} day={day} barsFor={choice => modelBars(day, choice)} w={w} />;
 }
