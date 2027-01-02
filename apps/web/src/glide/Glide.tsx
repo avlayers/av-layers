@@ -58,13 +58,13 @@ function Pictures({ line, now, w }: { readonly line: Line; readonly now: GlideNo
   const { start, map, zones } = now;
   const land = { start, relief: map.relief, zones };
   const h = pictureHeight();
-  const { svg, hits, wing } = glideProfile(line, land, w, h);
+  const { art, hits, wing } = glideProfile(line, land, w, h);
   useBeat();
   return (
     <>
       <GlideValues now={now} line={line} />
       <div class="glide-picture" data-slide={`glide:${w}`}>
-        <Svg of={svg} hits={hits} surface={asWing(line)} />
+        <Svg of={art} hits={hits} surface={asWing(line)} />
         <Svg of={wing(S.glide.along ?? 0)} />
       </div>
     </>

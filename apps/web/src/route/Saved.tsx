@@ -1,7 +1,7 @@
 /** The saved routes, and the open one while it is not saved. */
 import { boxOf, callText, lengthOf, WAITING, type Pos, type Settled } from '@av/pilot';
 import { shapes } from '@av/sky';
-import { circle, drawing, path } from '@av/sky/svg';
+import { circle, drawingParts, path, type DrawingParts } from '@av/sky/svg';
 import { CLEARANCE, format, isSameLine, keptRoute, markOf, S, type SavedRoute } from '@av/state/view';
 import { Icon, IconButton, Mark, Svg } from '@av/ui';
 import { useLoadedRows } from '../parts/loadedRows.ts';
@@ -11,14 +11,14 @@ import { verdictAlong } from './flight.ts';
 const SIZE = 44;
 const RIM = 5;
 /** The line as a small picture, with a dot at the start. */
-export function thumb(points: readonly Pos[]): string {
+export function thumb(points: readonly Pos[]): DrawingParts {
   const [left, top, right, bottom] = boxOf(points);
   const scale = (SIZE - 2 * RIM) / Math.max(right - left, bottom - top, 1);
   const line = points.map(([x, y]): shapes.Pt => [
     SIZE / 2 + (x - (left + right) / 2) * scale,
     SIZE / 2 + (y - (top + bottom) / 2) * scale
   ]);
-  return drawing(
+  return drawingParts(
     '',
     { width: SIZE, height: SIZE },
     path('route-thumb', shapes.polyline(line)) + circle('route-thumb-start', ...line[0]!, 4)
