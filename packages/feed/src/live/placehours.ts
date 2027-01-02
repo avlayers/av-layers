@@ -207,9 +207,9 @@ function launchFrames(sources: Sources, stands: readonly Stand[], repeat: () => 
       {
         /* Charge actual profiles. A sparse tile often has two sites, a dense one can have 64. */
         max: MAX * GROUP,
-        weight: rows => rows?.size || 1,
+        weight: rows => rows?.size ?? 0,
         refreshPendingAfter: MINUTE_MS,
-        atOnce: 4,
+        /* The shared scheduler admits these reads within their deadline, including time in its queue. */
         wait: DELAY_MS,
         repeat
       }

@@ -5,7 +5,7 @@ import { bytesResponse, deferred, fakeFetch, fetchInOrder, untilAbort } from '~t
 import { FramePacks, WindTransport } from './client-wind-transport.ts';
 import type { ForecastRequestSpec } from './client-request-scheduler.ts';
 import { createPreparationBudget } from './client-preparation-budget.ts';
-import { WindDataCache } from './client-wind-cache.ts';
+import { WindCapacityError, WindDataCache } from './client-wind-cache.ts';
 
 const url = 'https://api.test/v1/models/m/runs/b/data/f001/field-star-rating/7', bytes = 4096, later = () => Date.now() + 60_000;
 
@@ -49,6 +49,47 @@ it('finds ready chunks by URL and forgets removed ones', () => {
   expect(cache.evictUnreferenced()).toBe(bytes);
   expect(cache.hasReady(url, bytes)).toBe(false);
   expect(cache.allocatedBytes).toBe(0);
+});
+
+it('admits lazy slots separately from bytes and evicts the least recently used idle tile for either limit', () => {
+  const cache = new WindDataCache(WIND_FRAME_LIMIT, 3), size = WIND_FRAME_LIMIT / 2;
+  for (const key of ['a', 'b']) cache.seedReady(key, new Uint8Array(size), later());
+  cache.release(cache.take('a', size, later()));
+  const lazy = (key: string) => cache.take(key, size, later(), true, true);
+  const c = lazy('c');
+  expect(cache.has('b')).toBe(true);
+  cache.allocate(c, true);
+  expect([cache.has('a'), cache.has('b')]).toEqual([true, false]);
+  const d = lazy('d'), e = lazy('e');
+  expect(cache.has('a')).toBe(false);
+  expect(cache.allocatedBytes).toBe(size);
+  expect(() => lazy('f')).toThrow(WindCapacityError);
+  cache.allocate(d, true);
+  expect(() => cache.allocate(e, true)).toThrow(WindCapacityError);
+  for (const tile of [c, d, e]) cache.release(tile);
+  expect(cache.allocatedBytes).toBe(0);
+});
+
+it('reclaims only the bytes requested and keeps active and settling reads leased through a clear', async () => {
+  const budget = createPreparationBudget(4 * bytes), cache = new WindDataCache(undefined, undefined, budget);
+  const empty = cache.take('empty', bytes, later(), true, true);
+  empty.used = 0; cache.release(empty);
+  const active = cache.take('active', bytes, later()), pending = cache.take('pending', bytes, later());
+  active.used = bytes;
+  const fill = cache.start([pending], async () => null);
+  cache.release(pending);
+  for (const key of ['old', 'recent']) cache.seedReady(key, new Uint8Array(bytes), later());
+  const other = budget.reserve('other', 1)!;
+  expect([cache.has('empty'), cache.has('old'), cache.has('recent')]).toEqual([true, false, true]);
+  expect(cache.evictUnreferenced()).toBe(bytes);
+  expect(cache.has('empty')).toBe(false);
+  cache.clear();
+  expect(cache.hasReady('active', bytes)).toBe(false);
+  expect(budget.used).toBe(2 * bytes + 1);
+  await fill.promise;
+  expect(budget.used).toBe(bytes + 1);
+  cache.release(active); other.release();
+  expect(budget.used).toBe(0);
 });
 
 it('counts only the first live backing of each tile, prioritising the selected frame then cache order', () => {

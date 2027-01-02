@@ -362,7 +362,7 @@ describe('a series of reads', () => {
 
 it('charges sparse launch tiles by their actual profiles, evicting only enough to fit', async () => {
   const read = (key: string, rows: number) =>
-    requests.read('launch-hour', key, async () => rows, { max: 64, weight: count => count || 1 });
+    requests.read('launch-hour', key, async () => rows, { max: 64, weight: count => count });
   requests.beginDraw();
   read('a', 10);
   read('b', 24);
@@ -377,4 +377,20 @@ it('charges sparse launch tiles by their actual profiles, evicting only enough t
   requests.beginDraw();
   requests.endDraw();
   expect(requests.held('launch-hour').map(([key]) => key)).toEqual(['b', 'c', 'd', 'missing']);
+});
+
+it('keeps empty and failed answers within the same weighted limit', async () => {
+  const options = { max: 2, weight: (count: number) => count };
+  draw(() => {
+    requests.read('rows', 'failed', async () => blank('failed'), options);
+    requests.read('rows', 'empty', async () => 0, options);
+    requests.read('rows', 'one', async () => 1, options);
+  });
+  await settle();
+  draw(() => {});
+  expect(requests.known('rows', 'failed')).toBeNull();
+  expect(requests.held('rows')).toEqual([
+    ['empty', 0],
+    ['one', 1]
+  ]);
 });

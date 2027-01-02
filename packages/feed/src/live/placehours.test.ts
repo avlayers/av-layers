@@ -343,7 +343,9 @@ it('keeps exact hot points on screen without a competing optional read', async (
   expect(launchHours).not.toHaveBeenCalled();
 });
 
-it('promotes three pending launch tiles and gets the same hours as 38 separate points', async () => {
+it.each([3, 6])('promotes %i pending tiles together and matches the point hours', async count => {
+  const west = LAUNCHES.map(p => ({ ...p, lon: p.lon - 360 / 128 }));
+  const places = count === 3 ? LAUNCHES : [...LAUNCHES, ...west];
   const gate = deferred();
   const promoted = vi.fn();
   launchHours.mockImplementation(async (_, id, x, y, _signal, priority) => {
@@ -351,22 +353,22 @@ it('promotes three pending launch tiles and gets the same hours as 38 separate p
     priority.promote = promoted;
     await gate.promise;
     expect(priority.priority).toBe('foreground');
-    return LAUNCHES.filter(place => {
+    return places.flatMap(place => {
       const tile = launchTileAt(place.lat, place.lon);
-      return x === tile.x && y === tile.y;
-    }).map(place => launchRow(place, id));
+      return x === tile.x && y === tile.y ? [launchRow(place, id)] : [];
+    });
   });
   const { read, loaded, requests } = start({ onMap: true });
-  requests.ahead(() => read(NOON, ...LAUNCHES), 1);
-  await until(() => expect(launchHours).toHaveBeenCalledTimes(3));
-  expect(read(NOON, ...LAUNCHES).every(answer => answer === LOADING)).toBe(true);
+  requests.ahead(() => read(NOON, ...places), 1);
+  await until(() => expect(launchHours).toHaveBeenCalledTimes(count));
+  expect(read(NOON, ...places).every(answer => answer === LOADING)).toBe(true);
   gate.resolve();
-  const hours = await loaded(NOON, ...LAUNCHES);
-  expect(promoted).toHaveBeenCalledTimes(3);
-  expect(read(NOON, LAUNCHES[0]!).map(valueOf)).toEqual([hours[0]]);
-  expect(launchHours).toHaveBeenCalledTimes(3);
+  const hours = await loaded(NOON, ...places);
+  expect(promoted).toHaveBeenCalledTimes(count);
+  expect(read(NOON, places[0]!).map(valueOf)).toEqual([hours[0]]);
+  expect(launchHours).toHaveBeenCalledTimes(count);
   expect([samples.mock.calls.length, profile.mock.calls.length]).toEqual([0, 0]);
-  expect(hours).toEqual(await start().loaded(NOON, ...LAUNCHES));
+  expect(hours).toEqual(await start().loaded(NOON, ...places));
 });
 it('falls back only for exact coordinates absent from a launch tile, or an absent tile', async () => {
   const places = LAUNCHES.slice(0, 2);
