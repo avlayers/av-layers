@@ -42,6 +42,39 @@ function changeVersion(): void {
   if (now < JUST_MS) location.reload();
   else void reloadIfServed({ patience: JUST_MS });
 }
+/** Longest wait for a new version to be stored and take over, ms. */
+const TAKE_MS = 30_000;
+/**
+ * Whether a reload now gets the site's version. The worker answers it with the page of its own version, whose files
+ * the site may have deleted, so a new version is stored and put in charge first.
+ */
+export function takeNewVersion(): Promise<boolean> {
+  const serviceWorker = container();
+  /* a worker that took over already answers with the new page */
+  if (!serviceWorker?.controller || isReplaced) return Promise.resolve(true);
+  let isLate = false;
+  const isTaken = new Promise<boolean>(resolve => {
+    setTimeout(() => {
+      isLate = true;
+      resolve(false);
+    }, TAKE_MS);
+    serviceWorker.addEventListener('controllerchange', () => resolve(true), { once: true });
+  });
+  const offer = async (): Promise<boolean> => {
+    const registration = await serviceWorker.getRegistration();
+    const next =
+      registration &&
+      (registration.installing ?? registration.waiting ?? (await registration.update(), registration.installing));
+    if (!next) return false;
+    const tell = (): void => {
+      if (!isLate && next.state === 'installed' && !reloadsHeld()) replace(registration);
+    };
+    next.addEventListener('statechange', tell);
+    tell();
+    return isTaken;
+  };
+  return Promise.race([isTaken, offer()]);
+}
 /** Called first, so that no change of the worker is missed. Opens the version that waits after a reload, which the old worker answers itself. */
 export async function openNewVersion(): Promise<void> {
   const serviceWorker = container();

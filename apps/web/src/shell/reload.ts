@@ -20,6 +20,8 @@ async function servedPage(patience: number): Promise<Document> {
 interface Reload {
   readonly patience?: number;
   readonly isWanted?: (page: Document) => boolean;
+  /** Whether a reload would get the page the site serves. */
+  readonly canTake?: () => Promise<boolean>;
 }
 let isAsking = false;
 let isHeld = false;
@@ -34,11 +36,15 @@ export const onReleased = (listen: () => void): void => {
   onRelease = listen;
 };
 export const reloadsHeld = (): boolean => isHeld;
-export async function reloadIfServed({ patience = PATIENCE_MS, isWanted = () => true }: Reload = {}): Promise<void> {
+export async function reloadIfServed({
+  patience = PATIENCE_MS,
+  isWanted = () => true,
+  canTake
+}: Reload = {}): Promise<void> {
   if (isAsking || isHeld) return;
   isAsking = true;
   try {
-    if (wasReloaded() || !isWanted(await servedPage(patience)) || isHeld) return;
+    if (wasReloaded() || !isWanted(await servedPage(patience)) || (canTake && !(await canTake())) || isHeld) return;
     sessionStorage.setItem(RELOADED, String(Date.now()));
     location.reload();
   } catch {

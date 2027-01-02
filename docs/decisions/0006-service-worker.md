@@ -50,6 +50,11 @@ patched `minimatch` override.
   pack asks only when the pilot reloads it (one more reload); otherwise its
   update waits until a navigation finds no window on the old worker. First
   installs claim open pages without reloading.
+- A page whose lazy file the site has deleted (`RETAINED_ASSET_RELEASES` in
+  `scripts/operations.ts`; the 3D chunk changes on most releases) installs the
+  new version, asks it to take over and reloads once it is in charge. The old
+  worker would answer a plain reload with its own page. If the update fails,
+  is refused or an area downloads within 30 s, the page stays.
 - Startup holds forecast requests while a waiting worker takes over. Active
   requests can keep the old worker alive. Another visible window releases the
   hold immediately. The opening deadline releases it if no reply arrives. A late
