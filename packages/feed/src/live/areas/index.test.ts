@@ -64,6 +64,7 @@ describe('offline areas from @av/packs', () => {
     const { packs } = session({ ...idle, packs: [moved] });
     const area = areasOf(packs, hostOf().host).read().list[0]!;
     expect(area.status).toBe('stopped');
+    expect(area.routeDays).toBeNull();
     expect(area.extent).toEqual({ line: [xy(47.1, 11.1), xy(47.4, 11.4)] });
     expect(heldAt(area, 'icon-d2', NOW)?.extent).toEqual({ line: [xy(45, 6), xy(45.5, 6.5)] });
     expect(heldAt(area, 'gfs', NOW)?.extent).toEqual(area.extent);

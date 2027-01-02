@@ -30,7 +30,7 @@ export interface SavedArea {
   /** Whether the map and the terrain are stored. */
   readonly map: boolean;
   readonly windgrams: number;
-  /** The days of a route that are held, of all its days. Null for an area. */
+  /** Capped route days held out of the full forecast. Null for an area or a route without a cap. */
   readonly routeDays: { readonly held: number; readonly total: number } | null;
   /** A starred launch or the kept route, which the area follows. It is deleted with them. */
   readonly follows: 'launch' | 'route' | null;

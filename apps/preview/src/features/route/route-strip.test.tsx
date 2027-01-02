@@ -678,13 +678,13 @@ it('withholds the green offline check when route blocks are missing and shows it
     builds: [{ ...completePack.builds[0]!, missing: { route: ['0,0@0'] } }]
   };
   const statusFor = (pack: Pack) => packWhole(pack, AIRSPACE_TAG, now, servedBuilds([pack], now)) ? 'whole' as const : 'stopped' as const;
-  const renderOffline = (pack: Pack) => renderToString(<RouteStrip
+  const renderOffline = (pack: Pack, noRoute = false) => renderToString(<RouteStrip
     points={points} profile={null} verdict={null}
     taskBlocked={false} loading={false} speedKmh={25} units="metric"
     theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
     timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="peek"
     selectedFrame={null} hours={{ day: null, days: [], hours: [] }} hourConditions={null} hoursStale={false}
-    offlineSupported offline packable offlinePack={{ status: statusFor(pack) }}
+    offlineSupported offline packable offlinePack={{ status: statusFor(pack), noRoute }}
     actions={{} as RouteActions}
   />);
 
@@ -700,6 +700,12 @@ it('withholds the green offline check when route blocks are missing and shows it
   expect(completeHtml).toContain('data-status="whole"');
   expect(completeHtml).toContain('aria-label="Downloaded"');
   expect(completeHtml).not.toContain('Retry offline download');
+
+  const elapsed = renderOffline(completePack, true);
+  expect(elapsed).toContain('No route');
+  expect(elapsed).not.toContain('data-status="whole"');
+  expect(elapsed).not.toContain('aria-label="Downloaded"');
+  expect(elapsed).not.toContain('Retry offline download');
 });
 
 it('discloses missing offline route days tersely instead of a misleading load-failure retry (#1692)', () => {

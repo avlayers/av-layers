@@ -498,7 +498,7 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
       const status = statusOf(pack, state, now, served);
       states.set(pack.id, {
         status,
-        ...(pack.line && { route: encodeRoute(pack.line) }),
+        ...(pack.line && { route: encodeRoute(pack.line), noRoute: status === 'whole' && packRouteDays(pack, now, served)?.held === 0 }),
         ...(status === 'active' && { percent: percentDone(active!) })
       });
     }
