@@ -270,7 +270,8 @@ export interface State {
   fromLaunch: boolean;
   /** Where a command has moved the 3D view, away from what is open. */
   looksAt: Pos | null;
-  naming: boolean;
+  /** The new name of the open saved place while it is being named; null at other times. */
+  naming: { readonly name: string } | null;
   /** The open list; null until the pilot selects one. */
   board: 'saved' | 'view' | null;
   /** Wide layout: the list of launches is open beside the map. */
@@ -388,7 +389,7 @@ const initial = (): State => ({
   isOverRelief: false,
   fromLaunch: false,
   looksAt: null,
-  naming: false,
+  naming: null,
   board: null,
   hasList: false,
   isPicking: false,

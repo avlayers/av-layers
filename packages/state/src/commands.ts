@@ -41,6 +41,7 @@ interface Arguments {
   rename: null;
   name: string;
   named: null;
+  'name-undo': null;
   search: string;
   'find-near': null;
   'go-first': null;

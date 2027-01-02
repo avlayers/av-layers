@@ -25,7 +25,7 @@ import { paneView } from '../parts/panes.ts';
 import { retryFailedParts } from '../parts/recovery.ts';
 import { isSaved, spotById } from './known.ts';
 import { locate } from './locate.ts';
-import { endNaming, rename, startNaming } from './naming.ts';
+import { draftName, endNaming, startNaming, undoName } from './naming.ts';
 import { close, leave, openAt, openSpot } from './open.ts';
 
 /** Least scale of the map at the position of the device, px per unit. */
@@ -97,10 +97,9 @@ define({
     if (S.site) save(S.site);
   },
   rename: startNaming,
-  name(text) {
-    if (S.site) rename(S.site, text);
-  },
+  name: draftName,
   named: endNaming,
+  'name-undo': undoName,
 
   /** A recent fix first. A late one updates the dot without undoing a move or opening another place. */
   near() {
