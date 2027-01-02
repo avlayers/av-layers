@@ -62,9 +62,10 @@
     font-weight: var(--wm-weight-strong);
     line-height: 1.15;
   }
+  /* between soft and full ink: the pin's box lets the ground through */
   .r3d-pin-sub {
     font-size: var(--wm-drawn-2xs);
-    color: var(--wm-ink-soft);
+    color: color-mix(in srgb, var(--wm-ink-soft), var(--wm-ink));
     line-height: 1.15;
   }
   .r3d-pin[data-kind='start'] {
