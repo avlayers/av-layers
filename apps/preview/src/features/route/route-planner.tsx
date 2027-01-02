@@ -32,6 +32,7 @@ import { readStored, writeStored } from '../../platform/storage';
 import { openRouteSnowglobe, snowglobeOpen, syncRouteSnowglobe, type SnowglobeRouteState } from '../../app/snowglobe-state';
 import { effectiveMapTheme } from '../map/basemap';
 import { online } from '../../platform/network';
+import { Guard } from '../../ui/guard';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
 
 const EDITED_KEY = 'av.route.edited', SHEET_KEY = 'av.route.sheet', STEPS = 50;
@@ -556,7 +557,8 @@ export function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[
       </>
     );
   };
-  render(<Strip />, host.root);
+  // A Strip that throws closes the planner; opening it again is the retry. Deferred: closing unmounts this root mid-render.
+  render(<Guard onFail={() => queueMicrotask(() => { if (!disposed) { host.closed(); host.hint("Couldn't load: try again"); } })}><Strip /></Guard>, host.root);
   const stopStripHeight = publishStripHeight(host.root);
   const resetPoints = (next: readonly Turnpoint[], clearFirstRun: boolean) => {
     if (next.length < 2) return;

@@ -21,6 +21,7 @@ import { constrainedNetwork } from '../platform/connection';
 import { importWithStyles } from '../platform/import-with-styles';
 import { pointWindVisible, type PreviewView } from '../stores/app-store';
 import { useSelect } from '../stores/use-select';
+import { Guard } from '../ui/guard';
 import { useLazyView } from '../ui/use-lazy-view';
 import { Glyph } from '../ui/glyphs';
 import { register } from '../app/dismiss-stack';
@@ -254,14 +255,14 @@ function PlaceSheet({ view, commands, onLayers, onSnowglobe }: {
       <button type="button" class="sh-grip" aria-label={expanded ? 'Back to the summary' : 'Open the Windgram'} aria-expanded={expanded} onClick={toggle}>
         <i aria-hidden="true" />
       </button>
-      <PointCard view={view} commands={commands} ribbonMounted={ribbonMounted} ribbonLoading={ribbonWanted && !Ribbon} onSnowglobe={onSnowglobe} />
-      {ribbonMounted && Ribbon ? <Ribbon view={view} commands={commands} onClose={() => commands.togglePointWind?.(false)} /> : null}
+      <Guard><PointCard view={view} commands={commands} ribbonMounted={ribbonMounted} ribbonLoading={ribbonWanted && !Ribbon} onSnowglobe={onSnowglobe} /></Guard>
+      {ribbonMounted && Ribbon ? <Guard onFail={onRibbonFail}><Ribbon view={view} commands={commands} onClose={() => commands.togglePointWind?.(false)} /></Guard> : null}
       {quickRibbonMounted && Ribbon ? (
         <div ref={quickRef} class="sh-quick-wind" role="region" aria-label="Hourly wind quick glance">
-          <Ribbon view={view} commands={commands} quick onClose={() => setQuickWind(false)} />
+          <Guard onFail={onRibbonFail}><Ribbon view={view} commands={commands} quick onClose={() => setQuickWind(false)} /></Guard>
         </div>
       ) : null}
-      <PointPanel view={view} commands={commands} />
+      <Guard><PointPanel view={view} commands={commands} /></Guard>
       <div class="sh-place-bar" ref={bar} hidden={!expanded}>
         <button type="button" class="sh-quick-btn" aria-pressed={quickWind} aria-label="Hourly wind" title="Hourly wind"
           // Releasing chart capture over this button also fires pointerenter.
@@ -281,7 +282,7 @@ function PlaceSheet({ view, commands, onLayers, onSnowglobe }: {
         </button>
       </div>
       <div class="thumb-layer" ref={thumbLayer} aria-hidden="true" />
-      {Loupe ? <Loupe view={view} /> : null}
+      {Loupe ? <Guard onFail={() => {}}><Loupe view={view} /></Guard> : null}
     </section>
   );
 }
@@ -363,7 +364,7 @@ export function App({ view, commands, services, Example, shortcuts }: AppProps) 
       <div id="map" class="map" />
       <header id="topbar" class="topbar"><div class="topbar-row"><ModelPicker view={view} commands={commands} /></div><RouteButton forecast={view.forecast} onToggle={commands.toggleRoute} /></header>
       <TopRight shortcuts={shortcuts} view={view} commands={commands} help={helpOpen} loading={loading} onSettings={() => openSheet('settings')} onHelp={helpOpen ? close : () => openSheet('help')} />
-      {snowglobe && Route3DV1 ? <Route3DV1 view={view} commands={commands} services={services} onClose={closeViewer} /> : null}
+      <Guard onFail={failSnowglobe}>{snowglobe && Route3DV1 ? <Route3DV1 view={view} commands={commands} services={services} onClose={closeViewer} /> : null}</Guard>
       <Bottom point={view.point}>
         <div class="sh-float">
           <MapTools view={view} onPeek={commands.setPeeking} />
@@ -377,15 +378,17 @@ export function App({ view, commands, services, Example, shortcuts }: AppProps) 
           <FrameStatus view={view} />
         </div>
       </Bottom>
-      {sheets && sheet === 'layers' ? <sheets.LayersSheet view={view} commands={commands} onClose={close} onKey={() => openSheet('key')} /> : null}
-      {sheets && (sheet === 'key' || sheet === 'clouds' || sheet === 'rain') ? <sheets.KeySheet view={view} commands={commands} overlay={sheet === 'key' ? undefined : sheet} onLayers={() => openSheet('layers')} onClose={close} /> : null}
-      {sheets && settingsOpen ? (
-        <sheets.SettingsSheet view={view} commands={commands} versions={versions} onClose={close} onGuide={() => setSheet({ guideFrom: 'settings' })} onHelp={() => openSheet('help')} guideLoading={guideLoading} />
-      ) : null}
-      {sheets && helpOpen ? (
-        <sheets.HelpSheet onClose={close} onGuide={() => setSheet({ guideFrom: 'help' })} guideLoading={guideLoading} />
-      ) : null}
-      {Guide && guideOrigin ? <Guide view={view} onClose={close} onBack={() => openSheet(guideOrigin)} onHelp={() => openSheet('help')} backLabel={guideOrigin === 'help' ? 'Help' : 'Settings'} /> : null}
+      <Guard onFail={fail}>{sheets && sheet === 'layers' ? <sheets.LayersSheet view={view} commands={commands} onClose={close} onKey={() => openSheet('key')} /> : null}</Guard>
+      <Guard onFail={fail}>
+        {sheets && (sheet === 'key' || sheet === 'clouds' || sheet === 'rain') ? <sheets.KeySheet view={view} commands={commands} overlay={sheet === 'key' ? undefined : sheet} onLayers={() => openSheet('layers')} onClose={close} /> : null}
+      </Guard>
+      <Guard onFail={fail}>
+        {sheets && settingsOpen ? (
+          <sheets.SettingsSheet view={view} commands={commands} versions={versions} onClose={close} onGuide={() => setSheet({ guideFrom: 'settings' })} onHelp={() => openSheet('help')} guideLoading={guideLoading} />
+        ) : null}
+      </Guard>
+      <Guard onFail={fail}>{sheets && helpOpen ? <sheets.HelpSheet onClose={close} onGuide={() => setSheet({ guideFrom: 'help' })} guideLoading={guideLoading} /> : null}</Guard>
+      <Guard onFail={failGuide}>{Guide && guideOrigin ? <Guide view={view} onClose={close} onBack={() => openSheet(guideOrigin)} onHelp={() => openSheet('help')} backLabel={guideOrigin === 'help' ? 'Help' : 'Settings'} /> : null}</Guard>
       <Toasts view={view} commands={commands}>{Example && <Example view={view} />}</Toasts>
       <Freshness notices={view.notices} />
       <div id="route-host" />
