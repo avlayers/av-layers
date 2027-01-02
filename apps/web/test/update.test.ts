@@ -1,8 +1,8 @@
 /** New versions: the service worker, which only some devices have, reloads, which never lose a forecast, and browsers that are too old. */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadWithRetry } from '@av/feed';
 import { MINUTE_MS } from '@av/air/math';
-import { pass } from './app.ts';
+import { open, pass } from './app.ts';
 
 const { happyDOM } = globalThis as unknown as { readonly happyDOM: { setURL(url: string): void } };
 const HOME = location.href;
@@ -20,6 +20,8 @@ const pageOf = (revision: string): Response => new Response(`<meta name="build-d
 const fail = (): never => {
   throw new TypeError('Failed to fetch');
 };
+/* A route that an earlier file left open is drawn again at every step of the clock. */
+beforeAll(() => open());
 beforeEach(() => {
   const added: (readonly [EventTarget, string, EventListener])[] = [];
   for (const target of [document, globalThis]) {

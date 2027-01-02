@@ -232,7 +232,7 @@ function activeMap(t: number, pair: boolean) {
   const screen = readMap();
   return { screen, complete: !isMapLoading(screen) && !screen.some(hasFailed) };
 }
-/** The compact pair can warm neighbours before launch verdicts and other overlays arrive. */
+/** A compact pair counts as complete before launch verdicts and other overlays arrive. */
 export function lookAhead(enabled = true): void {
   const feed = viewFeed();
   const axis = scrubAxis();
@@ -254,7 +254,9 @@ export function lookAhead(enabled = true): void {
   trackView(key, t, complete ? screen.map(valueOf) : shown, metered, turn, order);
   checkRoom(feed.aheadLost);
   if (hasEnded) return;
-  if (complete || (compact && !screen.some(hasFailed)))
+  // On a mobile link the first neighbours start early, or a drag right after opening outruns them. Elsewhere they wait:
+  // sharing the link delays the selected hour.
+  if (complete || (compact && metered && !screen.some(hasFailed)))
     walk(t, metered, !!drag || performance.now() - changedAt >= SETTLE_MS, complete);
   else feed.ahead(() => inFlight.forEach(readAhead), pass);
 }
