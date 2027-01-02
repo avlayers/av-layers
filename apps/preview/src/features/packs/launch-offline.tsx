@@ -81,16 +81,18 @@ function Download({ site, slug, starred, buildId, packs }: DownloadProps & { pac
   }, [toasted]);
   useEffect(() => {
     let epoch = 0, timer: number;
+    // The last known state stands while a check runs, so focus never flickers "Offline ✓" to Download.
     const check = () => {
       const area = areas.find(item => item.id === id), pass = ++epoch;
       window.clearTimeout(timer);
-      setHeld(undefined);
-      if (!area) return;
+      if (!area) { setHeld(undefined); return; }
+      const lost = () => { if (epoch === pass) setHeld(undefined); };
       void ready(area, areas, site, buildId).then(expires => {
-        if (epoch !== pass || expires <= Date.now()) return;
+        if (epoch !== pass) return;
+        if (expires <= Date.now()) { lost(); return; }
         setHeld(buildId);
         timer = window.setTimeout(check, expires - Date.now());
-      }, () => {});
+      }, lost);
     };
     check();
     navigator.serviceWorker.addEventListener('controllerchange', check);

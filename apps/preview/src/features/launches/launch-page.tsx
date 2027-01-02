@@ -40,6 +40,7 @@ import type { AltitudeReference } from '../../layers/registry';
 import type { MapTheme } from '../../themes/registry';
 import { Glyph } from '../../ui/glyphs';
 import { Guard } from '../../ui/guard';
+import { useLazyView } from '../../ui/use-lazy-view';
 import { TermTip } from '../../ui/term-tip';
 import { onResume, useLaunchSite } from './use-launch-site';
 import { createLaunchSeries, hasMapFrame } from './launch-series';
@@ -145,6 +146,8 @@ function saveScroll(main: HTMLElement): void {
   if (!main.isConnected || main.scrollTop === window.history.state?.launchScroll) return;
   try { window.history.replaceState({ ...window.history.state, launchScroll: main.scrollTop }, ''); } catch { /* history rate limit */ }
 }
+
+const loadDownload = () => import('../packs/launch-offline').then(module => module.LaunchDownload);
 
 /** Keep restoring a clamped position as chart rows load, until the user scrolls. */
 function trackScroll(main: HTMLElement) {
@@ -261,7 +264,6 @@ export function LaunchPage({
   }), [api]);
   useLayoutEffect(() => () => stream.reset(), [stream]);
   const loadHeld = useCallback(() => import('../packs/launch-offline').then(m => m.fromPack(apiBaseUrl)), [apiBaseUrl]);
-  const [Download, setDownload] = useState<typeof import('../packs/launch-offline').LaunchDownload | null>(null);
   const [starred, setStarred] = useState(false);
   const [worldLoaded, setWorldLoaded] = useState(catalog.worldLoaded);
   const { result, retrySite } = useLaunchSite(catalog, route, lookup, worldLoaded);
@@ -653,9 +655,10 @@ export function LaunchPage({
   }, [pagePath]);
 
   const isSaved = siteState === 'ready' && saved(site);
-  useEffect(() => {
-    if (isSaved && !Download && packsSupported()) void import('../packs/launch-offline').then(module => setDownload(() => module.LaunchDownload), () => {});
-  }, [isSaved, Download]);
+  // Offline it loads from the precache to show what is held; after a failed load, a return of the connection tries again.
+  const [downloadFailed, setDownloadFailed] = useState(false);
+  const failDownload = useCallback(() => setDownloadFailed(true), []);
+  const [Download] = useLazyView(isSaved && packsSupported() && (connected || !downloadFailed), loadDownload, failDownload);
   const savedFallback = !connected ? savedList.map(item => {
     const url = launchPageUrl(item);
     return <a key={url} class="launch-btn" href={url}>{item.name}</a>;

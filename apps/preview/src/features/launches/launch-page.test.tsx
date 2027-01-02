@@ -53,15 +53,31 @@ const mocks = vi.hoisted(() => ({
   airspaceAt: vi.fn<(lat: number, lon: number) => Promise<ChartAirspace[]>>(async () => []),
   resetAirspacePresence: vi.fn(),
   useRealSlugIndex: false,
-  airspaceTag: ''
+  airspaceTag: '',
+  downloadFails: false,
+  setOnline: (_: boolean) => {}
 }));
 
 vi.mock('../packs/pack-flag', () => ({ hasPacks: mocks.hasPacks, packsSupported: () => true, deviceWithdrawals: mocks.deviceWithdrawals }));
 vi.mock('../packs/browser-packs', () => ({ launchPacks: mocks.launchPacks }));
-vi.mock('../packs/launch-offline', async original => ({
-  ...await original<typeof import('../packs/launch-offline')>(),
-  savedLaunch: mocks.savedLaunch
-}));
+vi.mock('../packs/launch-offline', async original => {
+  const actual = await original<typeof import('../packs/launch-offline')>();
+  return {
+    ...actual,
+    savedLaunch: mocks.savedLaunch,
+    // Reading the component is where the page's load fails, as a lost chunk would.
+    get LaunchDownload() {
+      if (mocks.downloadFails) throw new TypeError('Failed to fetch dynamically imported module');
+      return actual.LaunchDownload;
+    }
+  };
+});
+vi.mock('../../platform/network', async original => {
+  const { signal: make } = await import('@preact/signals');
+  const online = make(true);
+  mocks.setOnline = value => { online.value = value; };
+  return { ...await original<typeof import('../../platform/network')>(), online };
+});
 
 vi.mock('@av/client', async importOriginal => {
   const actual = await importOriginal<typeof import('@av/client')>();
@@ -4149,5 +4165,37 @@ describe('LaunchPage default hour address hygiene (#1951)', () => {
     await flushEffects(6);
     expect(host.querySelector('[role="alert"]')).toBeNull();
     expect(new URL(win.location.href).searchParams.get('t')).toBe(day2Hours[0]);
+  });
+});
+
+describe('LaunchPage Download on a saved launch', () => {
+  it('loads offline, and after a failed load retries once the connection returns', async () => {
+    Object.defineProperty(win.navigator, 'serviceWorker', { value: new EventTarget() });
+    const state = signal({ packs: [], active: null, pass: null, busy: false, failed: null, usage: null, quota: null, persisted: null });
+    mocks.launchPacks.mockReturnValue({ state, launch: vi.fn(async () => {}), cancel: vi.fn(), dispose: vi.fn() });
+    const download = () => host.querySelector('.launch-primary-controls .launch-btn')?.textContent;
+    try {
+      mocks.setOnline(false);
+      mountPage({ saved: () => true });
+      await flushEffects();
+      expect(download()).toBe('Download');
+      render(null, host);
+      await flushEffects();
+      mocks.setOnline(true);
+      mocks.downloadFails = true;
+      mountPage({ saved: () => true });
+      await flushEffects();
+      expect(download()).toBeUndefined();
+      mocks.downloadFails = false;
+      mocks.setOnline(false);
+      await flushEffects();
+      expect(download()).toBeUndefined();
+      mocks.setOnline(true);
+      await flushEffects();
+      expect(download()).toBe('Download');
+    } finally {
+      mocks.downloadFails = false;
+      mocks.setOnline(true);
+    }
   });
 });
