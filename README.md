@@ -20,8 +20,8 @@ Launches from [ParaglidingEarth](https://www.paragliding.earth/) and OpenStreetM
   Sounding, Models, Runs and Info. **Glide** and **Route** start from there too.
 - **The map** shows the Top of lift and the wind. Swipe the legend for the next layer, or open
   **Layers** for all of them and airspace. The slider on the left sets the wind altitude; tap
-  below it for **AGL** or **MSL** for every height in the app. The ring at the centre (the pointer on a computer) reads the
-  layer, the wind and the ground height there.
+  below it for **AGL** or **MSL**, which sets every height in the app. The ring at the centre
+  (the pointer on a computer) reads the layer, the wind and the ground height there.
 - **Plan a route** with the Route planner: turnpoints, the time at each, the wind on every leg,
   and XC tasks from a launch. **Share** sends a link, a pickup page for the driver, or the place
   in a maps app; **Export** puts the task on an instrument.
@@ -39,8 +39,8 @@ On iPhone, add it to the Home Screen and open it from there first.
   to **Update**.
 
 They update by themselves as set under **Auto update** in Offline areas (**Manual**: tap
-**Update**). A clock beside an area's time marks an older run, kept because its model was
-unavailable.
+**Update**). A clock beside an area's time marks an older run: expired, or kept because its
+model was unavailable.
 
 Satellite, Ridge, XC tasks and Wave cross-sections need a connection.
 
