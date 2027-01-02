@@ -62,7 +62,9 @@ export function takeNewVersion(): Promise<boolean> {
   });
   const offer = async (): Promise<boolean> => {
     const registration = await serviceWorker.getRegistration();
-    const next = registration && (registration.installing ?? registration.waiting ?? (await registration.update(), registration.installing));
+    const next =
+      registration &&
+      (registration.installing ?? registration.waiting ?? (await registration.update(), registration.installing));
     if (!next) return false;
     const tell = (): void => {
       if (!isLate && next.state === 'installed' && !reloadsHeld()) replace(registration);

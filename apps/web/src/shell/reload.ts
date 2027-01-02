@@ -36,7 +36,11 @@ export const onReleased = (listen: () => void): void => {
   onRelease = listen;
 };
 export const reloadsHeld = (): boolean => isHeld;
-export async function reloadIfServed({ patience = PATIENCE_MS, isWanted = () => true, canTake }: Reload = {}): Promise<void> {
+export async function reloadIfServed({
+  patience = PATIENCE_MS,
+  isWanted = () => true,
+  canTake
+}: Reload = {}): Promise<void> {
   if (isAsking || isHeld) return;
   isAsking = true;
   try {
