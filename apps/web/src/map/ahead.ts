@@ -181,7 +181,10 @@ function follow(axis: Axis, t: number, metered: boolean) {
   }
   const distance = axis === 'day' ? 24 : (step > 0 ? Math.ceil(t) - t : t - Math.floor(t)) || 1;
   const direction = axis === 'day' ? dayStep : step;
-  const order = scrubHours(t, axis, direction, speed * SETTLE_MS >= distance, firstBarDay());
+  // A day moves in whole steps. On the first one there is no speed sample yet.
+  // Keep the previous day in memory and look through the next one if it is ready.
+  const fast = (compact && axis === 'day') || speed * SETTLE_MS >= distance;
+  const order = scrubHours(t, axis, direction, fast, firstBarDay());
   if ((metered && !compact) || !closeView() || share < 1) order.splice(1);
   return order;
 }
@@ -192,7 +195,9 @@ function paused(feed: Feed) {
     source = feed;
     // A new feed has no gesture history or memory pressure from the old one.
     hour = NaN;
-    step = dayStep = share = 1;
+    step = 1;
+    dayStep = 1;
+    share = 1;
     lost = feed.aheadLost;
   }
   return (
@@ -337,6 +342,8 @@ function plan(t: number, metered: boolean, settled: boolean, complete: boolean) 
   if (compact && room && share === 1) {
     const limits = metered ? COMPACT_REACH : FREE_REACH;
     const wanted = drag ?? hoursAround(t, step, dayStep, complete ? limits : COMPARISON, 3);
+    // Across a model boundary finish the nearer day before sharing its bandwidth.
+    if (drag && scrubAxis() === 'day') return { wanted, most: 1 };
     return { wanted, most: drag || !complete ? 2 : 3 };
   }
   const mobile = metered && reach === COMPARISON;

@@ -7,14 +7,14 @@ import { scrubHours } from '../src/map/ahead.ts';
 import { changed, feed, NOON, open, pass, settle, use } from './app.ts';
 
 /** Inspect only work issued through the background pass, including the overlay ids. */
-function predictions(options: Partial<Feed> = {}) {
+function predictions(options: Partial<Feed> = {}, includeRetained = true) {
   let hidden = false;
   const requests = new Set<string>();
   use(
     changed({
       ...options,
-      ahead(read) {
-        hidden = true;
+      ahead(read, _pass, mode) {
+        hidden = includeRetained || mode !== 'keep';
         try {
           return read();
         } finally {
@@ -83,6 +83,33 @@ describe('preparing the next part of a drag', () => {
     expect(reads.filter(read => read.startsWith('wind-'))).toEqual(
       (canCompare ? [14, 37, 15, 61, 16, 17, 12, 18] : [14]).map(t => `wind-top/${t}`)
     );
+  });
+  it.each([true, false])('only looks through a ready next day on the first compact step (ready %s)', async ready => {
+    await open('layer:top', 'over:wind');
+    S.map.k = scaleOf(11);
+    S.map.height = { kind: 'top' };
+    const take = predictions(
+      {
+        canPrime: true,
+        wind: (...args) =>
+          !ready && clockNow().t(args[1]) === NOON + 48
+            ? { state: 'loading', compact: true }
+            : mapReading(feed.wind(...args), wind => ({ ...wind, compact: true }))
+      },
+      false
+    );
+    await settle();
+    take();
+    holdDays(true);
+    try {
+      pickDay(1.5 / 7);
+      await pass(50);
+      const reads = take();
+      expect(reads).toContain(`wind-top/${NOON + 48}`);
+      expect(reads.includes(`wind-top/${NOON + 72}`)).toBe(ready);
+    } finally {
+      holdDays(false);
+    }
   });
   it('retains only the last two selected days while the next compact pair loads', async () => {
     Object.assign(navigator, { connection: { type: 'cellular' } });
