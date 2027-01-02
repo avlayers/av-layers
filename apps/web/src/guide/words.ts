@@ -155,7 +155,7 @@ export const NUMBERS: readonly (readonly [title: string, rows: readonly Row[]])[
         `Maximum up to {height ${R.aloft}} AGL`,
         `Marginal from {wind ${ALOFT.care}}, no-go from {wind ${ALOFT.no}}`
       ],
-      ['top', 'Top of lift', `${TOP_OF_LIFT}. MSL`, 'Tap the scale: heights AGL'],
+      ['top', 'Top of lift', `${TOP_OF_LIFT}. MSL or AGL`, 'AGL: above the launch. Switch below the altitude slider'],
       [
         'jump',
         'Wind shear on tow',
@@ -205,7 +205,7 @@ export const NUMBERS: readonly (readonly [title: string, rows: readonly Row[]])[
 /* ---- map ---- */
 export const LAYER: Readonly<Record<Colour, Entry>> = {
   climb: [`${CLIMB_RATE}. No colour: no lift`, 'Average core. Strongest cores: higher'],
-  top: [`${TOP_OF_LIFT}. MSL. No colour: no lift`],
+  top: [`${TOP_OF_LIFT}. MSL or AGL. No colour: no lift`],
   base: ['Cumulus base, MSL. No colour: no cumulus', BASE_ERROR],
   stars: ['Climb rate, top of lift and wind, 0 to 5', 'For comparing regions'],
   ridge: [
@@ -233,13 +233,16 @@ export const HATCHED: Entry = ['No data'];
 export const XC_HAZARD: Entry = ['XC hazard: strong wind, gusts, rain, storm or low cloud'];
 export const MEETING: Entry = ['Winds meet near the ground: rising air', 'Bold: strong. Not with GFS'];
 export const WIND = {
-  altitude: ['Top of lift, a height or the surface', "AGL: above the model's smoothed ground. MSL: above sea level"],
+  altitude: [
+    'Top of lift, a height or the surface',
+    "AGL or MSL for every height. AGL on the map: above the model's smoothed ground. At a launch: above it"
+  ],
   speeds: 'Wind speed at each barb',
   numbers: 'Values across the map',
   peaks: 'Maximum and minimum in view',
   point: [
     'Layer and wind at the ring or the pointer',
-    '▲ ground. MSL wind: its height AGL. Top of lift wind: the top there'
+    '▲ ground. Wind at an MSL altitude: its height AGL. At Top of lift: the top there'
   ]
 } as const satisfies Record<string, string | Entry>;
 export const ZONES = {
@@ -256,8 +259,13 @@ export const ZONE_KINDS = [
 export const RELIEF = {
   sun: 'Light: sun position at the selected hour',
   marks: [
-    ['wind', 'Arrows above the point: wind by height', 'Lowest: at the ground, with gusts'],
-    ['top', 'Ring: top of lift, in the colour of the climb rate', 'Wider: stronger climb. White ring: cloud base']
+    ['wind', 'Arrows above the place: wind by height', 'Lowest: at the ground, with gusts. Streaks: surface wind'],
+    [
+      'top',
+      'Ring: top of lift, in the colour of the climb rate',
+      'Wider: stronger climb. Grey: too weak. White ring over a place: cloud base'
+    ],
+    ['route', 'Route line: verdict colours', 'Dashed: top of lift along it']
   ]
 } as const satisfies { sun: string; marks: readonly (readonly [IconRef, ...Entry])[] };
 
@@ -328,9 +336,9 @@ export const CONTROLS: readonly (readonly [title: string, rows: readonly Control
     '3D view',
     [
       ['move', 'Drag: rotate. Two fingers: pan and zoom', 'Drag: rotate. Right button or Shift: pan. Wheel: zoom'],
-      ['tap', 'Tap the ground: forecast there', 'Click the ground: forecast there'],
+      ['tap', 'Tap the ground or a launch: its forecast', 'Click the ground or a launch: its forecast'],
       ['play', 'Play the day, or fly the route'],
-      ['eye', 'Camera: Orbit, Follow, Launch. Cockpit on a route']
+      ['eye', 'Camera: Orbit, Follow, Launch. On a route: Cockpit']
     ]
   ],
   [
@@ -347,7 +355,7 @@ export const CONTROLS: readonly (readonly [title: string, rows: readonly Control
     'Share and offline',
     [
       [paneIcons.share, 'Share: link with the forecast, pickup for the driver, the place in a maps app'],
-      ['save', "Download in a launch's Info, Keep offline in a route's Export, areas in Settings"]
+      ['save', "Save a launch: its area offline. Offline switch in a route's Export. Areas in Settings"]
     ]
   ]
 ];

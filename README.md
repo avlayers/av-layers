@@ -8,7 +8,7 @@ account. The earlier app, v1, stays at [/v1/](https://www.windmark.app/v1/).
 
 | [Explore the map](https://www.windmark.app/?lat=-44.7&lon=169.2&z=9.5) | [Check a launch](https://www.windmark.app/?lat=-44.7155&lon=169.2180&z=9.5&site=-44.62020,169.21800) |
 |---|---|
-| ![Top of lift and wind around Wānaka, with seven days in the bar below](docs/img/map.webp) | ![Mt Maude launch pane with verdict, wind and gusts, top of lift and the hours of the day](docs/img/launch.webp) |
+| ![Top of lift and wind around Wānaka, with seven days in the bar below](docs/img/map.webp) | ![Mt Maude launch pane with verdict, wind and gusts, wind aloft and the hours of the day](docs/img/launch.webp) |
 
 Wānaka and Mt Maude, New Zealand, 3 Jan 2027 at 14:00 local. Map ©
 [OpenStreetMap contributors](https://www.openstreetmap.org/copyright),
@@ -17,10 +17,10 @@ Launches from [ParaglidingEarth](https://www.paragliding.earth/) and OpenStreetM
 
 - **Pick a day** in the bar at the bottom and drag its hours. **Play** runs through them.
 - **Tap a launch** for its verdict, wind, gusts and lift. **⌃** opens the Windgram, Meteogram,
-  Sounding, Models, previous runs and Info. **Glide** and **Route** start from there too.
+  Sounding, Models, Runs and Info. **Glide** and **Route** start from there too.
 - **The map** shows the Top of lift and the wind. Swipe the legend for the next layer, or open
   **Layers** for all of them and airspace. The slider on the left sets the wind altitude; tap
-  below it for **AGL** or **MSL**. The ring at the centre (the pointer on a computer) reads the
+  below it for **AGL** or **MSL** for every height in the app. The ring at the centre (the pointer on a computer) reads the
   layer, the wind and the ground height there.
 - **Plan a route** with the Route planner: turnpoints, the time at each, the wind on every leg,
   and XC tasks from a launch. **Share** sends a link, a pickup page for the driver, or the place
@@ -33,12 +33,14 @@ Launches from [ParaglidingEarth](https://www.paragliding.earth/) and OpenStreetM
 
 On iPhone, add it to the Home Screen and open it from there first.
 
-- **Download** on the Info page of a launch, or **Keep offline** in a route's Export.
-- **Settings → Offline areas → Add area**: frame the area and wait for **Ready**.
+- **Save** a launch (☆): its area downloads, and its Info page shows **Download** or **Offline**.
+- Turn on **Offline** in a route's Export.
+- **Settings → Offline areas → Add**: frame the area, tap ⤓ and wait until the ring gives way
+  to **Update**.
 
-Saved launches (☆) and the route kept offline update by themselves on the network set in
-Offline areas (**Manual** waits for **Update**). **Retained** marks an older run, kept because
-its model was unavailable.
+They update by themselves as set under **Auto update** in Offline areas (**Manual**: tap
+**Update**). A clock beside an area's time marks an older run, kept because its model was
+unavailable.
 
 Satellite, Ridge, XC tasks and Wave cross-sections need a connection.
 
