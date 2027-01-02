@@ -1,7 +1,7 @@
 import { EQUATOR_M_PER_DEGREE } from '@av/contracts/geometry';
 import { frameChunkPath, framePath, runRoot } from '@av/contracts/paths';
 import type { GeographicBounds, Grid } from '@av/contracts/geometry';
-import type { TileMask, FrameLayout } from '@av/contracts/wind-data';
+import { fieldKind, OVERVIEW_TERRAIN_FIELD, type TileMask, type FrameLayout } from '@av/contracts/wind-data';
 import type { PinnedBuild } from './client-types.ts';
 import type { PreparationBudget, PreparationLease } from './client-preparation-budget.ts';
 import type { RequestPriority } from './client-request-scheduler.ts';
@@ -17,6 +17,8 @@ export interface MosaicViewRequest {
   bounds: GeographicBounds;
   metresPerPixel: number;
   priority: RequestPriority;
+  /** A speculative view can become the selected one while transport waits for memory. */
+  onPromote?: ((promote: () => void) => void) | undefined;
   /** A Field hover or press takes the next background slot. */
   preferBackground?: boolean;
   signal: AbortSignal;
@@ -55,7 +57,7 @@ export interface MosaicLevel {
 
 /** Where each fetched tile lands in the mosaic, in level nodes. */
 export interface Placement { slot: number; x: number; y: number; columns: number; rows: number }
-export interface MosaicPlan { root: string; level: MosaicLevel; tasks: WindChunkTask[]; placements: Placement[]; box: { x: number; y: number; width: number; height: number }; transport: WindTransport; descriptor: FrameLayout }
+export interface MosaicPlan { root: string; cacheRoot?: string; level: MosaicLevel; tasks: WindChunkTask[]; placements: Placement[]; box: { x: number; y: number; width: number; height: number }; transport: WindTransport; descriptor: FrameLayout }
 
 /** What the series warmer calls on a mosaic source. The warmer is loaded on its own, after the first hour. */
 export interface SeriesWarmTarget {
@@ -236,6 +238,7 @@ export abstract class NumericMosaicSource<Request extends MosaicViewRequest, Mos
     if (!native || !fine || !grid) return 'unavailable';
     request.signal.throwIfAborted();
     const transport = new WindTransport(this.options.cache, this.budget, this.options, request.priority, request.preferBackground);
+    request.onPromote?.(() => transport.setPriority('foreground'));
     let layout: Awaited<ReturnType<typeof loadWindFrame>>;
     try { layout = await loadWindFrame(transport, this.options.cache, { run: runRoot(this.options.baseUrl, build), frame, build, native: native.grid, fine: fine.grid, signal: request.signal }); }
     catch (error) {
@@ -251,6 +254,11 @@ export abstract class NumericMosaicSource<Request extends MosaicViewRequest, Mos
       if (!levels.length && !this.disposed && this.buildLacks(layout.descriptor)) this.markUnsupported(manifest.buildId);
       const plan = levels.length ? this.choose(request, levels, layout.descriptor, grid, layout.root, transport, coarsen) : null;
       if (!plan) transport.releaseAll();
+      // In v6 this field comes only from the build's fixed DEM and coverage. A shared layout
+      // guarantees identical tile slots. Device packs can hold different subsets by hour.
+      else if (!build.fromDevice && layout.descriptor.version === 6 && plan.level.kind === fieldKind(OVERVIEW_TERRAIN_FIELD)) {
+        plan.cacheRoot = layout.entry.url;
+      }
       return plan ?? 'unavailable';
     } catch (error) { transport.releaseAll(); throw error; }
   }
@@ -278,7 +286,7 @@ export abstract class NumericMosaicSource<Request extends MosaicViewRequest, Mos
   }
 
   private async fetch(plan: MosaicPlan, request: Request): Promise<Map<number, DataView>> {
-    const chunks = await plan.transport.fetchChunks(plan.root, request.build.expiresAtMs, plan.tasks, request.signal, (kind, bytes) => this.decode(plan, kind, bytes), true, !request.build.fromDevice && 'rows');
+    const chunks = await plan.transport.fetchChunks(plan, request.build.expiresAtMs, plan.tasks, request.signal, (kind, bytes) => this.decode(plan, kind, bytes), true, !request.build.fromDevice && 'rows');
     const bySlot = new Map<number, DataView>();
     for (const chunk of chunks) bySlot.set(chunk.tile - plan.level.first, chunk.decoded as DataView);
     return bySlot;
@@ -291,7 +299,7 @@ export abstract class NumericMosaicSource<Request extends MosaicViewRequest, Mos
     const texels = plan.box.width * plan.box.height, bytes = this.texelBytes(texels) + texels * this.derivedTexelBytes(request);
     let lease: PreparationLease | null | undefined;
     if (this.budget) {
-      lease = this.budget.reserve(this.leaseName, bytes, request.priority);
+      lease = this.budget.reserve(this.leaseName, bytes, plan.transport.foreground ? 'foreground' : 'background');
       if (!lease) throw new WindCapacityError(undefined, 'preparation');
     }
     let released = false;

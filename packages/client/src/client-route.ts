@@ -3,7 +3,7 @@ import { cappedPeakNetClimbMps, cloudBaseM, pilotCeiling } from '@av/contracts/u
 import { CONVECTION_RESOLVING_SPACING_M, PARAMETERISED_TWO_STAR_MM_H, RESOLVING_TWO_STAR_MM_H } from '@av/soaring/parameters';
 import { windFromComponents, type StarFactor } from '@av/soaring';
 import { gridSpacingM, nearestSampleCell, prepareGridGeometry, type Grid, type GridGeometry } from '@av/contracts/geometry';
-import { planPreparedSample, publishedReduction, sampleCells, sampleScratch, type Cell } from '@av/contracts/sample-reduction';
+import { planPreparedSample, publishedReduction, sampleCellsWithSpec, sampleScratch, type Cell } from '@av/contracts/sample-reduction';
 import { routePackLayout, ROUTE_LAYERS, ROUTE_NATIVE_LAYERS, ROUTE_PACK_NULL, ROUTE_PACK_SIDE, type RoutePack } from '@av/contracts/route-pack';
 import type { FrameSample, FrameSampleLayer, PinnedBuild } from './client-types.ts';
 import { assessHour, completeHourChecks, type Advisory, type CautionId, type Hazard } from './client-assessment.ts';
@@ -226,7 +226,7 @@ function packValues(build: PinnedBuild, read: RoutePackRead, packs: ReadonlyMap<
         if (cell < 0 || l < 0) continue;
         const i = (l * pack.frames.length + frame) * native.cells.length + cell, raw = native.values[i]!;
         let sample;
-        try { sample = sampleCells({ contributors: [{ index: cell, row: 0, column: 0, weight: 1 }] }, [{ value: raw === ROUTE_PACK_NULL ? NaN : raw / native.scales[l]!, flags: native.flags[i]! }], publishedReduction(layer, build.manifest.descriptors.layers[layer])); }
+        try { sample = sampleCellsWithSpec({ contributors: [{ index: cell, row: 0, column: 0, weight: 1 }] }, [{ value: raw === ROUTE_PACK_NULL ? NaN : raw / native.scales[l]!, flags: native.flags[i]! }], publishedReduction(layer, build.manifest.descriptors.layers[layer])); }
         catch { continue; }
         layers[layer] = { ...sample, status: sampleStatusName(sample.status, layer) } as FrameSampleLayer;
         break;
@@ -241,7 +241,7 @@ function packValues(build: PinnedBuild, read: RoutePackRead, packs: ReadonlyMap<
     });
     if (cells.some(cell => !cell)) continue;
     let sample;
-    try { sample = sampleCells({ contributors: read.neighbours }, cells as Cell[], publishedReduction(layer, build.manifest.descriptors.layers[layer])); }
+    try { sample = sampleCellsWithSpec({ contributors: read.neighbours }, cells as Cell[], publishedReduction(layer, build.manifest.descriptors.layers[layer])); }
     catch { continue; }
     layers[layer] = { ...sample, status: sampleStatusName(sample.status, layer) } as FrameSampleLayer;
   }

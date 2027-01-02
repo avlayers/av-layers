@@ -1,5 +1,6 @@
 /** The coloured layer and weather overlays share the first forecast download. */
 import { drawConvergence } from './convergence.ts';
+import { drawNoData } from './nodata.ts';
 import { drawColours } from './colours.ts';
 import { valueOf, type Field, type Reading } from '@av/feed';
 import { gridStep, isCovering, placesOver, strokeOn, type Places, type Stage } from '@av/map';
@@ -14,7 +15,7 @@ import { fieldAt, SAMPLES, sampleStep } from './fields.ts';
 import { drawFlow } from './flow.ts';
 import { mapHour } from './tools.ts';
 
-export const WEATHER = { drawWeather, drawColours };
+export const WEATHER = { drawWeather, drawColours, drawNoData };
 function drawWeather(stage: Stage, style: MapStyle): void {
   drawConvergence(stage);
   const t = mapHour();

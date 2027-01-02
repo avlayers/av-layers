@@ -32,7 +32,7 @@ export interface RequestDemand {
 interface RequestOptions {
   signal?: AbortSignal;
   /** Scheduler and budget class; speculative warming passes `background`. */
-  priority?: RequestPriority;
+  priority?: RequestPriority | RequestDemand;
 }
 
 interface SampleRequest extends RequestOptions {
@@ -218,9 +218,9 @@ export class ForecastClient {
     if (!(this.requestTimeoutMs > 0) || !Number.isFinite(this.requestTimeoutMs) || this.retryDelayMs < 0 || !Number.isFinite(this.retryDelayMs)) throw new RangeError('Invalid request timing budget');
   }
 
-  protected async getJson<T>(route: ApiClientMetric['route'], path: string, signal: AbortSignal | undefined, validate: (value: unknown, response: Response) => T, priority: RequestPriority = 'foreground'): Promise<T> {
+  protected async getJson<T>(route: ApiClientMetric['route'], path: string, signal: AbortSignal | undefined, validate: (value: unknown, response: Response) => T, priority: RequestPriority | RequestDemand = 'foreground'): Promise<T> {
     const { result, response } = await this.get(route, path, signal, 'application/json', async (response, aborted) => ({
-      result: await readJsonBounded(response, MAX_POINT_RESPONSE_BYTES, aborted, this.budget, priority),
+      result: await readJsonBounded(response, MAX_POINT_RESPONSE_BYTES, aborted, this.budget, typeof priority === 'string' ? priority : priority.priority),
       response
     }), priority);
     try { return validate(result.value, response); } finally { result.release(); }

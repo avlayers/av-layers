@@ -1,4 +1,4 @@
-import { fineCellMetres } from './client-numeric-mosaic.ts';
+import { fineCellMetres, type MosaicViewRequest } from './client-numeric-mosaic.ts';
 import { frameChunkPath, runRoot } from '@av/contracts/paths';
 import { nearerContributor, normalizeLon, prepareGridGeometry, withinGeographicBounds, type GeographicBounds, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
@@ -77,7 +77,7 @@ interface WindViewRequest {
   screen?: { south: number; north: number; fill: () => void };
 }
 
-interface WindSourceOptions extends WindTransportOptions {
+interface WindSourceOptions extends WindTransportOptions, Pick<MosaicViewRequest, 'onPromote'> {
   cache?: WindDataCache;
   budget?: PreparationBudget;
   priority?: RequestPriority;
@@ -110,6 +110,7 @@ export class WindSampler {
     if (options.cache && options.budget) this.cache.bindBudget(options.budget);
     this.budget = options.budget ?? this.cache.preparationBudget;
     this.transport = new WindTransport(this.cache, this.budget, options, options.priority);
+    options.onPromote?.(() => this.promote());
   }
 
   promote(): void {
@@ -643,7 +644,7 @@ export class WindSampler {
     let loading = overview.loading.get(mode);
     if (loading) return loading;
     const tasks = this.overviewTasks(current.native, overview, mode);
-    const fetch = () => this.transport.fetchChunks(overview.root, current.build.expiresAtMs, tasks, controller.signal, (kind, bytes) => validateChunk(kind, bytes, current.tileSize, 0, true), true);
+    const fetch = () => this.transport.fetchChunks(overview.root, current.build.expiresAtMs, tasks, controller.signal, (kind, bytes) => validateChunk(kind, bytes, current.tileSize, 0, true), true, !current.build.fromDevice && 'rows');
     loading = fetch().catch(error => {
       // A full budget still holds the heights this one replaces: give them back and ask once more.
       // Only the height asked for last may do that: an older fetch still in flight must not evict the one in use.
@@ -661,7 +662,7 @@ export class WindSampler {
     return loading;
   }
 
-  /** Hold several published AGL heights together, packing their missing overview tiles into one request when they fit. */
+  /** Hold several published AGL heights together, packing their missing overview tiles into bounded requests. */
   async loadHeights(heights: readonly number[], signal: AbortSignal): Promise<void> {
     signal.throwIfAborted();
     const current = this.current, overview = current?.overview, controller = this.controller;
@@ -695,22 +696,18 @@ export class WindSampler {
     } finally { stop(); reader.releaseAll(); }
   }
 
-  /** Warms coarse overview terrain at background priority so `groundAt` resolves on zoomed-out overview views. */
-  async warmTerrain(signal?: AbortSignal): Promise<void> {
+  /** Load coarse terrain for `groundAt`; callers that need it for the visible wind can request foreground priority. */
+  async warmTerrain(signal?: AbortSignal, priority: RequestPriority = 'background'): Promise<void> {
     const current = this.current, overview = current?.overview, controller = this.controller;
     if (!current || !overview || !controller || !current.hasOverviewTerrain) return;
-    await this.loadOverviewTerrain(current, overview, controller, 'background', signal);
-  }
-
-  private async loadOverviewTerrain(current: NonNullable<WindSampler['current']>, overview: Overview, controller: AbortController, priority: RequestPriority, signal?: AbortSignal): Promise<void> {
     overview.terrainWanted = true;
     if (overview.terrain) return;
     if (!overview.terrainLoading) {
       overview.terrainLoading = (async () => {
-        const fields = new FieldMapSource({ baseUrl: this.baseUrl, cache: this.cache, budget: this.budget, fetchImpl: this.options.fetchImpl, request: this.options.request });
+        const fields = new FieldMapSource({ ...this.options, baseUrl: this.baseUrl, cache: this.cache, budget: this.budget });
         try {
           const cellM = fineCellMetres(current.native);
-          const mosaic = await fields.load({ build: current.build, frame: overview.root.split('/').at(-1)!, bounds: current.bounds, layer: OVERVIEW_TERRAIN_FIELD, metresPerPixel: Math.max(1, cellM * overview.stride / 2), priority, signal: controller.signal });
+          const mosaic = await fields.load({ build: current.build, frame: overview.root.split('/').at(-1)!, bounds: current.bounds, layer: OVERVIEW_TERRAIN_FIELD, metresPerPixel: Math.max(1, cellM * overview.stride / 2), priority, onPromote: this.options.onPromote, signal: controller.signal });
           if (mosaic === 'unavailable') return;
           if (this.current === current && overview.terrainWanted && !overview.terrain) overview.terrain = mosaic;
           else mosaic.release();

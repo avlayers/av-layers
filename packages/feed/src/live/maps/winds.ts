@@ -10,6 +10,7 @@ import type { Choice, WindField, WindHeight } from '../../feed.ts';
 import { blank, isBlank, type Blank, type Reading } from '../../reading.ts';
 import { nativeGrid } from '../cells.ts';
 import { mayAverage } from './level.ts';
+import { priorityOf } from './loaders.ts';
 import type { Hold } from './retained.ts';
 import type { MapSource, MapView } from './source.ts';
 import { loadLift, type LiftAt } from './thermals.ts';
@@ -147,7 +148,7 @@ const loadAt =
     /* averaged sources know their ground only with the terrain; the wind is drawn without it */
     await Promise.all([
       high !== null && source.loadHeight(high, signal, false, datum),
-      datum === 'msl' && source.warmTerrain(signal).catch(() => {})
+      datum === 'msl' && source.warmTerrain(signal, priorityOf(hold)).catch(() => {})
     ]);
     const below = windReader(source, low, datum);
     const above = high === null ? null : windReader(source, high, datum);
@@ -163,11 +164,10 @@ const loadAt =
  */
 const loadAtTop: Load = async (maps, mapView, isAveraged, [signal, hold]) => {
   const [source, liftAt] = await Promise.all([
-    maps.surfaceWinds(mapView, { heights: WIND_HEIGHTS, withGround: true, isAveraged }, signal, hold),
+    maps.surfaceWinds(mapView, { heights: WIND_HEIGHTS, withGround: true, withLift: true, isAveraged }, signal, hold),
     loadLift(maps, mapView, signal, hold)
   ]);
   if (!source) return blank('failed');
-  await source.loadHeight('lift', signal, false);
   /* the wind at a place and its level are read together */
   const last = new Cache<'last', ReturnType<LiftAt>>(1);
   const liftOver = ({ lat, lon }: LatLon) => last.of('last', () => liftAt(lat, lon), [lat, lon]);
@@ -214,7 +214,7 @@ export function windAtHeight(
   const isAveraged = grid !== undefined && mayAverage(grid, view, step);
   const read = async (signal: AbortSignal, hold: Hold, screen?: Screen) => {
     const loaded = await load(maps, seen.value, isAveraged, [signal, hold], screen);
-    return isBlank(loaded) ? loaded : { ...loaded, from: frame.run };
+    return isBlank(loaded) ? loaded : { ...loaded, from: frame.run, expiresAtMs: frame.run.build.expiresAtMs };
   };
   return maps.read<WindField>({
     kind: 'wind',

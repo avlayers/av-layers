@@ -39,27 +39,7 @@ function openDoor(missedTiles?: () => number, options: { max?: number; keepNeigh
   return { read, requests, beginDraw: () => requests.beginDraw() };
 }
 
-it('removes answers that are not visible if the memory is full, and tries again', async () => {
-  const { read, beginDraw } = openDoor();
-  let isFull = true;
-  const free = vi.fn(() => {
-    isFull = false;
-  });
-  read('noon', async hold => {
-    hold(free);
-    return 'noon';
-  });
-  await vi.advanceTimersByTimeAsync(3000);
-  beginDraw();
-  const load = async (): Promise<string> => {
-    if (isFull) throw new WindCapacityError();
-    return 'one';
-  };
-  read('one', load);
-  await vi.advanceTimersByTimeAsync(200);
-  expect([free.mock.calls.length, read('one', load)]).toEqual([1, ready('one')]);
-});
-it('does not clear hidden answers for a load handed from the screen to look-ahead', async () => {
+async function hiddenNoon() {
   const { read, requests } = openDoor();
   const free = vi.fn();
   read('noon', async hold => {
@@ -67,6 +47,31 @@ it('does not clear hidden answers for a load handed from the screen to look-ahea
     return 'noon';
   });
   await vi.advanceTimersByTimeAsync(200);
+  return { read, requests, free };
+}
+
+it.each([false, true])('reclaims hidden memory only on screen, including a parked map (ahead %s)', async ahead => {
+  const { read, requests, free } = await hiddenNoon();
+  const load = vi.fn(async (hold: Hold) => {
+    if (!hold.isVisible) await new Promise<void>(resolve => hold.onPromote!(resolve));
+    if (!free.mock.calls.length) throw new WindCapacityError();
+    return 'one';
+  });
+  if (ahead) {
+    requests.ahead(() => read('one', load), 1);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(free).not.toHaveBeenCalled();
+  }
+  requests.beginDraw();
+  expect(read('one', load)).toEqual(LOADING);
+  requests.endDraw();
+  await vi.advanceTimersByTimeAsync(200);
+  expect(read('one', load)).toEqual(ready('one'));
+  expect(load.mock.calls.map(([hold]) => hold.isVisible)).toEqual([!ahead, true]);
+  expect(free).toHaveBeenCalledOnce();
+});
+it('does not clear hidden answers for a load handed from the screen to look-ahead', async () => {
+  const { read, requests, free } = await hiddenNoon();
   const load = vi.fn(async () => {
     await new Promise(done => setTimeout(done, 50));
     throw new WindCapacityError();

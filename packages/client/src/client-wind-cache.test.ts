@@ -1,5 +1,5 @@
 import { waitFor } from '~tests/wait-for.js';
-import { WIND_FRAME_LIMIT } from '@av/contracts/wind-data';
+import { WIND_FRAME_LIMIT, WIND_OVERVIEW_CHUNK_BYTES, WIND_PACK_MAX_BYTES, WIND_PACK_MAX_SPANS } from '@av/contracts/wind-data';
 import { expect, it, vi } from 'vitest';
 import { bytesResponse, deferred, fakeFetch, fetchInOrder, untilAbort } from '~tests/client-fetch.ts';
 import { WindTransport } from './client-wind-transport.ts';
@@ -391,6 +391,60 @@ it.each([200, 400, 404])('packs only missing rows in tile order, then reuses ind
   await load([9, 8, 1, 0]);
   await load([0, 1, 8, 9]);
   expect(seen).toEqual(['/fine/8', '/pack?spans=fine:0-1,fine:9', ...(status === 200 ? [] : ['/fine/0-1', '/fine/9'])]);
+});
+
+// NZ Alps at zoom 8.14: three four-tile rows on each of ten heights, 600 KiB before compression.
+const nzStack = Array.from({ length: 120 }, (_, i) => ({
+  kind: 'overview-2', bytes: WIND_OVERVIEW_CHUNK_BYTES,
+  tile: 20 * (1 + Math.floor(i / 12)) + 5 * Math.floor(i % 12 / 4) + i % 4
+}));
+
+it.each(['cold', 'partial', 'unsupported'])('packs a large height stack without changing a tile (%s)', async state => {
+  const served: number[] = [], cache = new WindDataCache(), expires = later();
+  let packs = 0;
+  const fetchImpl = fakeFetch(url => {
+    const spans = new URL(url).searchParams.get('spans')?.split(',');
+    if (spans && ++packs === 2 && state === 'unsupported') return new Response(null, { status: 404 });
+    const rows = spans ?? [url];
+    expect(rows.length).toBeLessThanOrEqual(WIND_PACK_MAX_SPANS);
+    const tiles = rows.flatMap(row => {
+      const [, first, last = first] = /overview-2[:/](\d+)(?:-(\d+))?$/.exec(row)!;
+      return Array.from({ length: Number(last) - Number(first) + 1 }, (_, i) => Number(first) + i);
+    });
+    const data = new Uint8Array(tiles.length * WIND_OVERVIEW_CHUNK_BYTES);
+    expect(data.byteLength).toBeLessThanOrEqual(WIND_PACK_MAX_BYTES);
+    tiles.forEach((tile, i) => { data[i * WIND_OVERVIEW_CHUNK_BYTES] = tile; });
+    served.push(...tiles);
+    return bytesResponse(data);
+  });
+  const tasks = [...nzStack].reverse();
+  if (state === 'partial') for (const { tile, kind, bytes } of tasks.slice(0, 12)) {
+    expect(cache.seedReady(`${root}/${kind}/${tile}`, new Uint8Array(bytes).fill(tile), expires)).toBe(true);
+  }
+  for (const order of [tasks, nzStack]) {
+    const reader = new WindTransport(cache, undefined, { fetchImpl, coalesceSpans: true });
+    const loaded = await reader.fetchChunks(root, expires, order, new AbortController().signal, decode, true, 'stack');
+    expect(loaded.map(item => (item.decoded as DataView).getUint8(0))).toEqual(order.map(item => item.tile));
+    reader.releaseAll();
+  }
+  expect(packs).toBe(2);
+  expect(served.sort((a, b) => a - b)).toEqual(nzStack.slice(0, state === 'partial' ? 108 : 120).map(item => item.tile));
+  if (state !== 'unsupported') expect(fetchImpl).toHaveBeenCalledTimes(2);
+  expect(cache.evictUnreferenced()).toBe(120 * WIND_OVERVIEW_CHUNK_BYTES);
+});
+
+it('keeps smaller stack reads when only the tiles and three spans fit the budget', async () => {
+  const size = WIND_OVERVIEW_CHUNK_BYTES, budget = createPreparationBudget((120 + 12) * size + WIND_FRAME_LIMIT);
+  const cache = new WindDataCache(undefined, undefined, budget);
+  const fetchImpl = fakeFetch(url => {
+    const [, start, end = start] = /overview-2\/(\d+)(?:-(\d+))?$/.exec(url)!;
+    return bytesResponse(new Uint8Array((Number(end) - Number(start) + 1) * size));
+  });
+  const reader = new WindTransport(cache, budget, { fetchImpl, coalesceSpans: true });
+  expect(await reader.fetchChunks(root, later(), nzStack, new AbortController().signal, decode, true, 'stack')).toHaveLength(120);
+  reader.releaseAll();
+  cache.clear();
+  expect(budget.used).toBe(0);
 });
 
 it.each(['stored', 'default', 'large', 'many'])('keeps independent spans for %s map reads', async kind => {

@@ -730,7 +730,7 @@ export function createWindDataWriter(root: string, model: string, buildId: strin
   const { tileSize } = estimateWindData(maxLevels + 1, plan, capacity, sparsity);
   const prefix = `builds/${model}/${buildId}/map-data`, directory = resolve(root, prefix);
   const frames: Array<{ id: string; bytes: number; sha256: string }> = [];
-  const layoutTexts: string[] = [];
+  const layouts: ReturnType<typeof layoutOf>[] = [];
   const objects: WindObject[] = [];
   let indexed: ScalarIndex | undefined;
   const outputs = (coverage: SparseCoverage) => {
@@ -915,7 +915,7 @@ export function createWindDataWriter(root: string, model: string, buildId: strin
     signal?.throwIfAborted();
     const frameSha256 = sha256(bytes);
     frames.push({ id, bytes: bytes.length, sha256: frameSha256 });
-    layoutTexts.push(JSON.stringify(windFrameLayout(data)));
+    layouts.push(layoutOf(data));
     objects.push(...frameObjects, { key: `${prefix}/${id}.json`, bytes: bytes.length, sha256: frameSha256, contentType: 'application/json' });
   }
   function finishShard(expectedFrames = capacity.mapFrames) {
@@ -924,7 +924,7 @@ export function createWindDataWriter(root: string, model: string, buildId: strin
   }
   async function finish(expectedFrames = capacity.mapFrames) {
     finishShard(expectedFrames);
-    const layoutBytes = layoutTexts.length && layoutTexts.every(text => text === layoutTexts[0]) ? new TextEncoder().encode(layoutTexts[0]!) : null;
+    const layoutBytes = sharedLayoutBytes(layouts);
     const layout = layoutBytes ? { bytes: layoutBytes.length, sha256: sha256(layoutBytes) } : 'heterogeneous' as const;
     if (layoutBytes) await writeFile(resolve(directory, 'layout.json'), layoutBytes, { flag: 'wx' });
     const bytes = encodeBoundedJson(windDataSchema.parse({ version: 1, model, buildId, frames, layout }), WIND_ROOT_LIMIT);
@@ -934,11 +934,20 @@ export function createWindDataWriter(root: string, model: string, buildId: strin
   return { writeFrame, finish, finishShard };
 }
 
-/** Shared layout bytes when every descriptor layout matches; otherwise `null`. */
+/** The layout omits digests. Compare the terrain shards too so readers may reuse them across the build. */
+function layoutOf(frame: WindFrame) {
+  const terrain = frame.fields?.find(field => field.layer === OVERVIEW_TERRAIN_FIELD);
+  return { text: JSON.stringify(windFrameLayout(frame)), terrain: terrain?.shards.map(shard => shard.sha256).join('') };
+}
+
+function sharedLayoutBytes(layouts: ReturnType<typeof layoutOf>[]): Uint8Array | null {
+  const first = layouts[0];
+  return first && layouts.every(item => item.text === first.text && item.terrain === first.terrain) ? new TextEncoder().encode(first.text) : null;
+}
+
+/** Shared layout bytes when every layout and its overview terrain match. */
 export function sharedWindLayoutBytes(descriptors: readonly WindFrame[]): Uint8Array | null {
-  if (!descriptors.length) return null;
-  const texts = descriptors.map(frame => JSON.stringify(windFrameLayout(frame)));
-  return texts.every(text => text === texts[0]) ? new TextEncoder().encode(texts[0]!) : null;
+  return sharedLayoutBytes(descriptors.map(layoutOf));
 }
 
 /** Checks a wind root against its manifest and returns its frames and the grids their descriptors must match. */

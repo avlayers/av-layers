@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { deferred } from '~tests/client-fetch';
 import { FieldMapSource, LiftMapSource, WindDataCache, type FieldMosaic, type LiftMosaic } from '@av/client';
 import { WindSampler } from '@av/client/wind';
 import { LAYERS, type LayerId } from '@av/contracts/layers';
@@ -87,6 +88,23 @@ describe('the winds', () => {
     expect(await surfaceWinds(mapView, { heights: [], ...use }, signal, () => {})).toBeNull();
     return load.mock.lastCall![0].overview;
   }
+  it.each([true, false])(
+    'loads the terrain and published lift wind with the height stack (visible %s)',
+    async isVisible => {
+      vi.spyOn(WindSampler.prototype, 'load').mockResolvedValue('ready');
+      const pending = deferred();
+      const stack = vi.spyOn(WindSampler.prototype, 'loadHeights').mockReturnValue(pending.promise);
+      const terrain = vi.spyOn(WindSampler.prototype, 'warmTerrain').mockResolvedValue();
+      const top = vi.spyOn(WindSampler.prototype, 'loadHeight').mockResolvedValue();
+      const hold = Object.assign(() => {}, { isVisible });
+      const loading = surfaceWinds(mapView, { heights: [100], withGround: true, withLift: true }, signal, hold);
+      await vi.waitFor(() => expect(stack).toHaveBeenCalledWith([100], signal));
+      expect(terrain).toHaveBeenCalledWith(signal, isVisible ? 'foreground' : 'background');
+      expect(top).toHaveBeenCalledWith('lift', signal, false);
+      pending.resolve();
+      (await loading)?.dispose();
+    }
+  );
   it('are averages where that is enough', async () => {
     expect([await requested({}), await requested({ isAveraged: true })]).toEqual([false, true]);
   });

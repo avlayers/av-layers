@@ -1,6 +1,6 @@
 import { withinGeographicBounds } from '@av/contracts/geometry';
 import { STATUS_VALID, type LayerId } from '@av/contracts/layers';
-import { planSample, publishedReduction, sampleCells, type Cell } from '@av/contracts/sample-reduction';
+import { planSample, publishedReduction, sampleCellsWithSpec, type Cell } from '@av/contracts/sample-reduction';
 import { fieldValue, type FieldMosaic } from './client-field-map.ts';
 import type { PinnedBuild } from './client-types.ts';
 
@@ -22,5 +22,5 @@ export function sampleFieldAt(mosaic: FieldMosaic, build: PinnedBuild, lat: numb
     if (value === null) return null;
     cells.push({ value, flags: STATUS_VALID });
   }
-  return plan ? sampleCells(plan, cells, publishedReduction(mosaic.layer as LayerId, spec)).value : null;
+  return plan ? sampleCellsWithSpec(plan, cells, publishedReduction(mosaic.layer as LayerId, spec)).value : null;
 }

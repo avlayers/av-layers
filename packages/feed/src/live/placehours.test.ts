@@ -1,6 +1,9 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { ApiClient, type PinnedBuild } from '@av/client';
+import { deferred } from '~tests/client-fetch';
+import { ApiClient, type PinnedBuild, type RequestDemand } from '@av/client';
 import { LAYERS, type LayerId } from '@av/contracts/layers';
+import { MAX_PROFILE_LEVELS } from '@av/contracts/format';
+import { maxProfileFrames } from '@av/contracts/point-products';
 import type { LatLon } from '@av/pilot';
 import type { Hour } from '@av/air';
 import { buildOf, CYCLE, firstHours, frameOf, HOUR, NOW, PLACE, valid } from '../../test/served.ts';
@@ -44,12 +47,13 @@ const atPlace = (id: string, { lat }: LatLon) => {
   return { id, layers: Object.fromEntries(['wind-10m-u', 'usable-lift-msl'].map(layer => [layer, layers[layer]])) };
 };
 type Frames = readonly string[];
+type Request = { frames: Frames; priority?: RequestDemand };
 let isOutside = false;
 const client = new ApiClient({ baseUrl: 'https://api.test', now: () => NOW });
-const profile = vi.fn(async (_: unknown, { frames }: LatLon & { readonly frames: Frames }) => ({
+const profile = vi.fn(async (_: unknown, { frames }: LatLon & Request) => ({
   frames: frames.map(id => (isOutside ? { ...frameOf(id), layers: { 'sfc-temp-c': EXCLUDED } } : frameOf(id)))
 }));
-const samples = vi.fn(async (_: unknown, { points, frames }: { points: readonly LatLon[]; frames: Frames }) => ({
+const samples = vi.fn(async (_: unknown, { points, frames }: Request & { points: readonly LatLon[] }) => ({
   points: points.map((place, index) => ({ index, sample: { frames: frames.map(id => atPlace(id, place)) } }))
 }));
 const sample = async (_: unknown, { frames, ...place }: LatLon & { frames: Frames }) => ({
@@ -157,6 +161,15 @@ it('is for few cells, however many places are in them, and not for the tiles of 
   expect([areFew(row(101)), areFew(row(90)), areFew(row(70)), areFew(row(90))]).toEqual([false, false, true, true]);
   expect(start({ run: { ...RUN, isStored: true } }).areFew([PLACE])).toBe(false);
 });
+it('ignores a different model’s cell count off screen when deciding between profiles and tiles', () => {
+  const { areFew, requests } = start();
+  expect(areFew(row(85))).toBe(true);
+  expect(requests.ahead(() => areFew(row(101)), 1)).toBe(false);
+  expect(areFew(row(85))).toBe(true);
+  expect(areFew(row(101))).toBe(false);
+  expect(requests.peek(() => areFew(row(60)))).toBe(true);
+  expect(areFew(row(85))).toBe(false);
+});
 it('has the forecast of a saved area without a request', () => {
   const saved = { gust: 4 } as Hour;
   const day = vi.fn(() => ready({ at: () => saved, run: () => null }));
@@ -179,4 +192,120 @@ it('is blank after the end of the runs, and reports a place that the model exclu
   await until(() => {
     expect(runs.leaveOut).toHaveBeenCalledWith(RUN, PLACE);
   });
+});
+
+it('reads three unmetered consecutive hours of 38 launch cells with one exact profile per cell', async () => {
+  const { requests, read } = start();
+  const places = row(38);
+  const times = [NOON - HOUR, NOON, NOON + HOUR];
+  const ahead = (ms: number) => requests.ahead(() => read(ms, ...places), 1, true);
+  for (const ms of times) await until(() => expect(ahead(ms).every(v => valueOf(v)?.validAt === ms)).toBe(true));
+  expect(profile).toHaveBeenCalledTimes(38);
+  expect(profile.mock.calls[0]![1].frames.length).toBeLessThanOrEqual(
+    maxProfileFrames(MAX_PROFILE_LEVELS, Object.keys(LAYERS).length)
+  );
+  for (const [, request] of profile.mock.calls)
+    expect(request).toMatchObject({
+      frames: ['f10', 'f11', 'f12'],
+      priority: { priority: 'background' },
+      terrain: 'model'
+    });
+  expect(samples).toHaveBeenCalledTimes(12);
+  for (const [, request] of samples.mock.calls) expect(request).toMatchObject({ priority: { priority: 'background' } });
+  for (const ms of times.toReversed())
+    expect(read(ms, ...places).map(valueOf)).toEqual(await start().loaded(ms, ...places));
+});
+
+it('promotes both pending launch requests when a pilot selects their hour', async () => {
+  const { requests, read, loaded } = start();
+  const gate = deferred();
+  const promote = vi.fn();
+  const pending = async ({ priority }: Request) => {
+    priority!.promote = promote;
+    await gate.promise;
+    expect(priority?.priority).toBe('foreground');
+  };
+  const getProfile = profile.getMockImplementation()!;
+  const getSamples = samples.getMockImplementation()!;
+  profile.mockImplementationOnce(async (build, request) => {
+    await pending(request);
+    return getProfile(build, request);
+  });
+  samples.mockImplementationOnce(async (build, request) => {
+    await pending(request);
+    return getSamples(build, request);
+  });
+  requests.ahead(() => read(NOON, PLACE), 1, true);
+  await until(() => expect([profile.mock.calls.length, samples.mock.calls.length]).toEqual([1, 1]));
+  read(NOON, PLACE);
+  gate.resolve();
+  await loaded(NOON, PLACE);
+  expect(promote).toHaveBeenCalledTimes(2);
+  expect([profile.mock.calls.length, samples.mock.calls.length]).toEqual([1, 1]);
+});
+
+it('shares a selected cell with its group and projects the right frame even if the response order changes', async () => {
+  const { requests, read, loaded } = start();
+  const [held] = await loaded(NOON, PLACE);
+  profile.mockImplementationOnce(async (_, { frames }) => ({
+    frames: frames.toReversed().map(id => frameOf(id, { 'sfc-temp-c': valid(Number(id.slice(1))) }))
+  }));
+  await until(() => {
+    const [next] = requests.ahead(() => read(NOON + HOUR, PLACE), 1, true);
+    expect(valueOf(next!)?.temp).toBe(12);
+  });
+  expect((await loaded(NOON - HOUR, PLACE))[0]?.temp).toBe(10);
+  expect((await loaded(NOON, PLACE))[0]).toBe(held);
+  expect(profile.mock.calls.map(([, { frames }]) => frames)).toEqual([['f11'], ['f10', 'f12']]);
+});
+
+it('retries only the selected frame after a failed speculative group', async () => {
+  const { requests, read, loaded } = start();
+  profile.mockRejectedValueOnce(new Error('503'));
+  await until(() => {
+    expect(requests.ahead(() => read(NOON, PLACE), 1, true)).toEqual([blank('failed')]);
+  });
+  await loaded(NOON + HOUR, PLACE);
+  expect(profile.mock.calls.map(([, { frames }]) => frames)).toEqual([['f10', 'f11', 'f12'], ['f12']]);
+});
+
+it('does not let excluded neighbours invalidate the selected cell', async () => {
+  const { requests, read, loaded, runs } = start();
+  profile.mockImplementationOnce(async (_, { frames }) => ({
+    frames: frames.map(id => (id === 'f11' ? frameOf(id) : { ...frameOf(id), layers: { 'sfc-temp-c': EXCLUDED } }))
+  }));
+  await until(() => {
+    expect(requests.ahead(() => read(NOON, PLACE), 1, true)).toEqual([blank('failed')]);
+  });
+  await loaded(NOON, PLACE);
+  expect(runs.leaveOut).not.toHaveBeenCalled();
+  expect(profile.mock.calls.map(([, { frames }]) => frames)).toEqual([['f10', 'f11', 'f12'], ['f11']]);
+});
+
+it('does not widen a metered read or cross a gap and honours the sample budget', async () => {
+  const built = buildOf({ model: 'gfs', id: 'gfs', cycle: CYCLE, hours: [10, 11, 14, 15, 16] });
+  const build = {
+    ...BUILD,
+    manifest: {
+      ...BUILD.manifest,
+      frames: built.manifest.frames,
+      mapFrameCount: 5,
+      descriptors: { ...BUILD.manifest.descriptors, maxSampleValues: 14 }
+    }
+  };
+  const { requests, read } = start({ run: runFrom(build, () => NOW) });
+  const places = row(5);
+  for (const [ms, batch] of [
+    [NOON, true],
+    [NOON + 4 * HOUR, false]
+  ] as const)
+    await until(() => {
+      const rows = requests.ahead(() => read(ms, ...places), 1, batch);
+      expect(rows.every(v => valueOf(v)?.validAt === ms)).toBe(true);
+    });
+  expect(profile.mock.calls.map(([, { frames }]) => frames)).toEqual([
+    ...places.map(() => ['f10', 'f11']),
+    ...places.map(() => ['f15'])
+  ]);
+  expect(samples.mock.calls.map(([, { points }]) => points.length)).toEqual([2, 2, 1, 2, 2, 1]);
 });
