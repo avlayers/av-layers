@@ -149,7 +149,8 @@ export async function withTilesSecrets<T>(
     rmSync(dir, { recursive: true, force: true });
   }
 }
-export const PAGES_VERIFICATION_PATHS = ['/', '/launches', '/v2/'] as const;
+/** `/v1/` is v1 once v2 is in front; before that it redirects to `/`. */
+export const PAGES_VERIFICATION_PATHS = ['/', '/launches', '/v1/', '/v2/'] as const;
 /** Cloudflare Pages per-deployment file limit (https://developers.cloudflare.com/pages/platform/limits/#files). */
 export const PAGES_MAX_FILES = 20_000;
 /** Number of prior releases whose hashed `/assets/*` files are copied into the new Pages upload. */
@@ -1194,7 +1195,7 @@ export async function runOperation(command: string): Promise<void> {
       }
     },
     watchPages: pages.id ? async signal => {
-      const result = await watchPagesAssets({ origins: pagesUrls, paths: ['/', '/v2/'], signal });
+      const result = await watchPagesAssets({ origins: pagesUrls, paths: ['/', '/v1/', '/v2/'], signal });
       const summary = JSON.stringify({ event: 'pages-deploy-watch', polls: result.polls, assetChecks: result.assetChecks, failures: result.failures.length });
       console.log(summary);
       if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n    ${summary}\n`);

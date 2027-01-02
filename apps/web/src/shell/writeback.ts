@@ -20,7 +20,14 @@ import { isSliding } from './input/index.ts';
 
 const REST_MS = 260;
 type Links = typeof import('@av/state/link/write');
-/** Stop when the page host is disposed. Page hide alone flushes pending edits for a possible return. */
+function keep(store: Store | null, onMerge: () => void): void {
+  if (!save(store, onMerge)) toast('save', 'Saving failed on this device');
+}
+/**
+ * Stop when the page host is disposed. Hiding the page writes whatever differs, for a return or a discarded tab: changes
+ * without a command, such as playback, leave nothing waiting. Before any command the link writer is not loaded, and the
+ * address keeps the opened link. A live slide is rolled back on page hide instead.
+ */
 export function writeBack(root: HTMLElement, store: Store | null): () => void {
   const controller = new AbortController();
   const { signal } = controller;
@@ -42,7 +49,7 @@ export function writeBack(root: HTMLElement, store: Store | null): () => void {
   const write = (): void => {
     if (missed) follow();
     waiting = undefined;
-    if (!save(store, refresh)) toast('save', 'Saving failed on this device');
+    keep(store, refresh);
     /* the address of an opened link stays as it is */
     if (receivingLink()) return;
     if (!links) return void loading!.then(soon);
@@ -51,6 +58,7 @@ export function writeBack(root: HTMLElement, store: Store | null): () => void {
     version = dataVersion();
     if (query === null) return;
     const address = `${location.pathname}${query}`;
+    if (address === `${location.pathname}${location.search}`) return;
     try {
       history.replaceState(history.state, '', address);
     } catch {
@@ -93,12 +101,14 @@ export function writeBack(root: HTMLElement, store: Store | null): () => void {
   addEventListener('pointercancel', soon, { signal });
   root.addEventListener('keyup', soon, { signal });
   root.addEventListener('wheel', soon, { signal, passive: true });
-  function flush(): void {
-    if (waiting === undefined) return;
+  function flush({ type }: Event): void {
+    if (isSliding() || (type !== 'pagehide' && !document.hidden)) return;
     clearTimeout(waiting);
-    write();
+    if (waiting !== undefined || links) write();
+    else keep(store, refresh);
   }
   addEventListener('pagehide', flush, { signal });
+  document.addEventListener('visibilitychange', flush, { signal }); // after follow
   return () => {
     controller.abort();
     clearTimeout(waiting);

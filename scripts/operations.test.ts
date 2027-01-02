@@ -1096,14 +1096,14 @@ describe('Pages deployment revision verification', () => {
     expect(fetchImpl).toHaveBeenCalledWith(new URL('https://preview.example/assets/index-abc123.js'), expect.anything());
   });
 
-  it('verifies https://www.windmark.app alongside pages.dev on production deploys only, probing /, /launches and /v2/', () => {
+  it('verifies https://www.windmark.app alongside pages.dev on production deploys only, probing /, /launches, /v1/ and /v2/', () => {
     expect(pagesVerificationUrls('production', 'https://windy-av-preview.pages.dev')).toEqual([
       'https://windy-av-preview.pages.dev', 'https://www.windmark.app'
     ]);
     expect(pagesVerificationUrls('staging', 'https://windy-av-preview-staging.pages.dev')).toEqual([
       'https://windy-av-preview-staging.pages.dev'
     ]);
-    expect(PAGES_VERIFICATION_PATHS).toEqual(['/', '/launches', '/v2/']);
+    expect(PAGES_VERIFICATION_PATHS).toEqual(['/', '/launches', '/v1/', '/v2/']);
   });
 
   it('follows chunks named by entry and transitive modules and fails the release when a named chunk is missing', async () => {

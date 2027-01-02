@@ -6,8 +6,8 @@ at `/`.
 
 | `FRONT` | `/` | Also served |
 |---|---|---|
-| `'v1'`, today | v1 | v2 at `/v2/` |
-| `'v2'` | v2 | v2 at `/v2/`, v1 at `/v1/` |
+| `'v1'` | v1 | v2 at `/v2/` |
+| `'v2'`, since 2027-01-02 | v2 | v2 at `/v2/`, v1 at `/v1/` |
 
 Launch pages, airspace and icons are shared. **Settings → Version** opens the same view in the
 other app. The choice is not stored: `/` opens `FRONT`. The address of an app that is not in
@@ -121,8 +121,10 @@ has the same links on a phone and a desktop, and the steps for each question of 
 - [ ] Tow fields. `pnpm sites:build` reads `towing` and drops it. Keep it, then build the
       launch files once, which also adds closed launches and the last heights. v2 then judges
       the wind along the line there, and no lee side.
-- [ ] Deploy MCP with `/v1/` `app_url` links (`apps/mcp/src/runs.ts`) so pinned runs and task
+- [x] Deploy MCP with `/v1/` `app_url` links (`apps/mcp/src/runs.ts`) so pinned runs and task
       schedules keep opening in v1 after the swap.
+
+The owner made the swap on 2027-01-02 with the open boxes above left open.
 
 ## The swap
 

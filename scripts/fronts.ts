@@ -12,7 +12,7 @@ import { ON_OPEN } from './browser-bundle.js';
 import { VERSIONS_FILE, versionsWith, type Front } from '../packages/versions/src/index.js';
 
 /** @internal */
-export const FRONT = 'v1' as Front;
+export const FRONT = 'v2' as Front;
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const SITE = join(ROOT, 'apps/preview/dist');

@@ -2,7 +2,7 @@
 
 Free soaring forecasts for paraglider and hang glider pilots, on a
 [map](https://www.windmark.app/) or [by launch](https://www.windmark.app/launches), without an
-account. The redesign, v2, runs beside it at [/v2/](https://www.windmark.app/v2/).
+account. The earlier app, v1, stays at [/v1/](https://www.windmark.app/v1/).
 
 ## For pilots
 
