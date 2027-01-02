@@ -142,7 +142,8 @@ const AXE_KNOWN: readonly { readonly rule: string; readonly where: string; reado
     'g[role=button]',
     '.layer-grid button',
     '.board-row',
-    '.xc-task, [data-act^="route-load:"]',
+    '.xc-task',
+    '[data-act^="route-load:"]',
     '.hour-row'
   ].map(where => ({ rule: 'label-content-name-mismatch', where, issue: 2705 }))
 ];
@@ -153,7 +154,7 @@ const axeSeen = new Set<number>();
 async function axeFindings(page: Page): Promise<string[]> {
   const [found, seen] = await page.evaluate(
     async ([tags, known, planted]) => {
-      /* finish fading labels: axe reads a half-faded word as low contrast */
+      /* finish transitions: axe reads a half-faded word as low contrast */
       for (const motion of document.getAnimations()) if (motion instanceof CSSTransition) motion.finish();
       const app = document.querySelector('.app')!;
       const plant = planted ? app.appendChild(document.createElement('button')) : null;
