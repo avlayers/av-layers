@@ -8,9 +8,9 @@ import { clientCatalogSchema, clientLatestSchema, getProvenanceReference, sample
 import { projectClientManifest, projectKnownResponse } from '@av/contracts/manifest-client';
 import { decodeRoutePack, routePackMatches, MAX_ROUTE_PACK_BYTES, type RoutePack } from '@av/contracts/route-pack';
 import { estimateProfileResponseBytes, MAX_POINT_RESPONSE_BYTES, MAX_SAMPLE_POINTS, multiPointSampleResponseSchema, sampleEchoMatches,
-  profileResponseSchema, type MultiPointSampleResponse, type ProfileResponse } from '@av/contracts/point-products';
+  launchHoursResponseSchema, profileResponseSchema, type LaunchHoursResponse, type MultiPointSampleResponse, type ProfileResponse } from '@av/contracts/point-products';
 import type { GeoPoint, PinnedBuild, SamplePayload, PointSeriesLoader, PointTerrain } from './client-types.ts';
-import { createPointSeriesLoader, fieldSeriesPages } from './client-point.ts';
+import { createPointSeriesLoader, fieldSeriesPages, pointSelection } from './client-point.ts';
 import { InvalidApiResponseError, readBoundedBody } from './client-body.ts';
 import { PointTerrainCache } from './client-point-terrain.ts';
 import type { PreparationBudget, PreparationLease } from './client-preparation-budget.ts';
@@ -502,12 +502,36 @@ function validateSample(build: PinnedBuild, request: GeoPoint, expectedFrames: r
   if (receivedFrames.size !== payload.frames.length || receivedFrames.size !== expectedFrames.length || expectedFrames.some(id => !receivedFrames.has(id))) {
     throw new InvalidApiResponseError('sample frames do not match the requested selection');
   }
+  validateFrames(build, layers, payload.frames);
+}
+
+/** The full point selection for every launch. A partial tile can serve only its exact, validated coordinates. */
+export function readLaunchHours(value: unknown, build: PinnedBuild, frame: string, sites: string): LaunchHoursResponse['rows'] {
+  const parsed = launchHoursResponseSchema.safeParse(value);
+  const { layers, profile, sample } = pointSelection(build, true);
+  if (!parsed.success || parsed.data.model !== build.manifest.model || parsed.data.buildId !== build.manifest.buildId ||
+      parsed.data.frame !== frame || parsed.data.sites !== sites || !profile || !sample.frames?.has(frame) ||
+      parsed.data.rows.some(({ point }) => point.id !== frame || point.profile.status === 'outside-domain' || point.profile.levels.length > profile.levelCount)) {
+    throw new InvalidApiResponseError('Launch hours differ from pinned build, sites or frame');
+  }
+  validateFrames(build, layers, parsed.data.rows.map(({ point }) => point));
+  const native = profile.layers.filter(layer => !sample.layers.includes(layer));
+  for (const { point } of parsed.data.rows) {
+    if (native.some(layer => point.layers[layer].interpolated || point.layers[layer].status === 'outside-domain') ||
+        sample.layers.every(layer => point.layers[layer].status === 'outside-domain')) {
+      throw new InvalidApiResponseError('Launch coverage differs from point selection');
+    }
+  }
+  return parsed.data.rows;
+}
+
+function validateFrames(build: PinnedBuild, layers: readonly LayerId[], frames: SamplePayload['frames']): void {
   const expectedById = new Map(build.manifest.frames.map(frame => [frame.id, frame]));
   const owners = layers.map(layer => ({ layer, spec: build.manifest.descriptors.layers[layer]!,
     surfaceId: build.manifest.surfaces.find(surface => surface.layers.includes(layer))?.id }));
-  for (const frame of payload.frames) {
-    const expected = expectedById.get(frame.id)!;
-    if (frame.validTime !== expected.validTime || frame.intervalStart !== expected.intervalStart || frame.intervalEnd !== expected.intervalEnd) {
+  for (const frame of frames) {
+    const expected = expectedById.get(frame.id);
+    if (!expected || frame.validTime !== expected.validTime || frame.intervalStart !== expected.intervalStart || frame.intervalEnd !== expected.intervalEnd) {
       throw new InvalidApiResponseError(`sample frame ${frame.id} times do not match pinned build`);
     }
     if (Object.keys(frame.layers).length !== layers.length || layers.some(layer => !Object.hasOwn(frame.layers, layer))) {

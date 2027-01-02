@@ -359,3 +359,22 @@ describe('a series of reads', () => {
     expect(load).toHaveBeenCalledTimes(2);
   });
 });
+
+it('charges sparse launch tiles by their actual profiles, evicting only enough to fit', async () => {
+  const read = (key: string, rows: number) =>
+    requests.read('launch-hour', key, async () => rows, { max: 64, weight: count => count || 1 });
+  requests.beginDraw();
+  read('a', 10);
+  read('b', 24);
+  read('c', 30);
+  requests.endDraw();
+  await vi.advanceTimersByTimeAsync(300);
+  requests.beginDraw();
+  read('d', 8);
+  read('missing', 0);
+  requests.endDraw();
+  await vi.advanceTimersByTimeAsync(300);
+  requests.beginDraw();
+  requests.endDraw();
+  expect(requests.held('launch-hour').map(([key]) => key)).toEqual(['b', 'c', 'd', 'missing']);
+});

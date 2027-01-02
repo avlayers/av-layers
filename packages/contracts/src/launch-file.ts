@@ -24,6 +24,10 @@ const LAUNCH_TILE_RAW_BYTES = 16 * 1024 * 1024;
 export { LAUNCH_FILE_WIND_AGL_M } from './weather.js';
 const MAGIC = 0x31_57_4c_41; // "ALW1"
 const FORMAT = { name: 'Launch', magic: MAGIC, headBytes: LAUNCH_HEAD_BYTES, tileBytes: LAUNCH_TILE_BYTES, rawBytes: LAUNCH_TILE_RAW_BYTES } as const;
+/** ALH1 holds one map frame. Its tiles are uncompressed rows from `@av/records/launch-hour`. */
+const HOUR = { ...FORMAT, magic: 0x31_48_4c_41 };
+export const launchHourPrefix = (model: string) => `launch-hours/v1/${model}/`;
+export const launchHourKey = (model: string, buildId: string, sites: string, frame: string) => `${launchHourPrefix(model)}${buildId}/${sites}/${frame}.bin`;
 /** `marks` bits: the point forecast has the layer at this frame; its value is a blend of cells. */
 export const LAUNCH_READ = 1, LAUNCH_INTERPOLATED = 2;
 
@@ -38,9 +42,9 @@ export const launchFileKey = (model: string, buildId: string): string => `launch
 
 const count = z.number().check(z.int(), z.nonnegative(), z.lte(100_000));
 const frames = z.array(z.string().check(z.regex(/^[A-Za-z0-9_-]{1,128}$/))).check(z.minLength(1), z.maxLength(256));
-const sites = z.string().check(z.regex(/^[a-z0-9]{1,64}$/));
-const headerSchema = z.strictObject({ model: z.string(), buildId: z.string(), sites, frames });
-const tileSchema = z.strictObject({ model: z.string(), buildId: z.string(), sites, frames,
+export const launchSitesSchema = z.string().check(z.regex(/^[a-z0-9]{1,64}$/));
+const headerSchema = z.strictObject({ model: z.string(), buildId: z.string(), sites: launchSitesSchema, frames });
+const tileSchema = z.strictObject({ model: z.string(), buildId: z.string(), sites: launchSitesSchema, frames,
   layers: z.array(z.enum(LAUNCH_LAYERS)).check(z.minLength(1), z.maxLength(LAUNCH_LAYERS.length)), pge: count, osm: count });
 
 type LaunchFileHeader = z.infer<typeof headerSchema>;
@@ -81,13 +85,13 @@ export function launchTileAt(lat: number, lon: number): { x: number; y: number }
   return { x: clamp((lon + 180) / 360 * size), y: clamp((0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * size) };
 }
 
-export function encodeLaunchFile(header: LaunchFileHeader, tiles: readonly { readonly x: number; readonly y: number; readonly bytes: Uint8Array; readonly sha256: string }[]): Uint8Array {
-  return encodeTileFile(FORMAT, headerSchema.parse(header), tiles, tile => [tile.x, tile.y]);
+export function encodeLaunchFile(header: LaunchFileHeader, tiles: readonly { readonly x: number; readonly y: number; readonly bytes: Uint8Array; readonly sha256: string }[], kind: 'run' | 'hour' = 'run'): Uint8Array {
+  return encodeTileFile(kind === 'hour' ? HOUR : FORMAT, headerSchema.parse(header), tiles, tile => [tile.x, tile.y]);
 }
 
 /** The header and index from the first `LAUNCH_HEAD_BYTES` (or fewer, when the file is shorter) of a launch file. */
-export function parseLaunchFile(head: Uint8Array): LaunchFileIndex {
-  const { header, rows, view } = parseTileFile(FORMAT, head, value => headerSchema.parse(value));
+export function parseLaunchFile(head: Uint8Array, kind: 'run' | 'hour' = 'run'): LaunchFileIndex {
+  const { header, rows, view } = parseTileFile(kind === 'hour' ? HOUR : FORMAT, head, value => headerSchema.parse(value));
   return { header, bytes: rows.length, tile(x, y) {
     let row = 0;
     while (row < rows.length && (rows[row] !== x || rows[row + 1] !== y)) row += ROW_BYTES;

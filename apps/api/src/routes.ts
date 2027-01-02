@@ -8,6 +8,7 @@ import {
   CLIENT_ERROR_MAX_STACK,
   CLIENT_ERROR_PATH
 } from '@av/contracts/client-error';
+import { launchSitesSchema } from '@av/contracts/launch-file';
 import { XC_POLARS } from '@av/contracts/xc-file';
 import { controlledAirspaceSchema, XC_QUERY_MODES } from '@av/contracts/xc-route';
 
@@ -60,6 +61,7 @@ export const ROUTES = {
   dataChunk: route('Numeric', `${runRoot}/data/:frame/:kind/:tile`, z.extend(run, { frame: param, kind: param, tile: param }), none),
   series: route('Numeric', `${runRoot}/series`, run, none),
   seriesPack: route('Numeric', `${runRoot}/series/pack`, run, z.object({ runs: z.string(), order: z.optional(z.enum(['frame', 'plane'])) })),
+  launchHours: route('Numeric', `${runRoot}/launch-hours/:sites/:frame/:x/:y`, z.extend(run, { sites: launchSitesSchema, frame: param, x: param, y: param }), none),
   launches: route('Numeric', `${runRoot}/launches/:z/:x/:y`, z.extend(run, { z: param, x: param, y: param }), none),
   xc: route('Numeric', `${runRoot}/xc/:z/:x/:y`, z.extend(run, { z: param, x: param, y: param }), none),
   historyRuns: route('Numeric', historyRoot, z.object({ model: param }), z.object({ month: z.optional(z.string()) })),

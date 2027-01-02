@@ -63,7 +63,7 @@ otherwise start a new build. If publication stopped on a reader digest, deploy t
 
 A published forecast starts `forecast-series.yml`, which derives the files below from it and
 skips those that exist. Launch and XC files stay while the pointer retains their build.
-Series copies and route inputs stay only for the build of the run, the live one, and the
+Launch map hours, series copies and route inputs stay only for the build of the run, the live one, and the
 newest of the others.
 
 Until a file lands, its route answers 404. A run that fails, runs out of time, or gives way
@@ -76,7 +76,7 @@ is live, or name another with `-f build-id=BUILD_ID`:
 gh workflow run forecast-series.yml --ref main -f environment=production -f model=gfs
 ```
 
-After you retire a model, delete its folder under each of `series/v1/`, `launches/v1/`,
+After you retire a model, delete its folder under each of `series/v1/`, `launches/v1/`, `launch-hours/v1/`,
 `xc/v1/` and `route-weather/v4/` (along with any remaining `route-weather/v3/`, `v2/` or `v1/` folders).
 
 ### Series copy
@@ -89,6 +89,14 @@ tile at once. Native wind and sea-level pressure, which only the online map read
 The stars, wind, lift and hazard inputs of every named launch for the whole run. To withdraw
 one, delete it. Cached tiles can last until the build expires, or until a
 [flush](#withdraw-a-build).
+
+The same pass reads the profiles and samples of the map's launch marks. It writes a
+[companion](../packages/records/src/launch-hour.ts) per map frame after the launch history.
+The API serves each as soon as it lands. A final `{sites}.json` lists the frames,
+empty for a build outside the copy budget. It tells the next job to skip that catalogue.
+To retry a damaged copy, remove the index and damaged frames, then run
+`forecast-series.yml` for that build. A missing tile, a cell mismatch, or a tile larger
+than a profile page leaves the map on individual point reads.
 
 Production also keeps each launch file with its manifest under `history/v1/`, so a past day
 can be read after its build is gone. The API serves all of it, a UTC month a request. Nothing prunes the

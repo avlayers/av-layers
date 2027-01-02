@@ -85,6 +85,7 @@ change one, follow [the cutover](extensions.md#change-an-on-disk-format-or-descr
 | [Ridge response](../apps/batch/src/ridge/README.md) | `terrain/ridge/{build}/` | `AVRM`, `AVRG` |
 | [Series copy](operations.md#series-copy) | `series/v1/{model}/{buildId}/` | `WindSeries` |
 | [Launch file](operations.md#launch-file) | `launches/v1/{model}/{buildId}.bin` | `ALW1` |
+| [Launch map hours](operations.md#launch-file) | `launch-hours/v1/{model}/{buildId}/{sites}/{frame}.bin` | [`ALH1`](../packages/records/src/launch-hour.ts) |
 | [Launch history](operations.md#launch-file) | `history/v1/{model}/{buildId}.{bin,json.gz}` | `ALW1` and its manifest |
 | [XC file](operations.md#xc-file) | `xc/v1/{model}/{buildId}.bin` | `AXC1` |
 | [Inputs for suggested tasks](operations.md#xc-file) | `route-weather/v4/{model}/{buildId}/` | `route-weather/v4` |

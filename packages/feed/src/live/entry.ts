@@ -18,6 +18,8 @@ export type Load<T> = (
 export interface ReadOptions<T> {
   /** Greatest number of cached answers of this kind. Visible ones are always kept. */
   readonly max?: number;
+  /** For variable-size answers, charge in these units instead of counting each as one. */
+  readonly weight?: (value: T) => number;
   /** Greatest number of simultaneous requests of this kind. */
   readonly atOnce?: number;
   /** A successful `undefined` means still pending. Recheck after this many ms, only on the next online read. */
@@ -83,15 +85,17 @@ export interface Kind {
   /** Ordered by the last read. */
   readonly entries: Map<string, Entry>;
   readonly max: number;
+  readonly weight: ReadOptions<unknown>['weight'];
   readonly limiter: Limiter | null;
   /** The last draw with new requests that can wait: its time, ms, and whether it came soon after the one before. */
   lastAsked: { readonly at: number; readonly isSoon: boolean };
 }
 
 const MAX = 40;
-export const kindOf = ({ max = MAX, atOnce }: ReadOptions<unknown>): Kind => ({
+export const kindOf = ({ max = MAX, atOnce, weight }: ReadOptions<unknown>): Kind => ({
   entries: new Map<string, Entry>(),
   max,
+  weight,
   limiter: atOnce ? new Limiter(atOnce) : null,
   lastAsked: { at: -Infinity, isSoon: false }
 });
@@ -134,11 +138,28 @@ export function mapScrub(wait: number, notify: () => void) {
   };
 }
 
-/** Grace against count-based trimming, ms. Hidden answers still yield to memory pressure. */
+/** Grace against trimming, ms. Hidden answers still yield to memory pressure. */
 const KEEP_MS = 30_000;
-/** Drop hidden loads outside the pass. Completed answers over the count also need their grace to have ended. */
-export const isDropped = (entry: Entry, isOver: boolean, pass: number, now: number): boolean =>
-  entry.keptPass !== pass && (entry.running !== null || (isOver && now - entry.keptAt >= KEEP_MS));
+
+/** Cancel unused loads. Trim completed answers oldest first, charging only ready values for weighted kinds. */
+export function trimInactive(
+  { entries, max, weight }: Kind,
+  draw: { at: number; pass: number; now: number },
+  needed: (entry: Entry) => boolean,
+  remove: (key: string) => void
+): void {
+  const cost = ({ reading }: Entry) => (weight && reading.state === 'ready' ? weight(reading.value) : 0);
+  let used = 0;
+  if (weight) for (const entry of entries.values()) used += cost(entry);
+  for (const [key, entry] of [...entries]) {
+    if (needed(entry) || entry.keptPass === draw.pass) continue;
+    const over = (weight ? used : entries.size) > max;
+    const trim = over && entry.besideAt !== draw.at && draw.now - entry.keptAt >= KEEP_MS;
+    if (entry.running === null && !trim) continue;
+    if (weight) used -= cost(entry);
+    remove(key);
+  }
+}
 /** A complete answer that was loaded ahead. */
 export const wasAhead = (entry: Entry): boolean =>
   entry.keptPass !== -1 && !entry.running && entry.reading.state === 'ready';

@@ -2,17 +2,26 @@
 import {
   ApiClient,
   ApiError,
+  assertNotExpired,
   createForecastRequestScheduler,
   createPreparationBudget,
   launchTilePath,
   MAX_REQUEST_MS,
+  readLaunchHours,
   readLaunchTile,
   WindDataCache,
-  type PinnedBuild
+  type PinnedBuild,
+  type RequestDemand
 } from '@av/client';
-import { runPath } from '@av/contracts/paths';
+import { SITE_TILES } from '@av/client/site-version';
+import { launchHoursPath, runPath } from '@av/contracts/paths';
+import { MINUTE_MS } from '@av/air/math';
+import { perObject } from '@av/air/cache';
+import { isUnsent } from './network.ts';
 import type { LaunchTile } from '@av/contracts/launch-file';
 
+/** A map tile is optional. Give it two slow mobile round trips before yielding to the point routes. */
+const LAUNCH_WAIT_MS = 1500;
 const MB = 1024 * 1024;
 /** Simultaneous requests, as many as the client allows. The first look at a map has about 50 small ones. */
 const AT_ONCE = 32;
@@ -29,6 +38,47 @@ function roomFor(memory: number): Room {
 
 /** The client of the forecast API, with the launch files. */
 export class ForecastClient extends ApiClient {
+  /** An unpublished file is missing for the whole build. A tile with too many launches stays absent. */
+  readonly #availability = perObject<PinnedBuild, { retryAt: number; missing: Set<string> }>(() => ({
+    retryAt: 0,
+    missing: new Set()
+  }));
+
+  /** A failed optional read leaves the ordinary profile and sample requests in charge of this hour. */
+  async launchHours(
+    build: PinnedBuild,
+    frame: string,
+    x: number,
+    y: number,
+    signal: AbortSignal,
+    priority: RequestDemand
+  ) {
+    const available = this.#availability(build);
+    const tile = `${x}|${y}`;
+    if (available.retryAt > this.now() || available.missing.has(tile)) return null;
+    const { manifest } = build;
+    const path = launchHoursPath(runPath(manifest), SITE_TILES.version, frame, x, y);
+    try {
+      assertNotExpired(manifest.expiresAt, this.now());
+      const rows = await this.getJson(
+        'launches',
+        path,
+        AbortSignal.any([signal, AbortSignal.timeout(LAUNCH_WAIT_MS)]),
+        value => readLaunchHours(value, build, frame, SITE_TILES.version),
+        priority
+      );
+      assertNotExpired(manifest.expiresAt, this.now());
+      return rows;
+    } catch (error) {
+      if (signal.aborted || isUnsent(error)) throw error;
+      if (error instanceof ApiError && error.status === 404) {
+        if (error.code === 'no-launches') available.missing.add(tile);
+        else available.retryAt = this.now() + MINUTE_MS;
+      }
+      return null;
+    }
+  }
+
   /** All hours of the launches of a tile. Undefined while the file is being published, null for a missing tile. */
   async launchTile(
     { manifest }: PinnedBuild,
