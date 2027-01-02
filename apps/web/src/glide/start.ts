@@ -15,7 +15,7 @@ import {
   type Relief,
   type Spot
 } from '@av/pilot';
-import { Cache } from '@av/air/cache';
+import { Cache, perObject } from '@av/air/cache';
 import { feed, launchAt, positionKey, S } from '@av/state';
 import { slopeAt } from '../places/slope.ts';
 
@@ -29,8 +29,10 @@ const farStarts = new Cache<string, true>(8);
 export const goFar = (at: Pos): void => void farStarts.put(positionKey(at), true);
 const isFar = (at: Pos): boolean =>
   !!farStarts.get(positionKey(at)) || (S.glide.goal !== null && distance(S.glide.goal, at) > AROUND);
+/** Whether a search ended at the edge of the ground around its start. It scans every cell, and a frame asks it many times. */
+const endsAtEdge = perObject((map: GlideMap): boolean => reachesPast(map, AROUND));
 /** Whether a search ended at the edge of the ground around its start, which it did not read beyond. */
-export const reachesOut = (map: GlideMap): boolean => !isFar(map.at) && reachesPast(map, AROUND);
+export const reachesOut = (map: GlideMap): boolean => !isFar(map.at) && endsAtEdge(map);
 /** Radius of the ground, wind and airspace of the glide, m: around the start, or as far as a search goes. */
 export const radiusOf = (at: Pos): number => (isFar(at) ? searchRadius(at) : AROUND);
 const nearGround = (at: Pos): Reading<Relief> => feed().relief(boxAround(at, AROUND), GROUND_CELL);

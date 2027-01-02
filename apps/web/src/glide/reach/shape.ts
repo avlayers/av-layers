@@ -48,12 +48,18 @@ function awayFrom(inside: Float32Array, n: number): Float32Array {
 const NEAR_EDGE = 0.2;
 export function shapeOf({ reach: { height, ground } }: GlideMap): Shape {
   const { n, z } = ground;
-  const reached = Float32Array.from(height, one => Number(isReached(one)));
+  /* in loops, which are many times faster than lists made with a function for each cell */
+  const reached = new Float32Array(n * n);
+  const own = new Float32Array(n * n);
+  for (let k = 0; k < n * n; k++) {
+    const isIn = isReached(height[k]!);
+    reached[k] = Number(isIn);
+    own[k] = isIn ? height[k]! - z[k]! : -1;
+  }
   const inside = smoothed(smoothed(reached, n), n);
-  const own = Float32Array.from(height, (one, k) => (isReached(one) ? one - z[k]! : -1));
-  const inHand = own.map((value, k) =>
-    value < 0 && inside[k]! > NEAR_EDGE ? heightFromNeighbours(own, height, n, k) : value
-  );
+  const inHand = own.slice();
+  for (let k = 0; k < n * n; k++)
+    if (own[k]! < 0 && inside[k]! > NEAR_EDGE) inHand[k] = heightFromNeighbours(own, height, n, k);
   return { n, inside, heights: inHand, away: awayFrom(inside, n) };
 }
 /** Interpolated between the centres of the cells. */
@@ -74,20 +80,28 @@ export function lineAt(
   isIn: (cell: number) => boolean = () => true
 ): readonly Piece[] {
   const pieces: Piece[] = [];
-  const isOver = (value: number): boolean => value > level;
   const share = (a: number, b: number): number => (level - a) / (b - a);
+  /* without a list for each of the hundred thousand squares */
   for (let row = 0; row < n - 1; row++)
     for (let column = 0; column < n - 1; column++) {
       const k = row * n + column;
-      const corners = [k, k + 1, k + n, k + n + 1];
-      if (!corners.every(isIn)) continue;
-      const [nw, ne, sw, se] = corners.map(cell => values[cell]!) as [number, number, number, number];
+      const nw = values[k]!;
+      const ne = values[k + 1]!;
+      const sw = values[k + n]!;
+      const se = values[k + n + 1]!;
+      const isNw = nw > level;
+      const isNe = ne > level;
+      const isSw = sw > level;
+      const isSe = se > level;
+      /* no line crosses a square whose corners are all over or all under it */
+      if (isNw === isNe && isNe === isSw && isSw === isSe) continue;
+      if (!(isIn(k) && isIn(k + 1) && isIn(k + n) && isIn(k + n + 1))) continue;
       const cuts: Place[] = [];
-      if (isOver(nw) !== isOver(ne)) cuts.push([column + share(nw, ne), row]);
-      if (isOver(ne) !== isOver(se)) cuts.push([column + 1, row + share(ne, se)]);
-      if (isOver(sw) !== isOver(se)) cuts.push([column + share(sw, se), row + 1]);
-      if (isOver(nw) !== isOver(sw)) cuts.push([column, row + share(nw, sw)]);
-      if (cuts.length >= 2) pieces.push([cuts[0]!, cuts[1]!]);
+      if (isNw !== isNe) cuts.push([column + share(nw, ne), row]);
+      if (isNe !== isSe) cuts.push([column + 1, row + share(ne, se)]);
+      if (isSw !== isSe) cuts.push([column + share(sw, se), row + 1]);
+      if (isNw !== isSw) cuts.push([column, row + share(nw, sw)]);
+      pieces.push([cuts[0]!, cuts[1]!]);
       if (cuts.length === 4) pieces.push([cuts[2]!, cuts[3]!]);
     }
   return pieces;
