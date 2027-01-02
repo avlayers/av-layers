@@ -451,9 +451,8 @@ export class RequestCache {
       this.notify();
       return;
     }
-    const waitMs =
-      problem.why === 'preparing' ? PREPARING_RETRY_MS : PAUSES[Math.min(entry.failures - 1, PAUSES.length - 1)]!;
-    entry.retryAt = this.#clock() + waitMs;
+    const pauseMs = PAUSES[Math.min(entry.failures, PAUSES.length) - 1]!;
+    entry.retryAt = this.#clock() + (problem.why === 'preparing' ? PREPARING_RETRY_MS : pauseMs);
     this.notify();
     this.#scheduleRetry();
   }
