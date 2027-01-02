@@ -8,7 +8,7 @@ import { NAMES, WORDS, type Topic } from '@av/sky';
 import { S } from '@av/state/testing';
 import { written } from '../src/guide/parts.tsx';
 import { LAYER, SKY_TOPICS } from '../src/guide/words.ts';
-import { DESKTOP, find, go, open, resize, settle, textOf, textsOf } from './app.ts';
+import { DESKTOP, find, findAll, go, open, resize, settle, textOf, textsOf } from './app.ts';
 
 const cards = (): readonly string[] => textsOf('.guide-card b');
 it('has days with weather as examples, and no forecasts with gaps', async () => {
@@ -75,10 +75,17 @@ it('names the models that publish visibility and lightning', () => {
     expect(text).toContain(`. ${modelNames(VISIBILITY_MODELS)} only`);
   expect(WORDS.dry.how).toMatch(new RegExp(`^${modelNames(LIGHTNING_MODELS)} only `));
 });
-it('lets Tab reach the text of every guide page, to scroll it', async () => {
+it('lets Tab reach the text of a guide page without controls, to scroll it', async () => {
+  const stops = (): Element[] =>
+    findAll('.page :is(button, a, input, [tabindex="0"])').filter(el => !el.matches('[tabindex="-1"]'));
   await open('show:guide');
   expect(document.activeElement).toBe(find('.guide'));
   expect(find('.guide').tabIndex).toBe(0);
-  await go('guide:symbols');
-  expect(find('.guide').tabIndex).toBe(0);
+  for (const page of ['symbols', 'map', 'accuracy']) {
+    await go(`guide:${page}`);
+    const order = stops();
+    expect(order[order.indexOf(find('.page [role=tab][aria-selected=true]')) + 1]).toBe(find('.guide'));
+  }
+  await go('guide:windgram');
+  expect(find('.guide').tabIndex).toBe(-1);
 });
