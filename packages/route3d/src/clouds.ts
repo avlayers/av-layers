@@ -42,14 +42,16 @@ export function connectClouds(
   renderer: THREE.WebGLRenderer,
   composer: Pick<EffectComposer, 'inputBuffer'>,
   clouds: CloudsEffect,
-  aerial: AerialPerspectiveEffect
+  aerial: AerialPerspectiveEffect,
+  softenCloud: { value: boolean }
 ): () => void {
-  // Soften the premultiplied cloud hit before haze. Preserve fog (fourth channel) at its forecast depth.
+  // The hit includes everything behind it. Never thin it at launch or when fog (fourth channel) is present.
   const material = clouds.cloudsPass.currentMaterial;
-  material.fragmentShader = material.fragmentShader.replace(
+  Object.assign(material.uniforms, { softenCloud });
+  material.fragmentShader = 'uniform bool softenCloud;\n' + material.fragmentShader.replace(
     'applyAerialPerspective(cameraPosition, frontPosition, shadowLength, color);',
     `$&
-      if (densityScales.w == 0.0 || length(frontPosition) > bottomRadius + maxLayerHeights.w)
+      if (softenCloud && densityScales.w == 0.0)
         color *= mix(${IN_CLOUD_SHARE}, 1.0, smoothstep(0.0, ${CLOUD_FADE_M}.0, frontDepth));`
   );
   const sync = () => {

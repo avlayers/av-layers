@@ -383,7 +383,8 @@ export function createRoute3DViewer(
   composer.addPass(new RenderPass(scene, camera));
   composer.addPass(normalPass);
   composer.addPass(effectPass);
-  const disconnectClouds = connectClouds(renderer, composer, clouds, aerial);
+  const softenCloud = { value: false };
+  const disconnectClouds = connectClouds(renderer, composer, clouds, aerial, softenCloud);
 
   // Engine runtime state
   let data: Route3DData | null = null;
@@ -1774,6 +1775,7 @@ export function createRoute3DViewer(
       renderer.render(scene, camera);
       scene.background = null;
     } else {
+      softenCloud.value = viewState.cameraMode !== 'stand';
       spatialWeather.draw();
       composer.render(dtReal);
     }

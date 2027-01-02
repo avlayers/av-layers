@@ -96,11 +96,16 @@ export function buildWindSilkSystem(format: Route3DFormat): WindSilkSystem {
   }
 
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(streamCount * VPS * 3), 3));
-  geo.setAttribute('aTangent', new THREE.BufferAttribute(new Float32Array(streamCount * VPS * 3), 3));
-  geo.setAttribute('aSide', new THREE.BufferAttribute(new Float32Array(streamCount * VPS), 1));
-  geo.setAttribute('aColor', new THREE.BufferAttribute(new Float32Array(streamCount * VPS * 3), 3));
-  geo.setAttribute('aFlow', new THREE.BufferAttribute(new Float32Array(streamCount * VPS * 4), 4));
+  const attribute = (name: string, size: number) => {
+    const values = new Float32Array(streamCount * VPS * size);
+    geo.setAttribute(name, new THREE.BufferAttribute(values, size));
+    return values;
+  };
+  const posArr = attribute('position', 3);
+  const tanArr = attribute('aTangent', 3);
+  const sideArr = attribute('aSide', 1);
+  const colArr = attribute('aColor', 3);
+  const flowArr = attribute('aFlow', 4);
   const wIdx = new Uint32Array(streamCount * SEGS * 6);
   for (let s = 0; s < streamCount; s++) {
     const v0 = s * VPS;
@@ -232,12 +237,6 @@ export function buildWindSilkSystem(format: Route3DFormat): WindSilkSystem {
       ) {
         return;
       }
-
-      const posArr = geo.getAttribute('position').array as Float32Array;
-      const tanArr = geo.getAttribute('aTangent').array as Float32Array;
-      const sideArr = geo.getAttribute('aSide').array as Float32Array;
-      const colArr = geo.getAttribute('aColor').array as Float32Array;
-      const flowArr = geo.getAttribute('aFlow').array as Float32Array;
 
       let dirty = false;
 
@@ -510,7 +509,7 @@ export function buildRouteWindArrows(
     const levels: { z: number; wind: readonly [number, number] }[] = [];
     for (let z = s.groundWind ? footM : footM + 140; z <= ceilingM; z += stepM) {
       const wind = z === footM ? s.groundWind : sampleWindAtAltitude(s, z);
-      if (wind && (wind[0] || wind[1])) levels.push({ z, wind });
+      if (wind?.some(Boolean) && wind.every(Number.isFinite)) levels.push({ z, wind });
     }
     // A calm or missing profile leaves space for the next station.
     if (!levels.length) return;

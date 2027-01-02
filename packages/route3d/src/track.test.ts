@@ -317,10 +317,11 @@ describe('buildRouteWindArrows', () => {
     expect(group.children).toHaveLength(0);
   });
 
-  it('keeps nearby readings when a climb has missing or calm wind', () => {
+  const gaps = [{ wind: null }, { wind: [0, 0] }, { wind: [NaN, 2] }, { wind: [Infinity, 1] }] as const;
+  it.each(gaps)('keeps nearby readings when a climb has unusable wind $wind', ({ wind }) => {
     const samples = [0, 8000, 10_000, 18_000, 20_000, 30_000, 40_000].map(metres => ({
       ...known, metres, lon: metres,
-      groundWind: metres === 8000 ? null : [metres === 18_000 ? 0 : 3, 0] as const
+      groundWind: metres === 8000 || metres === 18_000 ? wind : [3, 0] as const
     }));
     const { group } = buildRouteWindArrows(samples, [], 40_000, toLocal, format, [sample(8000), sample(18_000)]);
     expect(positions(group).map(([x]) => x)).toEqual([10_000, 20_000, 30_000]);

@@ -28,7 +28,8 @@ function firstDraw(quality: 'medium' | 'low' | 'high', parallel = true) {
       mesh.material.onBeforeRender(renderer, scene, camera, mesh.geometry, mesh, new THREE.Group());
     });
   }
-  const disconnect = connectClouds(renderer, { inputBuffer }, clouds, aerial);
+  const softenCloud = { value: false };
+  const disconnect = connectClouds(renderer, { inputBuffer }, clouds, aerial, softenCloud);
   linkClouds(renderer, camera, scene, clouds);
   const draw = () => {
     clouds.update(renderer, inputBuffer);
@@ -39,7 +40,7 @@ function firstDraw(quality: 'medium' | 'low' | 'high', parallel = true) {
   const drawn = variants(passes.map(pass => pass.fullscreenMaterial as THREE.ShaderMaterial));
   const settled = draw();
   const final = draw();
-  return { compile, drawn, first, settled, final, clouds, aerial, camera, renderer, scene, draw, disconnect };
+  return { compile, drawn, first, settled, final, clouds, aerial, camera, renderer, scene, draw, disconnect, softenCloud };
 }
 
 it.each(['low', 'medium', 'high'] as const)('submits only the first %s cloud and shadow programs', quality => {
@@ -59,17 +60,20 @@ it('composes all buffers from the first frame even without parallel linking', ()
 });
 
 it('softens nearby cloud in the view pass and keeps layer and shadow densities through a climb', () => {
-  const { camera, clouds, draw } = firstDraw('medium');
+  const { camera, clouds, draw, softenCloud } = firstDraw('medium');
   const view = clouds.cloudsPass.currentMaterial;
   const shadow = clouds.shadowPass.currentMaterial;
   // Guard the insertion point in Takram's shader on dependency upgrades.
-  expect(view.fragmentShader).toMatch(/densityScales\.w == 0\.0 .+ maxLayerHeights\.w\)\s+color \*= mix\(.+frontDepth\)/);
+  expect(view.fragmentShader).toMatch(/if \(softenCloud && densityScales\.w == 0\.0\)\s+color \*= mix\(.+frontDepth\)/);
+  expect(view.uniforms).toHaveProperty('softenCloud', { value: false });
+  softenCloud.value = true;
   expect(shadow.fragmentShader).not.toContain('color *= mix(');
   const low = clouds.cloudLayers[0]!;
   const forecast = clouds.cloudLayers.map(layer => layer.densityScale);
   for (const aboveBaseM of [-300, -50, 0, low.height / 2, low.height, 0, -300]) {
     camera.position.x = 6_378_137 + low.altitude + aboveBaseM;
     draw();
+    expect(view.uniforms).toHaveProperty('softenCloud', { value: true });
     expect(view.uniforms.densityScales.value.toArray()).toEqual(forecast);
     expect(shadow.uniforms.densityScales.value.toArray()).toEqual(forecast);
   }
