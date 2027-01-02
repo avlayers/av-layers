@@ -13,6 +13,7 @@ import type { Tab } from './web-smoke.js';
 /** What `pnpm smoke:web` lends these checks. */
 interface AreasSite {
   readonly baseUrl: string;
+  readonly doubleTapMs: number;
   readonly place: string;
   readonly v1: string;
   readonly v2: string;
@@ -176,6 +177,8 @@ async function checkMetered(site: AreasSite, engine: string): Promise<void> {
   context.on('request', onRequest);
   const [refresh] = (await rowActs(page)).filter(act => act.startsWith('area-refresh:'));
   await tap(page, refresh!);
+  /* Confirm Delete replaces Update under the finger. A fast refresh can finish within the double-tap guard. */
+  await page.waitForTimeout(site.doubleTapMs);
   await until(async () => asked && (await wholeRows(page)) === 1);
   context.off('request', onRequest);
   check(true, 'Update checks the area again and keeps it');
