@@ -15,7 +15,7 @@ import {
   type XcDay
 } from '@av/feed';
 import { gridStep, type Stage } from '@av/map';
-import type { Facts, Pos, Spot } from '@av/pilot';
+import { GROUND_CELL, metresPerUnit, squareAround, type Facts, type Pos, type Relief, type Spot } from '@av/pilot';
 import { Cache, perObject } from '@av/air/cache';
 import { clamp, DAY_MS, mix } from '@av/air/math';
 import {
@@ -225,6 +225,13 @@ export function valueReader(id: Colour): ValueAt | null {
   const wind = windNow();
   return wind && speedOf(wind);
 }
+/** Where the wind of the map at the current moment is the one at the surface. */
+export function surfaceNow(): (x: number, y: number) => boolean {
+  const [hour, share] = momentOf();
+  /* the hour whose level counts between two, as in atMoment; while the next one loads the map has the one before it */
+  const wind = (share < 0.5 ? null : valueOf(windReading(hour + 1))) ?? valueOf(windReading(hour));
+  return wind?.isAtSurface ?? (() => S.map.height.kind === 'surface');
+}
 /** The speed of the wind of the map at a place, m/s, and whether it is the one at the surface. */
 export interface MapWind {
   readonly speed: number | null;
@@ -233,11 +240,7 @@ export interface MapWind {
 /** The wind of the map at launches. At the surface they have their own, because that of the map is 10 m above the ground of the model. */
 export function launchWinds(): (facts: Facts | null, at: Pos) => MapWind {
   const read = valueReader('speed');
-  const isSurface = S.map.height.kind === 'surface';
-  const [hour, share] = momentOf();
-  /* the hour whose level counts between two, as in atMoment; while the next one loads the map has the one before it */
-  const wind = (share < 0.5 ? null : valueOf(windReading(hour + 1))) ?? valueOf(windReading(hour));
-  const isAtSurface = wind?.isAtSurface ?? (() => isSurface);
+  const isAtSurface = surfaceNow();
   return (facts, at) => {
     const isOwn = isAtSurface(...at);
     return { speed: (isOwn ? facts?.wind?.speed : read?.(...at)) ?? null, isAtSurface: isOwn };
@@ -261,4 +264,13 @@ export function textReader(id: Colour): (assessment: Assessment, spot: Spot) => 
     const v = read?.(...pos);
     return v == null ? null : fmt(v);
   };
+}
+/* the last heights read, for a place whose own still load after a zoom or pan: they have no value outside their tiles */
+let heldGround: Relief | undefined;
+/** The ground at a place, m above the sea, in samples about a screen pixel apart; null while its heights load and at sea. */
+export function groundAt(at: Pos): number | null {
+  const metres = metresPerUnit(at[1]);
+  const cell = Math.max(GROUND_CELL, metres / viewScale());
+  heldGround = valueOf(viewFeed().relief(squareAround(at, cell / metres), cell)) ?? heldGround;
+  return heldGround?.at(...at) || null;
 }
