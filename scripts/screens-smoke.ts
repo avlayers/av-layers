@@ -137,13 +137,13 @@ const AXE_KNOWN: readonly { readonly rule: string; readonly where: string; reado
     '.wind-ref',
     '.speed',
     '.leg',
-    '.mark-pin, [data-mark]',
+    '.mark-pin',
     '.r3d-pin',
     'g[role=button]',
     '.layer-grid button',
-    '[data-act^="open:"], [data-id]',
-    '[data-act^="route-"]',
-    '[data-hold], [data-dim]'
+    '.board-row',
+    '.xc-task, [data-act^="route-load:"]',
+    '.hour-row'
   ].map(where => ({ rule: 'label-content-name-mismatch', where, issue: 2705 }))
 ];
 /** `AXE_PLANT=1` adds a button without a name to every screen, so the smoke must fail. */
@@ -153,7 +153,7 @@ const axeSeen = new Set<number>();
 async function axeFindings(page: Page): Promise<string[]> {
   const [found, seen] = await page.evaluate(
     async ([tags, known, planted]) => {
-      /* a word half faded in is not its colour */
+      /* finish fading labels: axe reads a half-faded word as low contrast */
       for (const motion of document.getAnimations()) if (motion instanceof CSSTransition) motion.finish();
       const app = document.querySelector('.app')!;
       const plant = planted ? app.appendChild(document.createElement('button')) : null;

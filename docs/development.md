@@ -61,7 +61,7 @@ A WRF model [reads the store of an av-wrf run](../apps/batch/src/wrf-zarr/README
 | `pnpm smoke:packs` | Offline areas, an update of the app, and the kill switch of the service worker |
 | `pnpm smoke:resume` | v1 touch targets, chart actions and recovering a failed hour when the phone reconnects |
 | `pnpm smoke:web` | [Both web apps](swap.md) in one site, the swap, and the way back |
-| `pnpm smoke:screens` | Every screen of v2 at four sizes: errors, buttons out of reach |
+| `pnpm smoke:screens` | Every screen of v2 at four sizes: errors, buttons out of reach, axe findings (WCAG 2.1 A/AA) not yet filed. `AXE_PLANT=1` proves the axe check fails |
 | `pnpm live:web` | v2 on the API that [`build:site`](swap.md#comparing) was given, in several regions: missing launches, verdicts or data |
 | `AV_API_BASE=https://… pnpm live:marks` | Compares map and list launch calls against detailed launch pages, split by surface and inferred source with directional counts and masked vetoes |
 | `API_BASE_URL=https://… MODEL=all pnpm health` | A live API against the thresholds of every monitored model. Without `MODEL`, GFS alone |
