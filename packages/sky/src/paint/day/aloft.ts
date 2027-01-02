@@ -17,7 +17,7 @@ function waveArea({ airs, lo, hi, y, at }: Paper): string {
   const height = (row: number) => mix(lo, hi, row / (ROWS - 1));
   const strength = (i: number, row: number) => {
     const z = height(row);
-    const inside = airs[i].wave.filter(band => z >= band.lo && z <= band.hi);
+    const inside = airs[i]!.wave.filter(band => z >= band.lo && z <= band.hi);
     /* weaker towards the top and the bottom of the band */
     return Math.max(
       0,
@@ -28,7 +28,7 @@ function waveArea({ airs, lo, hi, y, at }: Paper): string {
     strength,
     airs.length,
     ROWS,
-    i => at(airs[i].hour.hour),
+    i => at(airs[i]!.hour.hour),
     row => y(height(row)),
     R.waveUp
   );
@@ -55,8 +55,8 @@ export function sink({ airs, all, big, y, hi, start, end }: Paper): string {
       const lifted = airs.flatMap(({ lift, hour }) =>
         lift && feature.hours.includes(hour.hour) ? [lift.top + 120] : []
       );
-      const y0 = Math.max(10, y(Math.min(hi, feature.hi[middle])));
-      const y1 = y(Math.max(feature.lo[middle], ...lifted));
+      const y0 = Math.max(10, y(Math.min(hi, feature.hi[middle]!)));
+      const y1 = y(Math.max(feature.lo[middle]!, ...lifted));
       if (y1 - y0 <= 24) return '';
       return sinking(
         start(feature),

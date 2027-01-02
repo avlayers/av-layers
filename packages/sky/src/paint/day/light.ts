@@ -9,14 +9,14 @@ import type { Paper } from './paper.ts';
 type Shade = (hour: number) => readonly [name: string, share: number];
 
 function atMs(airs: readonly Air[], hour: number): number {
-  const first = airs[0].hour;
+  const first = airs[0]!.hour;
   if (airs.length === 1 || hour <= first.hour) return first.at + (hour - first.hour) * HOUR_MS;
-  const last = airs[airs.length - 1].hour;
+  const last = airs[airs.length - 1]!.hour;
   if (hour >= last.hour) return last.at + (hour - last.hour) * HOUR_MS;
   let i = 0;
-  while (i < airs.length - 2 && airs[i + 1].hour.hour < hour) i++;
-  const a = airs[i].hour;
-  const b = airs[i + 1].hour;
+  while (i < airs.length - 2 && airs[i + 1]!.hour.hour < hour) i++;
+  const a = airs[i]!.hour;
+  const b = airs[i + 1]!.hour;
   const span = b.hour - a.hour;
   return span > 0 ? mix(a.at, b.at, (hour - a.hour) / span) : a.at;
 }
@@ -36,9 +36,9 @@ function gloom({ airs }: Paper): Shade {
   const known = airs.map(gloomOf);
   return hour => {
     let i = 0;
-    while (i < airs.length - 2 && airs[i + 1].hour.hour < hour) i++;
+    while (i < airs.length - 2 && airs[i + 1]!.hour.hour < hour) i++;
     const next = Math.min(airs.length - 1, i + 1);
-    return ['gloom', mix(known[i], known[next], smoothstep(airs[i].hour.hour, airs[next].hour.hour, hour))];
+    return ['gloom', mix(known[i]!, known[next]!, smoothstep(airs[i]!.hour.hour, airs[next]!.hour.hour, hour))];
   };
 }
 

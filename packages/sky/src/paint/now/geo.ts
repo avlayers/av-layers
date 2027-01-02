@@ -27,7 +27,7 @@ export const isTall = (height: number): boolean => height > 200;
 
 export function nowGeo(place: Place, air: Air, w: number, h: number): NowGeo {
   const tall = isTall(h);
-  const deep = -place.front[0][0];
+  const deep = -place.front[0]![0];
   const back = place.back.at(-1)![0];
   const launchX = w * 0.56;
   const low = valleyOf(place);

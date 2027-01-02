@@ -52,7 +52,7 @@ export type Paper = Sheet & Frame & { readonly place: Place };
 
 /** The smallest step of a day, at most three hours. */
 function stepOf(airs: Day['airs']): number {
-  const steps = airs.slice(1).map(({ hour }, i) => hour.hour - airs[i].hour.hour);
+  const steps = airs.slice(1).map(({ hour }, i) => hour.hour - airs[i]!.hour.hour);
   const known = steps.filter(step => step > 0);
   return known.length ? Math.min(3, ...known) : 1;
 }
@@ -63,7 +63,7 @@ export function sheetOf({ airs, features }: Day, frame: Scale): Sheet {
   const left = x(from);
   const right = x(to);
   const at = (hour: number) => clamp(x(hour), left, right);
-  const start = ({ hours }: Feature) => at(hours[0] - half);
+  const start = ({ hours }: Feature) => at(hours[0]! - half);
   const end = ({ hours }: Feature) => at(hours.at(-1)! + half);
   return {
     ...frame,
@@ -81,12 +81,12 @@ export function sheetOf({ airs, features }: Day, frame: Scale): Sheet {
     end,
     all<K extends Kind>(kind: K) {
       const isShown = (feature: Feature): feature is Feature<K> =>
-        feature.kind === kind && feature.hours.at(-1)! + half > from && feature.hours[0] - half < to;
+        feature.kind === kind && feature.hours.at(-1)! + half > from && feature.hours[0]! - half < to;
       return features.filter(isShown);
     },
     along: (feature, heights) => {
-      const line = feature.hours.map((hour, i): Pt => [at(hour), y(heights[i])]);
-      return [[start(feature), line[0][1]], ...line, [end(feature), line.at(-1)![1]]];
+      const line = feature.hours.map((hour, i): Pt => [at(hour), y(heights[i]!)]);
+      return [[start(feature), line[0]![1]], ...line, [end(feature), line.at(-1)![1]]];
     }
   };
 }
@@ -97,7 +97,7 @@ export function runsOf<K extends Kind>(
   lookOf: (layer: Feature<K>['layers'][number], hour: number) => unknown
 ): readonly Feature<K>[] {
   const { kind, hours, layers } = feature;
-  const looks = hours.map((hour, i) => lookOf(layers[i], hour));
+  const looks = hours.map((hour, i) => lookOf(layers[i]!, hour));
   const starts = looks.flatMap((look, i) => (i > 0 && look === looks[i - 1] ? [] : [i]));
   return starts.map((from, n) => featureOf(kind, hours.slice(from, starts[n + 1]), layers.slice(from, starts[n + 1])));
 }

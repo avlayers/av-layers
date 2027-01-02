@@ -94,7 +94,7 @@ export function flock(
 
 /** Bumps along a curve, with `up` as a factor for their height. */
 function bumps(line: readonly Pt[], up: number, size: number): string {
-  const x0 = line[0][0];
+  const x0 = line[0]![0];
   const x1 = line.at(-1)![0];
   const count = Math.max(1, Math.round(Math.abs(x1 - x0) / size));
   let d = '';
@@ -118,8 +118,8 @@ export function layer(top: readonly Pt[], base: readonly Pt[], { id, bump, cover
   const deepest = Math.max(...base.map((point, i) => point[1] - (top[i] ?? top.at(-1)!)[1]));
   const size = Math.min(bump, Math.max(7, deepest * 1.5));
   const back = [...base].reverse();
-  const [a, b] = [top[0], top.at(-1)!];
-  const [c, e] = [back[0], base[0]];
+  const [a, b] = [top[0]!, top.at(-1)!];
+  const [c, e] = [back[0]!, base[0]!];
   const d =
     `M${f(a[0])} ${f(a[1])}${bumps(top, 1, size)}Q${f(b[0] + 4)} ${f((b[1] + c[1]) / 2)} ${f(c[0])} ${f(c[1])}` +
     `${bumps(back, -0.55, size)}Q${f(a[0] - 4)} ${f((a[1] + e[1]) / 2)} ${f(a[0])} ${f(a[1])}Z`;
