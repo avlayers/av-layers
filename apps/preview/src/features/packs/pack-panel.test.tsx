@@ -57,7 +57,7 @@ describe('through formatter memoization', () => {
 describe('shade and scrim alignment with served run (#699)', () => {
   const now = Date.parse('2026-12-03T14:00:00.000Z');
   const build = (patch: Partial<PackBuild>): PackBuild => ({
-    model: 'gfs', buildId: 'gfs-00z', cycle: '2026-12-03T00:00:00.000Z', throughMs: now + 86_400_000, held: true, ...patch
+    model: 'gfs', buildId: 'gfs-00z', cycle: '2026-12-03T00:00:00.000Z', throughMs: now + 86_400_000, held: true, verified: true, ...patch
   });
   const pack = (id: string, bounds: Pack['bounds'], builds: PackBuild[], extra: Partial<Pack> = {}): Pack => ({
     id, name: id, bounds, detail: [], whole: true, airspaceTag: AIRSPACE_TAG, siteVersion: SITE_TILES.version, createdAt: 0, builds, ...extra
@@ -134,7 +134,7 @@ describe('RowState', () => {
   });
 
   it('marks a retained row and shows its age; a fresh row carries no mark', () => {
-    const run = { model: 'gfs', buildId: 'gfs-12z', cycle: '2026-12-03T12:00:00.000Z', throughMs: sixHoursLater + 72 * 3_600_000, held: true, heldAt: initial } as const;
+    const run = { model: 'gfs', buildId: 'gfs-12z', cycle: '2026-12-03T12:00:00.000Z', throughMs: sixHoursLater + 72 * 3_600_000, held: true, verified: true, heldAt: initial } as const;
     const pack = (retained: boolean): Pack => ({
       id: 'alps', name: 'Alps', bounds: [6, 45, 7, 46], detail: [], createdAt: initial, whole: true, map: true, syncedAt: initial, checkedAt: sixHoursLater,
       builds: [retained ? { ...run, retained } : { ...run, heldAt: sixHoursLater }]
@@ -417,6 +417,33 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
     env.fakeMap.emit('remove');
   });
 
+  it('offers Update all when a moved route awaits another area, leaving an ordinary Retry scoped', async () => {
+    const now = Date.now();
+    const old = { model: 'gfs', buildId: 'old', held: true, verified: true, cycle: new Date(now - 3600000).toISOString(), throughMs: now + 3600000 };
+    const next = { ...old, buildId: 'new', cycle: new Date(now).toISOString(), previous: false };
+    const peer = makePack('peer', 'Alps', [6, 45, 7, 46], [old], now);
+    const route = { ...makePack('route', 'Route', [8, 45, 9, 46], [{ ...old, previous: true }, next], now), covered: peer.bounds };
+    const env = await mountSession({ now, packs: [route, peer], online: true });
+    const session = env.panelMod.createPackSession({
+      root: env.root as unknown as HTMLElement, map: env.fakeMap as never, launch: () => null,
+      launches: () => ({ saved: [], recent: [] }), opened: () => {}, progress: env.progress, hint: () => {}
+    });
+    env.mapContainer.querySelector<TestButton>('[aria-label="Retry Route"]')!.click();
+    expect(env.host.querySelector('details')!.open).toBe(true);
+    expect(env.host.querySelector('.packs-transfer')).toBeNull();
+    expect(env.sync).not.toHaveBeenCalled();
+    const update = env.host.querySelector<TestButton>('button.packs-state')!;
+    expect(update.textContent).toBe('Update all');
+    update.click();
+    expect(env.sync).toHaveBeenCalledWith(expect.anything(), true, undefined);
+    env.packsState.value = { ...env.packsState.value, packs: [{ ...route, moved: true, whole: false }, peer] };
+    await vi.advanceTimersByTimeAsync(200);
+    env.host.querySelector<TestButton>('[aria-label="Retry Route"]')!.click();
+    expect(env.sync).toHaveBeenLastCalledWith(expect.anything(), true, 'route');
+    session.toggle();
+    env.fakeMap.emit('remove');
+  });
+
   it('recalculates the selected area when a manual download reconnects', async () => {
     const now = Date.now();
     const env = await mountSession({ now, packs: [makePack('alps', 'Alps', [6, 45, 7, 46], [], now)] });
@@ -443,7 +470,7 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
 
   it('counts completed Windgrams and retries only the queued point after reconnect', async () => {
     const now = Date.now(), point = { lat: 45.2, lon: 6.2 };
-    const run = { model: 'gfs', buildId: 'current', held: true, cycle: new Date(now).toISOString(), throughMs: now + 3600000 };
+    const run = { model: 'gfs', buildId: 'current', held: true, verified: true, cycle: new Date(now).toISOString(), throughMs: now + 3600000 };
     const pack = { ...makePack('area', 'Alps', [6, 45, 7, 46], [run], now), points: [point] };
     vi.doMock('@av/packs/inventory', async original => ({
       ...await original<typeof import('@av/packs/inventory')>(),
@@ -493,7 +520,7 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
       buildId: 'ch2-12z',
       cycle: '2026-12-28T12:00:00.000Z',
       throughMs: now + 72 * 3_600_000,
-      held: true,
+      held: true, verified: true,
       heldAt: now,
       routeDays: { held: 1, total: 4, throughMs: now + 15 * 3_600_000 }
     }], now);
@@ -502,7 +529,7 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
       buildId: 'ch2-12z',
       cycle: '2026-12-28T12:00:00.000Z',
       throughMs: now + 72 * 3_600_000,
-      held: true,
+      held: true, verified: true,
       heldAt: now,
       routeDays: { held: 1, total: 4, throughMs: now + 6 * 3_600_000 }
     }], now);
@@ -511,7 +538,7 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
       buildId: 'ch2-12z',
       cycle: '2026-12-28T12:00:00.000Z',
       throughMs: now + 72 * 3_600_000,
-      held: true,
+      held: true, verified: true,
       heldAt: now,
       routeDays: { held: 1, total: 4, throughMs: now - 3_600_000 }
     }], now);
@@ -520,7 +547,7 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
       buildId: 'ch2-12z',
       cycle: '2026-12-28T12:00:00.000Z',
       throughMs: now + 72 * 3_600_000,
-      held: true,
+      held: true, verified: true,
       heldAt: now
     }], now);
     const env = await mountSession({ now, packs: [truncatedPack, shortPack, elapsedPack, fullPack], online: true });
@@ -689,7 +716,7 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
       buildId: 'gfs-12z',
       cycle: '2026-12-03T12:00:00.000Z',
       throughMs,
-      held: true,
+      held: true, verified: true,
       heldAt: t0
     }], t0);
 
@@ -767,7 +794,7 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
         buildId: 'gfs-12z',
         cycle: '2026-12-03T12:00:00.000Z',
         throughMs: t0 + scenario.throughOffsetMs,
-        held: true,
+        held: true, verified: true,
         heldAt: t0 - 60 * 60_000
       }], t0 - 60 * 60_000);
 
@@ -823,7 +850,7 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
       buildId: 'icon-12z',
       cycle: '2026-12-03T12:00:00.000Z',
       throughMs: t0 + 10_000,
-      held: true,
+      held: true, verified: true,
       heldAt: t0
     }], t0);
     const pyrenees = makePack('pyrenees', 'Pyrenees', [0, 42, 1, 43], [{
@@ -831,7 +858,7 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
       buildId: 'gfs-12z',
       cycle: '2026-12-03T12:00:00.000Z',
       throughMs: t0 + 4 * 3_600_000,
-      held: true,
+      held: true, verified: true,
       heldAt: t0
     }], t0);
 
@@ -884,7 +911,7 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
       buildId: 'gfs-12z',
       cycle: '2026-12-03T12:00:00.000Z',
       throughMs: t0 + 10 * 60_000,
-      held: true,
+      held: true, verified: true,
       heldAt: t0
     }], t0);
 
@@ -934,7 +961,7 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
       buildId: i < 10 ? 'gfs-00z' : 'gfs-12z',
       cycle: i < 10 ? '2026-12-03T00:00:00.000Z' : '2026-12-03T12:00:00.000Z',
       throughMs: t0 + 24 * 3_600_000,
-      held: true,
+      held: true, verified: true,
       heldAt: t0 - i * 1_000
     }], t0 - i * 1_000));
     const env = await mountSession({ now: t0, packs, online: true, model: 'gfs' });

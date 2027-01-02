@@ -283,6 +283,78 @@ it('stops every lane on the first failure', async () => {
   expect(net.seen.length).toBe(after);
 });
 
+it('checks every overview height on download and after eviction, and repairs only missing modes', async () => {
+  const manifest = manifestOf(A), frame = manifest.frames[0]!.id;
+  const modes = packTiles(layoutOf(manifest), gridsOf(manifest), BOUNDS).filter(tile => tile.kind.startsWith('overview-'));
+  expect(modes).toHaveLength(24);
+  const surface = modes[0]!, root = `${API}/v1/models/gfs/runs/${A}`, base = `${root}/data/${frame}/${surface.kind}/`;
+  const broken = network({ buildId: A, status: url => url.startsWith(base) && url !== base + surface.tile ? 404 : undefined });
+  const repair = network({ buildId: A }), env = deps(repair.fetchImpl);
+  const pack = await createPack(db, { name: 'Alps', bounds: BOUNDS }, NOW);
+  const partial = await syncPack({ ...env, fetch: broken.fetchImpl }, pack.id, live);
+  expect(partial.builds[0]?.missing?.overview).toHaveLength(23);
+  expect(packWhole(partial, '', NOW)).toBe(false);
+  expect(await readTiles(db, A, frame, surface.kind, surface.tile, surface.tile)).not.toBeNull();
+  expect(packWhole(await syncPack(env, pack.id, live), '', NOW)).toBe(true);
+  for (const { kind, tile, bytes } of modes) expect((await readTiles(db, A, frame, kind, tile, tile))?.length).toBe(bytes);
+
+  const other = await createPack(db, { name: 'Same download', bounds: BOUNDS }, NOW);
+  await syncPack(env, other.id, live);
+  const lost = modes[1]!;
+  await db.delete('tiles', [A, frame, lost.kind, lost.tile]);
+  const refused = network({ buildId: A, status: url => url === base + lost.tile ? 500 : undefined });
+  await expect(syncPack({ ...env, fetch: refused.fetchImpl }, pack.id, live)).rejects.toThrow('500');
+  expect(packWhole((await db.get('packs', pack.id))!, '', NOW)).toBe(false);
+  expect(packWhole((await db.get('packs', other.id))!, '', NOW)).toBe(false);
+  const down = network({ buildId: A, catalog: [{ model: 'gfs', available: false }] });
+  expect(packWhole(await syncPack({ ...env, fetch: down.fetchImpl }, pack.id, live), '', NOW)).toBe(false);
+  repair.seen.length = 0;
+  expect(packWhole(await syncPack(env, pack.id, live), '', NOW)).toBe(true);
+  expect(repair.seen.filter(url => url.includes('/data/'))).toEqual([base + lost.tile]);
+  const worker = createHeldResponder({ store: async () => db, caches: env.caches, fetch: async () => { throw new TypeError(); }, now: () => NOW });
+  const res = await worker.respond(new Request(base + lost.tile), new URL(base + lost.tile));
+  expect(res.status).toBe(200);
+  expect((await res.arrayBuffer()).byteLength).toBe(lost.bytes);
+});
+
+it('rechecks a legacy download before awarding whole and keeps its stored chunks', async () => {
+  const net = network({ buildId: A }), env = deps(net.fetchImpl);
+  const pack = await createPack(db, { name: 'Alps', bounds: BOUNDS }, NOW);
+  const first = await syncPack(env, pack.id, live);
+  const legacy = { ...first, builds: first.builds.map(build => ({ ...build, verified: undefined })) };
+  await db.put('packs', legacy);
+  expect(packWhole(legacy, '', NOW)).toBe(false);
+  expect((await heldBuilds(db, NOW)).latest.get('gfs')?.buildId).toBe(A);
+  net.seen.length = 0;
+  expect(packWhole(await syncPack(env, pack.id, live), '', NOW)).toBe(true);
+  expect(net.seen.some(url => url.includes('/data/'))).toBe(false);
+  await db.put('packs', legacy);
+  const newer = network({ buildId: B, cycle: '2026-10-30T06:00:00.000Z' });
+  const upgraded = await syncPack({ ...env, fetch: newer.fetchImpl }, pack.id, live);
+  expect(upgraded.builds.map(build => build.buildId)).toEqual([B]);
+  expect(packWhole(upgraded, '', NOW)).toBe(true);
+});
+
+it('replaces a corrupt cached layout with the valid layout used to plan the repair', async () => {
+  const net = network({ buildId: A }), env = deps(net.fetchImpl);
+  const pack = await createPack(db, { name: 'Alps', bounds: BOUNDS }, NOW);
+  await syncPack(env, pack.id, live);
+  const cache = await env.caches.open(buildCache(A)), url = `${API}/v1/models/gfs/runs/${A}/data-layout`;
+  await cache.put(url, new Response('<html/>'));
+  for (const status of [404, 500]) {
+    const bad = network({ buildId: A, status: key => key === url ? status : undefined });
+    await expect(syncPack({ ...env, fetch: bad.fetchImpl }, pack.id, live)).rejects.toThrow(String(status));
+    expect(packWhole((await db.get('packs', pack.id))!, '', NOW)).toBe(false);
+    expect((await heldBuilds(db, NOW)).latest.get('gfs')?.buildId).toBe(A);
+    await syncPack(env, pack.id, live);
+    await cache.put(url, new Response('<html/>'));
+  }
+  net.seen.length = 0;
+  expect(packWhole(await syncPack(env, pack.id, live), '', NOW)).toBe(true);
+  expect(net.seen.filter(key => key === url)).toHaveLength(1);
+  expect(await (await cache.match(url))!.json()).toEqual(layoutOf(manifestOf(A)));
+});
+
 it('fetches a span the API lacks chunk by chunk, and holds the run without the absent ones', async () => {
   const manifest = manifestOf(A), frame = manifest.frames[0]!.id, tiles = packTiles(layoutOf(manifest), gridsOf(manifest), BOUNDS);
   const absent = tiles.find(tile => tile.kind.startsWith('overview-'))!;

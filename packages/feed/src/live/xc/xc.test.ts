@@ -260,7 +260,7 @@ describe('live XC tiles', () => {
 
     const prep = await h.settle(DEFAULT_OPTS, t0, wide);
     expect(prep.state).toBe('blank');
-    expect(prep.state === 'blank' && prep.preparing).toBe(true);
+    expect(prep.state === 'blank' && prep.why).toBe('preparing');
     expect(hasFailed(prep)).toBe(false);
 
     /* Does not retry before 30 s */

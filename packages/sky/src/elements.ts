@@ -30,18 +30,29 @@ export const plainText = (safe: string): string =>
 const fragment = (id: string): string =>
   encodeURIComponent(id).replace(/['()]/g, sign => `%${sign.charCodeAt(0).toString(16)}`);
 export const rounded = (value: number): number => Math.round(value * 1000) / 1000;
-export function attributes(name: string, data: Data): string {
-  let out = name && ` class="${escapeText(name)}"`;
+/** Calls `put` with each attribute of an element, unescaped: its class, data and references in their order, then its custom properties. */
+function spell(name: string, data: Data, put: (attribute: string, value: string) => void): void {
+  if (name) put('class', name);
   let style = '';
   for (const [key, value] of Object.entries(data)) {
     if (!/^[\w-]+$/.test(key)) continue;
     const reference = key === 'clip' ? 'clip-path' : (key === 'fill' || key === 'filter') && key;
     if (typeof value === 'number') style += `--${key}:${rounded(value)};`;
-    else if (reference) out += value ? ` ${reference}="url(#${fragment(String(value))})"` : '';
-    else if (value === true) out += ` data-${key}=""`;
-    else if (value) out += ` data-${key}="${escapeText(value)}"`;
+    else if (reference) {
+      if (value) put(reference, `url(#${fragment(String(value))})`);
+    } else if (value === true) put(`data-${key}`, '');
+    else if (value) put(`data-${key}`, value);
   }
-  return style ? `${out} style="${style}"` : out;
+  if (style) put('style', style);
+}
+/** One attribute as markup. */
+const written = (attribute: string, value: string): string => ` ${attribute}="${escapeText(value)}"`;
+export function attributes(name: string, data: Data): string {
+  let out = '';
+  spell(name, data, (attribute, value) => {
+    out += written(attribute, value);
+  });
+  return out;
 }
 
 export const path = (name: string, d: string, data: Data = {}): string =>
@@ -141,10 +152,31 @@ interface Sheet extends Box {
   /** Read aloud. Without one the drawing is hidden from screen readers. */
   readonly label?: string | undefined;
 }
-/** A whole drawing, also inside another one. */
-export function drawing(name: string, sheet: Sheet, content: string, data: Data = {}): string {
-  const { x, y, width, height, view = [0, 0, width, height], label } = sheet;
-  const place = `${x === undefined ? '' : ` x="${f(x)}"`}${y === undefined ? '' : ` y="${f(y)}"`}`;
-  const say = label === undefined ? 'aria-hidden="true"' : `role="img" aria-label="${escapeText(label)}"`;
-  return `<svg${attributes(name, data)}${place} viewBox="${view.map(f).join(' ')}" width="${f(width)}" height="${f(height)}" ${say}>${content}</svg>`;
+/** A drawing as the attributes of its root, unescaped, and the markup inside it, so that a view renders it without parsing text. */
+export interface DrawingParts {
+  readonly attributes: Readonly<Record<string, string>>;
+  readonly content: string;
 }
+export function drawingParts(name: string, sheet: Sheet, content: string, data: Data = {}): DrawingParts {
+  const { x, y, width, height, view = [0, 0, width, height], label } = sheet;
+  const root: Record<string, string> = {};
+  spell(name, data, (attribute, value) => {
+    root[attribute] = value;
+  });
+  if (x !== undefined) root.x = f(x);
+  if (y !== undefined) root.y = f(y);
+  const say = label === undefined ? { 'aria-hidden': 'true' } : { role: 'img', 'aria-label': label };
+  return {
+    attributes: Object.assign(root, { viewBox: view.map(f).join(' '), width: f(width), height: f(height) }, say),
+    content
+  };
+}
+/** The text of a drawing from its parts. */
+export function drawingText({ attributes: root, content }: DrawingParts): string {
+  let out = '<svg';
+  for (const [attribute, value] of Object.entries(root)) out += written(attribute, value);
+  return `${out}>${content}</svg>`;
+}
+/** A whole drawing, also inside another one. */
+export const drawing = (name: string, sheet: Sheet, content: string, data: Data = {}): string =>
+  drawingText(drawingParts(name, sheet, content, data));

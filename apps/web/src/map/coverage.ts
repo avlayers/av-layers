@@ -48,8 +48,8 @@ export function coverage(stage: Stage, style: MapStyle, list: Areas['list']): HT
   shade.lineCap = 'round';
   shade.lineJoin = 'round';
   for (const area of list) {
-    const box = heldAt(area, S.model, ms);
-    if (box) cutOut(shade, stage, area.extent, box);
+    const held = heldAt(area, S.model, ms);
+    if (held) cutOut(shade, stage, held.extent, held.box);
   }
   return sheet;
 }

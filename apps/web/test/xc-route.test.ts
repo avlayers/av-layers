@@ -1,7 +1,7 @@
 /** XC route finder in the Route pane: tasks, schedule/polar persistence, Pickup ETA, and drag isolation. */
 import { pull } from '../src/route/commands.ts';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
-import { blank, LOADING, mapReading, ready, XC_POLARS_LIST } from '@av/feed';
+import { blank, LOADING, mapReading, preparing, ready, XC_POLARS_LIST } from '@av/feed';
 import { fitView, toScreen, WHOLE_WORLD } from '@av/map';
 import { bareSpot, between, boxOf, distance, latLon, lengthOf, passingAt, WORLD, xy } from '@av/pilot';
 import * as state from '@av/state';
@@ -142,7 +142,7 @@ describe('XC route finder in Route pane', () => {
     eq([S.page, S.route.suggestedMode], ['xc', 'oar']);
   });
 
-  it('shows honest loading, offline, failed, and unflyable (hazard/no-lift/night) states', async () => {
+  it('shows honest loading, offline, failed, preparing, and unflyable (hazard/no-lift/night) states', async () => {
     resize(PHONE);
     await open('route', 'route-page:xc');
     await putFeed({ xcRoutes: () => LOADING });
@@ -150,6 +150,8 @@ describe('XC route finder in Route pane', () => {
     await putFeed({ xcRoutes: () => blank('offline') });
     expect(textOf('.wave-blank')).toContain('No signal');
     await putFeed({ xcRoutes: () => blank('failed') });
+    eq([textOf('.wave-blank')?.includes('Not loaded'), has('[data-act="retry"]')], [true, true]);
+    await putFeed({ xcRoutes: () => preparing() });
     eq([textOf('.wave-blank')?.includes('Not loaded'), has('[data-act="retry"]')], [true, true]);
     for (const [reason, label] of UNFLYABLE_CASES) {
       await putFeed({ xcRoutes: () => ready(unflyableEstimate(reason)) });

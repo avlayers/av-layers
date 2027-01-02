@@ -10,7 +10,7 @@ import { fixtureBuild, fixtureLatest } from '~tests/forecast-fixture';
 import { fixturePointSample } from '~tests/client-point-fixture';
 
 const here = { lat: 0, lon: 179.99 }, near = { lat: 0, lon: -179.99 }, far = { lat: 0, lon: 179.9 };
-const run = { model: 'gfs', buildId: 'held', cycle: '2026-12-16T12:00:00Z', held: true, throughMs: 3_600_000 };
+const run = { model: 'gfs', buildId: 'held', cycle: '2026-12-16T12:00:00Z', held: true, verified: true, throughMs: 3_600_000 };
 const area: Pack = { id: 'area', name: 'Area', bounds: [179, -1, -179, 1], detail: [], createdAt: 0, builds: [run], points: [here, near, far] };
 
 afterEach(async () => { await new Promise(resolve => { indexedDB.deleteDatabase('av-packs').onsuccess = resolve; }); });
@@ -78,7 +78,7 @@ it('resolves heldFrames, inventory and downloadPoints for a workers.dev-cached b
   const frame = manifest.frames[0]!;
   const latestPayload = JSON.stringify(fixtureLatest(manifest, oldApi));
   const now = Date.parse(manifest.cycle);
-  const heldRun = { model: manifest.model, buildId: manifest.buildId, cycle: manifest.cycle, held: true, throughMs: now + 3_600_000 };
+  const heldRun = { model: manifest.model, buildId: manifest.buildId, cycle: manifest.cycle, held: true, verified: true, throughMs: now + 3_600_000 };
   const preCutoverArea: Pack = { id: 'pre-cutover', name: 'Pre-cutover', bounds: [0, 0, 10, 50], detail: [], createdAt: 0, builds: [heldRun], points: [here] };
   const cacheMap: Record<string, string> = {
     [`${oldApi}/v1/models/${manifest.model}/latest?expand=manifest`]: latestPayload

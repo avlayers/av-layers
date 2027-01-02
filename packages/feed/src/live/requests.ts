@@ -406,7 +406,8 @@ export class RequestCache {
         if (!this.#isNeeded(entry) && entry.keptPass === this.#pass) entry.isAhead = true;
         return entry.load(signal, part => apply(ready(part, LOADING)), before, isVisible, promotionFor(entry));
       });
-      if (isBlank(value) && (value.why === 'failed' || value.why === 'offline')) this.#fail(entry, value);
+      if (isBlank(value) && (value.why === 'failed' || value.why === 'offline' || value.why === 'preparing'))
+        this.#fail(entry, value);
       else {
         entry.failures = 0;
         entry.retryAt = refreshAt(value, options, this.#clock);
@@ -440,8 +441,8 @@ export class RequestCache {
       this.notify();
       return;
     }
-    const waitMs = problem.preparing ? PREPARING_RETRY_MS : PAUSES[Math.min(entry.failures - 1, PAUSES.length - 1)]!;
-    entry.retryAt = this.#clock() + waitMs;
+    const pauseMs = PAUSES[Math.min(entry.failures, PAUSES.length) - 1]!;
+    entry.retryAt = this.#clock() + (problem.why === 'preparing' ? PREPARING_RETRY_MS : pauseMs);
     this.notify();
     this.#scheduleRetry();
   }

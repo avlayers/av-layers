@@ -200,10 +200,10 @@ export function surfaceFrom(frames: Frames, build: PinnedBuild, ground: number, 
   };
 }
 /** Null outside of the area of the model. */
-export function hourFrom(frames: Frames, build: PinnedBuild, when: When): Hour | null {
+export function hourFrom(frames: Frames, build: PinnedBuild, when: When, terrain?: number | null): Hour | null {
   const { now } = frames;
   const { profile } = now;
-  const ground = groundIn(now, build);
+  const ground = groundIn(now, build) ?? terrain ?? null;
   if (ground === null) return null;
   const read = readerOf(frames, build, when.at);
   const levels = profile?.status === 'valid' ? profile.levels : [];

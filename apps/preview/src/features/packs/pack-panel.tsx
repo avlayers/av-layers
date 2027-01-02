@@ -19,7 +19,7 @@ import { iosBrowserTab, keepNoted } from '@av/packs/keep';
 import { KeepNote } from './keep-note';
 import { heldWindgrams, type ListedPack, inventory, MAX_EXTRA_POINTS } from '@av/packs/inventory';
 export { nearestHeld } from '@av/packs/inventory';
-import { pointKey, type PackPoint, type RouteDays, packAsOf, packCoverage, packMap, packRetained, packWhole, selectHeldBuilds, servedBuilds, type Pack } from '@av/packs/store';
+import { keptUntil, pointKey, type PackPoint, type RouteDays, packAsOf, packCoverage, packMap, packRetained, packWhole, selectHeldBuilds, servedBuilds, type Pack } from '@av/packs/store';
 import { packRouteDays } from '@av/packs/route';
 import { coverage, MAX_SIDE_KM, sideKm, uncovered } from '@av/packs/cover';
 import { covering, fallbackCycle, formatCycle, listOrder, MAX_TIMER_MS, nextExpiry, packStatus, type Kept, type PackStatus } from '@av/packs/status';
@@ -110,6 +110,11 @@ const facts = ({ bounds: [west, south, east, north] }: Pack): string => {
 /** Whether `pack` is whole in the run the device serves. */
 const ready = (pack: Pack, packs: readonly Pack[], now = Date.now(), served: ReadonlyMap<string, string> = servedBuilds(packs, now)): boolean =>
   packWhole(pack, AIRSPACE_TAG, now, served);
+/** A moved route already holds the replacement. Retrying only it cannot advance the other areas. */
+const waitsForPeers = (pack: Pack, served: ReadonlyMap<string, string>, now: number) =>
+  pack.covered && !pack.moved && pack.whole && pack.builds.some(run =>
+    run.held && !run.previous && keptUntil(run) > now && served.get(run.model) !== run.buildId
+    && packCoverage(pack, served, now, run.model) === pack.covered);
 /**
  * Whether a worker is active for this scope, which serves what is stored on the next load. Without one (a registration that
  * failed, or one still installing) nothing draws offline, so no area shows its check.
@@ -134,7 +139,7 @@ function DeleteButton({ name, onDelete }: { name: string; onDelete(): void }) {
 
 /** A row's state, in the slot beside its name: the percent over a bar, a waiting mark, the age of what it holds, or retry. */
 export function RowState({ pack, state, onRetry, now = Date.now(), served, status }: {
-  pack: Pack; state: PacksState; onRetry(): void; now?: number; status?: PackStatus; served?: ReadonlyMap<string, string>;
+  pack: Pack; state: PacksState; onRetry(id?: string): void; now?: number; status?: PackStatus; served?: ReadonlyMap<string, string>;
 }) {
   const resolvedServed = served ?? (status === undefined || status === 'stopped' ? servedBuilds(state.packs, now) : undefined);
   const resolvedStatus = status ?? statusOf(pack, state, now, resolvedServed);
@@ -150,6 +155,7 @@ export function RowState({ pack, state, onRetry, now = Date.now(), served, statu
   // Stopped short: the forecasts it holds still say how old they are (and their own cycle when different from the served run), beside the retry.
   if (resolvedStatus === 'stopped') {
     const cycle = fallbackCycle(pack, state.packs, now, resolvedServed) ?? last?.cycle ?? null;
+    const all = waitsForPeers(pack, resolvedServed!, now);
     return (
       <>
         {last ? (
@@ -158,7 +164,9 @@ export function RowState({ pack, state, onRetry, now = Date.now(), served, statu
             <span>{label(cycle)}</span>
           </span>
         ) : null}
-        <button type="button" class="packs-tool packs-state" data-tone="warn" aria-label={`Retry ${pack.name}`} onClick={event => { event.stopPropagation(); onRetry(); }}><Glyph id="retry" width={18} height={18} /></button>
+        <button type="button" class="packs-tool packs-state" data-tone="warn" aria-label={all ? undefined : `Retry ${pack.name}`} onClick={event => { event.stopPropagation(); onRetry(all ? undefined : pack.id); }}>
+          {all ? 'Update all' : <Glyph id="retry" width={18} height={18} />}
+        </button>
       </>
     );
   }
@@ -404,7 +412,7 @@ function Panel({ packs, tab, pin, deps, onPolicy, bounds, bytes, stale, kept, li
               </select>
               {busy ? <button type="button" class="packs-name" onClick={() => packs.cancel()}>Cancel</button> : null}
             </div>
-            {listOpen.value && next && !busy ? <Transfer packs={packs} pack={next} download={onRetry} /> : null}
+            {listOpen.value && next && !busy && !waitsForPeers(next, served, now) ? <Transfer packs={packs} pack={next} download={onRetry} /> : null}
             <ul class="packs-list">
               {order.flatMap(id => held.find(pack => pack.id === id) ?? []).map(pack => {
                 const rowStatus = statusOf(pack, state, now, served);
@@ -414,7 +422,7 @@ function Panel({ packs, tab, pin, deps, onPolicy, bounds, bytes, stale, kept, li
                     <button type="button" class="packs-name" aria-expanded={expanded === pack.id} onClick={() => { setExpanded(expanded === pack.id ? '' : pack.id); onFly(pack); }}><span>{pack.name}<small>{facts(pack)} · {windgrams(heldWindgrams(pack, now, served))}</small>{route ? <small>{route.text}</small> : null}</span></button>
                     {/* The map, held once and kept: apart from the forecasts beside it, which are what a refresh fetches. */}
                     <span class="packs-part" data-held={packMap(pack) ? '' : undefined} data-tone={packMap(pack) || rowStatus !== 'stopped' ? undefined : 'warn'} role="img" aria-label={packMap(pack) ? 'Map downloaded' : 'Map not downloaded'}><Glyph id="terrain" width={16} height={16} /></span>
-                    <RowState pack={pack} state={state} now={now} status={rowStatus} served={served} onRetry={() => onRetry(pack.id)} />
+                    <RowState pack={pack} state={state} now={now} status={rowStatus} served={served} onRetry={onRetry} />
                     {followsSaved(pack)
                       ? <span class="packs-tool packs-saved"><Glyph id={pack.id === 'route' ? 'route-planner' : 'star'} width={18} height={18} /></span>
                       : <DeleteButton name={pack.name} onDelete={() => onDelete(pack)} />}
@@ -575,7 +583,12 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
   const stopMarks = effect(() => {
     void clock.value;
     const state = packs.state.value, now = Date.now(), served = servedBuilds(state.packs, now);
-    render(<Guard onFail={() => {}}>{areas().map(pack => <Mark key={pack.id} pack={pack} state={state} pending={pack === pending.value} now={now} served={served} place={place} onRetry={() => retry(pack.id)} />)}</Guard>, marks);
+    render(<Guard onFail={() => {}}>{areas().map(pack => <Mark key={pack.id} pack={pack} state={state} pending={pack === pending.value} now={now} served={served} place={place} onRetry={() => {
+      if (!waitsForPeers(pack, served, now)) return void retry(pack.id);
+      picked.value = pack.id;
+      listOpen.value = true;
+      show(true);
+    }} />)}</Guard>, marks);
   });
 
   let drawn: readonly Pack[] | null = null, drawnModel: ModelId | null = null, drawnClock = -1;

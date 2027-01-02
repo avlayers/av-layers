@@ -237,9 +237,9 @@ export interface Lines {
 export interface Along {
   /**
    * The air at a point of the route; null without a forecast, undefined while it is loading. `rough` while the surface weather of its grid
-   * cell is not loaded.
+   * cell is not loaded, or if a saved cell has only surface data. Supply relief for those cells to provide the missing ground height.
    */
-  at(place: Pos, ms: number): Hour | null | undefined;
+  at(place: Pos, ms: number, relief?: Relief): Hour | null | undefined;
 }
 /** Vertical section of the air along a straight line. */
 export interface AirColumn {

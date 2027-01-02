@@ -100,7 +100,9 @@ function areaOf(pack: ListedPack, m: Moment): SavedArea {
   const status = statusIn(pack, m);
   const held = pack.builds.filter(build => build.held);
   const days = pack.line ? packRouteDays(pack, at, served) : undefined;
-  const line = pack.line?.map(({ lat, lon }): Pos => xy(lat, lon));
+  const project = ({ lat, lon }: { lat: number; lon: number }): Pos => xy(lat, lon);
+  const line = pack.line?.map(project);
+  const previous = pack.coveredLine?.map(project);
   return {
     id: pack.id,
     name: pack.name,
@@ -109,7 +111,9 @@ function areaOf(pack: ListedPack, m: Moment): SavedArea {
     progress: status === 'active' ? m.progress : null,
     heldFor(model) {
       const box = serving ? packCoverage(pack, served, at, model) : null;
-      return box && { box: boxOf(box) };
+      if (!box) return null;
+      const bounds = { box: boxOf(box) };
+      return box === pack.covered ? { ...bounds, previous: previous ? { line: previous } : bounds } : bounds;
     },
     made: packAsOf(pack),
     until: held.length ? Math.max(...held.map(keptUntil)) : null,
@@ -233,13 +237,11 @@ function createKeeping(packs: AreaPacks, now: () => number, changed: () => void)
   const drop = (id: string): void => {
     waiting.delete(id);
     dropped.add(id);
-    void packs
-      .remove(id)
-      .catch(() => {})
-      .finally(() => {
-        dropped.delete(id);
-        changed();
-      });
+    /* a failure reaches the page's reporter; the area lists again */
+    void packs.remove(id).finally(() => {
+      dropped.delete(id);
+      changed();
+    });
   };
   return {
     pending: () => pending,
@@ -274,7 +276,7 @@ function createKeeping(packs: AreaPacks, now: () => number, changed: () => void)
         if (waiting.has(id)) drop(id);
         changed();
       };
-      void packs.add({ id, name, bounds }, saved).then(settled, settled);
+      void packs.add({ id, name, bounds }, saved).finally(settled);
       changed();
     }
   };
@@ -325,9 +327,10 @@ function commandsOf(
       asked();
       keeping.keep(name, extent, host.saved());
     },
-    refresh: id => void packs.sync(host.saved(), true, id).catch(() => {}),
+    /* A download's own failure shows on the area (`failed`) and a stop rejects nothing; what rejects reaches the page's reporter. */
+    refresh: id => void packs.sync(host.saved(), true, id),
     stop: () => packs.cancel(),
-    retry: () => void packs.sync(host.saved(), true).catch(() => {}),
+    retry: () => void packs.sync(host.saved(), true),
     drop(id) {
       if (!followsSaved({ id })) keeping.drop(id);
     },
