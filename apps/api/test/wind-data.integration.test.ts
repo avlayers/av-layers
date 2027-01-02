@@ -3,7 +3,8 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { modelPointerSchema, storedModelPointerSchema, type ManifestV5 } from '@av/contracts';
-import { windFrameLayout, frameLayoutSchema, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, WIND_FINE_CELL_BYTES, WIND_FRAME_VERSION, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES } from '@av/contracts/wind-data';
+import { STATUS_OUTSIDE } from '@av/contracts/layers';
+import { FINE_CELL, FINE_CELL_OUTPUT, WIND_FINE_TILE_SIZE, windFrameLayout, frameLayoutSchema, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, WIND_FINE_CELL_BYTES, WIND_FRAME_VERSION, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES } from '@av/contracts/wind-data';
 import { OFFLINE_PRODUCT } from '@av/contracts/fixture-product';
 import { createApp } from '../src/index';
 import * as windData from '../src/wind-data';
@@ -419,6 +420,18 @@ it('sets edge cache revalidation on frame descriptors and validates multi-tile c
   expect(packRes.status, await packRes.clone().text()).toBe(200);
   expect(packRes.headers.get('content-encoding')).toBe('gzip');
   expect(new Uint8Array(await packRes.arrayBuffer())).toEqual(Uint8Array.from([...liftBytes, ...windBytes]));
+  const fine = new Uint8Array(await (await call(`${base}/fine/0`)).arrayBuffer());
+  const cells = WIND_FINE_TILE_SIZE ** 2;
+  const top = Uint8Array.from({ length: cells * 3 }, (_, i) => {
+    if (i < cells * 2) return fine[cells * FINE_CELL.liftMsl + i]!;
+    const j = i - cells * 2;
+    return fine[cells * FINE_CELL.packed + j]! & FINE_CELL_OUTPUT ? fine[cells * FINE_CELL.mslFlags + j]! : STATUS_OUTSIDE;
+  });
+  expect(new Uint8Array(await (await call(`${base}/fine-top/0`)).arrayBuffer())).toEqual(top);
+  const mixed = await call(`${base}/pack?spans=wind:0,fine-top:0,lift-2:0,fine-top:0,fine:0`);
+  expect(new Uint8Array(await mixed.arrayBuffer())).toEqual(Uint8Array.from([...windBytes, ...top, ...liftBytes, ...top, ...fine]));
+  const tooMuch = Array.from({ length: 13 }, () => 'fine-top:0').join();
+  expect((await call(`${base}/pack?spans=${tooMuch}`)).status).toBe(400);
   for (const spans of ['', 'wind', 'wind:2-1', 'lifts-2:0', 'wind:0;fine:0', Array.from({ length: 33 }, () => 'wind:0').join()]) expect((await call(`${base}/pack?spans=${spans}`)).status, spans).toBe(400);
   expect((await call(`${base}/pack`)).status).toBe(400);
   expect((await call(`${base}/pack?spans=wind:0&x=1`)).status).toBe(400);

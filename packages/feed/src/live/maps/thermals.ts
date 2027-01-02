@@ -43,20 +43,22 @@ export interface Thermals {
   /** Type of cumulus, as numbered by the API. */
   readonly tier: Reader;
 }
+/** Only a tier with cumulus limits lift. The spread flag alone does not. */
+const limit = (clouds: Lift['clouds'], base: number | null) =>
+  clouds === 'cumulus' || clouds === 'spread' ? base : null;
+
 /** @internal */
 export const liftFrom =
   ({ dry, velocity, spreads, base: baseAt, tier }: Thermals): RisingAt =>
   (lat, lon) => {
     const base = baseAt(lat, lon);
     const fromTier = cloudsOf(tier(lat, lon));
-    /* Only a tier with cumulus limits the lift. With the flag alone some places of the cell have none, and its base can be far below their top. */
-    const hasCumulus = fromTier === 'cumulus' || fromTier === 'spread';
     const inClearAir = dry(lat, lon);
     const isKnown = inClearAir.isNone || inClearAir.top !== null;
     const lift = usable({
       ...inClearAir,
       velocity: isKnown ? velocity(lat, lon) : null,
-      base: hasCumulus ? base : null
+      base: limit(fromTier, base)
     });
     const clouds = withFlag(fromTier, spreads(lat, lon));
     const { top, depth } = inClearAir;
@@ -87,4 +89,20 @@ export async function loadLift(
   ]);
   const spreads = bits(thermal, SUPPORT_OVERDEVELOPED, 0);
   return liftFrom({ dry: dryLift(tops), velocity: numbers(thermal), spreads, ...cloudBase(cloud) });
+}
+
+/** Top-wind selection needs the cap and its actual base, including equality in clear air.
+ * Velocity cannot change a known top. Without one only an explicit no-lift cell selects the surface. */
+export async function loadWindTop(maps: MapSource, view: MapView, signal: AbortSignal, hold: Hold, averaged: boolean) {
+  const [tops, cloud] = await Promise.all([
+    maps.lift(view, signal, hold, averaged),
+    maps.layer('surface-lcl-msl', view, signal, hold)
+  ]);
+  const dry = dryLift(tops);
+  const { base, tier } = cloudBase(cloud);
+  return (lat: number, lon: number) => {
+    const at = base(lat, lon);
+    const lift = usable({ ...dry(lat, lon), velocity: null, base: limit(cloudsOf(tier(lat, lon)), at) });
+    return { top: topOf(lift), base: at };
+  };
 }

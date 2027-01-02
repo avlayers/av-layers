@@ -4,7 +4,7 @@ import { PRECIP_DRY_LIGHTNING, PRECIP_STORM, PRECIP_LIGHTNING } from './weather.
 import { parseBoundedJson, ResourceLimitError } from './json.ts';
 import { nearerContributor, type Grid } from './geometry.ts';
 import type { SamplePlan } from './sample-reduction.ts';
-import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_VALID, type LayerId } from './layers.ts';
+import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_VALID, SUPPORT_MASK, type LayerId } from './layers.ts';
 
 /** Wind overview heights in metres AGL and MSL. */
 export const WIND_HEIGHTS = [20, 100, 250, 500, 750, 1000, 1500, 2000, 3000, 4000] as const;
@@ -176,6 +176,12 @@ export const FINE_CELL = { terrain: 0, liftMsl: 2, liftAgl: 4, mslFlags: 6, aglF
 /** `FINE_CELL.packed` bit set on output cells; halo cells lack it. */
 export const FINE_CELL_OUTPUT = 16;
 export const WIND_FINE_TILE_SIZE = 64;
+/** Online projection of a fine chunk. Two little-endian MSL planes and its flags, halo marked outside. */
+export const FINE_TOP = 'fine-top';
+export const FINE_TOP_BYTES = 3 * WIND_FINE_TILE_SIZE ** 2;
+
+/** Outside carries no support. */
+export const validLiftFlags = (flags: number): boolean => (flags & ~(STATUS_MASK | SUPPORT_MASK)) === 0 && ((flags & STATUS_MASK) !== STATUS_OUTSIDE || flags === STATUS_OUTSIDE);
 
 type GridCell = { readonly row: number; readonly column: number };
 

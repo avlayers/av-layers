@@ -1043,6 +1043,62 @@ it('fetches one overview height at a time, by chunk id, and returns trimmed heig
   } finally { source.dispose(); cache.clear(); }
 });
 
+it.each(['complete', 'abort'])('starts heights, top of lift and ground before the selected surface arrives (%s)', async outcome => {
+  const pinned = build(), frame = pinned.manifest.frames[0].id, metadata = JSON.parse(descriptor(frame));
+  pinned.manifest.mapData = { sha256: 'c'.repeat(64), bytes: 1024 };
+  metadata.overview = overviewLevels(pinned.manifest.surfaces[0].grid, [2]);
+  metadata.fields = [{
+    layer: OVERVIEW_TERRAIN_FIELD, scale: 1, offset: OVERVIEW_TERRAIN_ENCODING.offset,
+    levels: [{ stride: 1 }], shards: [{ ...shard, count: 1, bytes: FIELD_CHUNK_BYTES }]
+  }];
+  const gate = deferred<Response>(), controller = new AbortController(), tile = scratchTile(mode => [mode, -mode]);
+  const paths: string[] = [];
+  const fetchImpl = fakeFetch(url => {
+    if (url.endsWith('/data/' + frame)) return jsonResponse(metadata);
+    paths.push(url.split('/data/' + frame + '/')[1]!);
+    if (url.endsWith('/overview-2/0')) return gate.promise;
+    if (!url.includes(OVERVIEW_TERRAIN_FIELD)) return overviewReply(url, pinned.manifest.surfaces[0].grid, () => tile);
+    const data = new Uint8Array(FIELD_CHUNK_BYTES), view = new DataView(data.buffer);
+    for (let i = 0; i < data.length; i += FIELD_CELL_BYTES) view.setUint16(i, OVERVIEW_TERRAIN_ENCODING.offset + 123, true);
+    return reply(toBytePlanes(data, FIELD_CELL_BYTES));
+  });
+  const budget = createPreparationBudget(WIND_NUMERIC_BYTES), cache = budgetCache(budget);
+  const source = src({ fetchImpl, budget, cache });
+  const loading = source.load({ build: pinned, frame, bounds, overview: true, signal: controller.signal, stack: { heights: [20, 20], withGround: true, withLift: true } });
+  await waitFor(() => expect(budget.snapshot()['field-mosaic']).toBeGreaterThan(0));
+  expect(paths.sort()).toEqual([`field-${OVERVIEW_TERRAIN_FIELD}/0`, 'overview-2/0', 'overview-2/1', `overview-2/${WIND_LIFT_MODE}`]);
+  expect(source.groundAt(0, 0)).toBeNull();
+  if (outcome === 'abort') controller.abort();
+  gate.resolve(reply(modeChunk(tile, 0)));
+  if (outcome === 'abort') await expect(loading).rejects.toMatchObject({ name: 'AbortError' });
+  else {
+    expect(await loading).toBe('ready');
+    expect(source.groundAt(0, 0)).toBe(123);
+    expect(source.sample(0, 0, 'surface')).toMatchObject({ status: 'valid', u: 0 });
+    expect(source.sample(0, 0, 20)).toMatchObject({ status: 'valid', u: 1 });
+    expect(source.sample(0, 0, 'lift')).toMatchObject({ status: 'valid', u: WIND_LIFT_MODE });
+  }
+  source.dispose(); cache.clear();
+  expect(budget.used).toBe(0);
+});
+
+it('leaves an absent stack height unloaded when a saved area has only the other heights', async () => {
+  const pinned = build(), frame = pinned.manifest.frames[0].id, metadata = JSON.parse(descriptor(frame));
+  const grid = pinned.manifest.surfaces[0].grid;
+  metadata.overview = overviewLevels(grid, [2]);
+  const fetchImpl = fakeFetch(url => {
+    if (url.endsWith('/data/' + frame)) return jsonResponse(metadata);
+    if (url.endsWith('/overview-2/2')) return new Response(null, { status: 404 });
+    return overviewReply(url, grid, () => scratchTile(mode => [mode, -mode]));
+  });
+  const source = src({ fetchImpl });
+  await source.load({ build: { ...pinned, fromDevice: true }, frame, bounds, overview: true, stack: { heights: [20, 100] } });
+  expect(source.hasHeight(20)).toBe(true);
+  expect(source.hasHeight(100)).toBe(false);
+  expect(source.sample(0, 0, 100)).toEqual({ status: 'unavailable', u: null, v: null });
+  source.dispose();
+});
+
 /** One surface tile with modes 1, 2 and 4 ready for a two-span request. */
 async function heightStack(pack: (bytes: Uint8Array) => Response = reply, fromDevice = false) {
   const pinned = build(), frame = pinned.manifest.frames[0].id, metadata = JSON.parse(descriptor(frame));

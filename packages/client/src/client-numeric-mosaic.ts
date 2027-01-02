@@ -52,6 +52,8 @@ export interface MosaicLevel {
   /** Level nodes a tile side, and stored bytes a tile. */
   readonly tileNodes: number;
   readonly chunkBytes: number;
+  /** Projected size when the wire is narrower than the stored tile. */
+  readonly projectedBytes?: number;
   readonly mask?: TileMask;
 }
 
@@ -172,11 +174,8 @@ export abstract class NumericMosaicSource<Request extends MosaicViewRequest, Mos
 
   /** Tiles a background view of `request` would fetch, or null when the view cannot be planned. */
   async seriesTasks(request: Request): Promise<WindChunkTask[] | null> {
-    const plan = await this.plan({ ...request, priority: 'background' });
-    if (plan === 'unavailable') return null;
-    const tasks = plan.tasks.map(task => ({ kind: task.kind, tile: task.tile, bytes: task.bytes }));
-    plan.transport.releaseAll();
-    return tasks;
+    const tasks = await this.withPlan({ ...request, priority: 'background' }, plan => plan.tasks);
+    return tasks === 'unavailable' ? null : tasks;
   }
 
   hasChunk(build: PinnedBuild, frame: string, kind: string, tile: number, bytes: number): boolean {
@@ -198,24 +197,19 @@ export abstract class NumericMosaicSource<Request extends MosaicViewRequest, Mos
   async load(request: Request): Promise<Mosaic | 'unavailable'> {
     const key = this.strideKey(request), sequence = request.priority === 'foreground' && (request.coarsen ?? 1) <= 1 ? ++this.loadSequence : 0;
     if (sequence) this.latestLoad.set(key, sequence);
-    const plan = await this.plan(request);
-    if (plan === 'unavailable') return plan;
-    try {
+    return this.withPlan<Mosaic | 'unavailable'>(request, async plan => {
       const chunks = await this.fetch(plan, request);
       if (this.disposed) return 'unavailable';
       const mosaic = this.mosaic(plan, request, chunks);
       // Hysteresis follows the latest completed foreground view, never warms, background or aborted loads.
       if (sequence && sequence === this.latestLoad.get(key)) this.previousStride.set(key, plan.level.stride);
       return mosaic;
-    } finally { plan.transport.releaseAll(); }
+    });
   }
 
   /** Fetches a view's chunks into the shared cache without building a mosaic. */
   async warm(request: Request): Promise<void> {
-    const plan = await this.plan({ ...request, priority: 'background' });
-    if (plan === 'unavailable') return;
-    try { await this.fetch(plan, request); }
-    finally { plan.transport.releaseAll(); }
+    await this.withPlan({ ...request, priority: 'background' }, plan => this.fetch(plan, request));
   }
 
   dispose(): void {
@@ -225,7 +219,8 @@ export abstract class NumericMosaicSource<Request extends MosaicViewRequest, Mos
     this.unsupportedBuilds.clear();
   }
 
-  private async plan(request: Request): Promise<MosaicPlan | 'unavailable'> {
+  /** Start the rows as soon as the layout arrives and retain the plan only for this read. */
+  private async withPlan<T>(request: Request, read: (plan: MosaicPlan) => T | Promise<T>): Promise<T | 'unavailable'> {
     const { build, frame, bounds } = request, { manifest } = build;
     if (this.disposed || !manifest.mapData || this.unsupportedBuilds.has(manifest.buildId) || this.options.cache.isBuildUnavailable(manifest.buildId)) return 'unavailable';
     if (build.expiresAtMs <= Date.now() || Date.parse(manifest.expiresAt) !== build.expiresAtMs) return 'unavailable';
@@ -253,14 +248,14 @@ export abstract class NumericMosaicSource<Request extends MosaicViewRequest, Mos
       const levels = this.levelsFor(layout.descriptor, request, grid);
       if (!levels.length && !this.disposed && this.buildLacks(layout.descriptor)) this.markUnsupported(manifest.buildId);
       const plan = levels.length ? this.choose(request, levels, layout.descriptor, grid, layout.root, transport, coarsen) : null;
-      if (!plan) transport.releaseAll();
+      if (!plan) return 'unavailable';
       // In v6 this field comes only from the build's fixed DEM and coverage. A shared layout
       // guarantees identical tile slots. Device packs can hold different subsets by hour.
-      else if (!build.fromDevice && layout.descriptor.version === 6 && plan.level.kind === fieldKind(OVERVIEW_TERRAIN_FIELD)) {
+      if (!build.fromDevice && layout.descriptor.version === 6 && plan.level.kind === fieldKind(OVERVIEW_TERRAIN_FIELD)) {
         plan.cacheRoot = layout.entry.url;
       }
-      return plan ?? 'unavailable';
-    } catch (error) { transport.releaseAll(); throw error; }
+      return await read(plan);
+    } finally { transport.releaseAll(); }
   }
 
   private choose(request: Request, levels: MosaicLevel[], descriptor: FrameLayout, grid: Grid, root: string, transport: WindTransport, coarsen: number): MosaicPlan | null {
@@ -273,7 +268,7 @@ export abstract class NumericMosaicSource<Request extends MosaicViewRequest, Mos
         if (!cells) continue;
         const { placements, box } = placeTiles(cells, tileNodes, Math.ceil(grid.width / stride), Math.ceil(grid.height / stride), grid.wrapLongitude);
         if (this.texelBytes(box.width * box.height) > MOSAIC_MAX_BYTES) continue;
-        return { root, level, transport, placements, box, descriptor, tasks: cells.map(cell => ({ kind: level.kind, tile: level.first + cell.slot, bytes: chunkBytes })) };
+        return { root, level, transport, placements, box, descriptor, tasks: cells.map(cell => ({ kind: level.kind, tile: level.first + cell.slot, bytes: level.projectedBytes ?? chunkBytes })) };
       }
       return null;
     };

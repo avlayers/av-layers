@@ -15,7 +15,7 @@ import { DEFAULT_PREPARED_GRID_SIZE, WindPreparedGrids, finishPreparation, finis
 import { WindTransport, waitForWind, type WindChunkTask, type WindTransportOptions } from './client-wind-transport.ts';
 
 export type { WindSampleGrid } from './client-wind-sampling.ts';
-export { isTransientNumericError } from './client-wind-transport.ts';
+export { FramePacks, isTransientNumericError } from './client-wind-transport.ts';
 export { WIND_NUMERIC_BYTES, WIND_WINDOW_BYTES, WIND_WINDOW_ENTRIES, WindCapacityError, WindDataCache } from './client-wind-cache.ts';
 export { preparedBounds, preparedGridSerial, type WindPreparedGrid } from './client-wind-preparation.ts';
 
@@ -73,6 +73,8 @@ interface WindViewRequest {
   build: PinnedBuild; frame: string; bounds: GeographicBounds; core?: GeographicBounds;
   signal?: AbortSignal; finerThan?: number; height?: WindHeight; reference?: WindReference;
   overview?: boolean; detailGrids?: readonly WindSampleGrid[];
+  /** A surface view also needs these AGL heights (m), terrain or published top-of-lift wind. */
+  stack?: { readonly heights: readonly number[]; readonly withGround?: boolean; readonly withLift?: boolean };
   /** A foreground surface view can load just the rows over these latitudes and start a second read for the same bounds with the pan margin. */
   screen?: { south: number; north: number; fill: () => void };
 }
@@ -349,7 +351,7 @@ export class WindSampler {
       return chosen;
     };
 
-    const fetchTasks = async (tasks: WindChunkTask[], targetOverview?: Overview, onWindTail?: () => void) => {
+    const fetchTasks = async (tasks: WindChunkTask[], targetOverview?: Overview, onWindTail?: () => void, pack: 'rows' | 'stack' = 'rows') => {
       const decode = (kind: string, bytes: Uint8Array) => {
         const measure = this.onDecode;
         const start = measure ? performance.now() : 0;
@@ -358,14 +360,18 @@ export class WindSampler {
         return chunk;
       };
       // Native detail needs every chunk, so a view past what the device holds falls back to the overview, which draws what it has.
-      for (const chunk of await this.transport.fetchChunks(root, build.expiresAtMs, tasks, baseSignal, decode, !!targetOverview, !!targetOverview && !build.fromDevice && 'rows', cost, onWindTail)) {
+      for (const chunk of await this.transport.fetchChunks(root, build.expiresAtMs, tasks, baseSignal, decode, !!targetOverview, !build.fromDevice && !onWindTail && pack, cost, onWindTail)) {
         if (chunk.kind === 'wind') wind.set(chunk.tile, chunk.decoded as PackedWindChunk);
-        else if (targetOverview) targetOverview.modes.get(Math.floor(chunk.tile / targetOverview.tileCount))!.set(chunk.tile % targetOverview.tileCount, chunk.decoded as DataView);
-        else fineData.set(chunk.tile, chunk.decoded as DataView);
+        else if (targetOverview) {
+          const mode = Math.floor(chunk.tile / targetOverview.tileCount);
+          let tiles = targetOverview.modes.get(mode);
+          if (!tiles) targetOverview.modes.set(mode, tiles = new Map());
+          tiles.set(chunk.tile % targetOverview.tileCount, chunk.decoded as DataView);
+        } else fineData.set(chunk.tile, chunk.decoded as DataView);
       }
     };
 
-    let overview: Overview | undefined, coreNarrowed = false;
+    let selected: ReturnType<typeof selectOverview>, coreNarrowed = false;
     const detailBudget = descriptor.overview?.length ? DETAIL_MAX_BYTES : SINGLE_VIEW_MAX_BYTES;
     const admits = (windTiles: number[] | null, fineTiles: number[] | null) => !!windTiles && !!fineTiles
       && windTiles.length + fineTiles.length <= MAX_CHUNKS && windBytes <= WIND_CHUNK_LIMIT
@@ -410,22 +416,40 @@ export class WindSampler {
         firstBox = undefined;
         const eligible = !baseSignal.aborted && ((this.options.overviewForHorizon && error instanceof WindCapacityError) || (error instanceof Error && error.message === 'Numeric chunk missing') || Boolean(build.fromDevice));
         if (eligible) cost = this.cache.horizonScan(root);
-        const fallback = eligible ? selectOverview() : undefined;
-        if (!fallback) { controller.abort(); throw error; }
-        this.horizonResources = { root, tasks: fallback.tasks };
-        overview = fallback.overview;
-        try { await fetchTasks(fallback.tasks, overview); } catch (fallbackError) { controller.abort(); throw fallbackError; }
+        selected = eligible ? selectOverview() : undefined;
+        if (!selected) { controller.abort(); throw error; }
       }
     } else {
-      const selected = selectOverview();
+      selected = selectOverview();
       if (!selected) { if (capacityResource) throw new WindCapacityError(undefined, capacityResource); return 'unavailable'; }
+    }
+
+    const overview = selected?.overview;
+    const hasOverviewTerrain = Boolean(descriptor.fields?.some(item => item.layer === OVERVIEW_TERRAIN_FIELD));
+    if (selected && overview) {
       this.horizonResources = { root, tasks: selected.tasks };
-      overview = selected.overview;
-      try { await fetchTasks(selected.tasks, overview); } catch (error) { controller.abort(); throw error; }
+      // Choose the resolution with exactly the same surface request. All other modes are independent
+      // once that choice is made. Keep surface, height and lift missing-tile checks separate.
+      const { stack } = request;
+      const more = (heights: readonly WindHeight[], pack: 'rows' | 'stack') => {
+        // A saved area may lack a whole mode. Mark it loaded only when one of its tiles arrives.
+        const modes = new Set(heights.map(height => overviewMode(height)));
+        const tasks = [...modes].flatMap(mode => mode < 0 || overview.modes.has(mode) ? [] : this.overviewTasks(native.grid, overview, mode));
+        return tasks.length && fetchTasks(tasks, overview, undefined, pack);
+      };
+      try {
+        await Promise.all([
+          fetchTasks(selected.tasks, overview),
+          stack && more(stack.heights, 'stack'),
+          stack?.withLift && more(['lift', 'surface'], 'rows'),
+          stack?.withGround && hasOverviewTerrain && this.readTerrain({ build, bounds: box, native: native.grid }, overview, baseSignal, this.priority)
+        ]);
+        baseSignal.throwIfAborted();
+      } catch (error) { controller.abort(); overview.terrain?.release(); throw error; }
     }
 
     baseSignal.throwIfAborted();
-    if (this.controller !== controller || build.expiresAtMs <= Date.now()) return 'unavailable';
+    if (this.controller !== controller || build.expiresAtMs <= Date.now()) { overview?.terrain?.release(); return 'unavailable'; }
     let seam: SeamOverviewState | undefined;
     if (coreNarrowed && !overview && descriptor.overview?.length) {
       const levels = [...descriptor.overview].sort((a, b) => a.stride - b.stride).flatMap(level => {
@@ -436,7 +460,6 @@ export class WindSampler {
       });
       if (levels.length) seam = { root, outerBounds: bounds, levels };
     }
-    const hasOverviewTerrain = Boolean(descriptor.fields?.some(item => item.layer === OVERVIEW_TERRAIN_FIELD));
     this.generation++;
     this.admitted = detailGrids && !overview ? null : firstBox ?? box;
     this.current = { build, hasOverviewTerrain, bounds: box, tileSize: descriptor.tileSize, fineTileSize: descriptor.fineTileSize, native: native.grid, fineGrid: fine.grid, nativeGeometry: prepareGridGeometry(native.grid), fineGeometry: prepareGridGeometry(fine.grid), wind, fine: fineData, windMask, fineMask, overview, seam };
@@ -703,19 +726,21 @@ export class WindSampler {
     overview.terrainWanted = true;
     if (overview.terrain) return;
     if (!overview.terrainLoading) {
-      overview.terrainLoading = (async () => {
-        const fields = new FieldMapSource({ ...this.options, baseUrl: this.baseUrl, cache: this.cache, budget: this.budget });
-        try {
-          const cellM = fineCellMetres(current.native);
-          const mosaic = await fields.load({ build: current.build, frame: overview.root.split('/').at(-1)!, bounds: current.bounds, layer: OVERVIEW_TERRAIN_FIELD, metresPerPixel: Math.max(1, cellM * overview.stride / 2), priority, onPromote: this.options.onPromote, signal: controller.signal });
-          if (mosaic === 'unavailable') return;
-          if (this.current === current && overview.terrainWanted && !overview.terrain) overview.terrain = mosaic;
-          else mosaic.release();
-        } finally { fields.dispose(); }
-      })().finally(() => { overview.terrainLoading = undefined; });
+      overview.terrainLoading = this.readTerrain(current, overview, controller.signal, priority).finally(() => { overview.terrainLoading = undefined; });
       overview.terrainLoading.catch(() => {});
     }
     return waitForWind(overview.terrainLoading, signal);
+  }
+
+  private async readTerrain(current: { build: PinnedBuild; bounds: GeographicBounds; native: Grid }, overview: Overview, signal: AbortSignal, priority: RequestPriority): Promise<void> {
+    const fields = new FieldMapSource({ ...this.options, baseUrl: this.baseUrl, cache: this.cache, budget: this.budget });
+    try {
+      const cellM = fineCellMetres(current.native);
+      const mosaic = await fields.load({ build: current.build, frame: overview.root.split('/').at(-1)!, bounds: current.bounds, layer: OVERVIEW_TERRAIN_FIELD, metresPerPixel: Math.max(1, cellM * overview.stride / 2), priority, onPromote: this.options.onPromote, signal });
+      if (mosaic === 'unavailable') return;
+      if (!signal.aborted && overview.terrainWanted !== false && !overview.terrain) overview.terrain = mosaic;
+      else mosaic.release();
+    } finally { fields.dispose(); }
   }
 
   /** Whether sampling `height` needs no further fetch: always for native detail, per loaded mode for an overview. */
