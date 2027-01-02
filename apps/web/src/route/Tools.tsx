@@ -26,7 +26,7 @@ function SpeedButton() {
   const { speed, overGround } = routeSpeedNow();
   const { wind, units } = format();
   const [now, other] = overGround ? ['wind included', 'in still air'] : ['plus forecast wind', 'over ground'];
-  const label = `Average speed ${wind(speed)} ${units.wind}, ${now}. Tap: ${other}`;
+  const label = `${wind(speed)} ${units.wind} average speed, ${now}. Tap: ${other}`;
   return (
     <button class="speed" data-act="route-ground" data-slide="route-speed" aria-label={label}>
       {wind(speed)}
