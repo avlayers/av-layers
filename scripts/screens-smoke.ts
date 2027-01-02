@@ -31,7 +31,7 @@ interface Demo {
   render(): void;
 }
 interface Start {
-  readonly still: boolean;
+  readonly hasNoMotion: boolean;
   readonly routes: unknown;
   readonly showsNames: boolean;
 }
@@ -254,11 +254,11 @@ async function checkOn(size: (typeof SIZES)[number], browser: Browser, url: stri
     const problem = await demo.evaluate(draw, action);
     if (problem) throw new Error(`${size.width}×${size.height} ${screen}: ${problem}`);
   };
-  await run({ still: true, routes, showsNames: true });
+  await run({ hasNoMotion: true, routes, showsNames: true });
   for (const problem of await page.evaluate(coveredNames)) add(problem);
   for (const [name, acts] of Object.entries(SCREENS)) {
     screen = name;
-    await run({ still: true, routes, showsNames: false });
+    await run({ hasNoMotion: true, routes, showsNames: false });
     for (const act of acts) await run(act);
     for (const check of [cutOff, covered, stuck, resized])
       for (const problem of await page.evaluate(check)) add(problem);

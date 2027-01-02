@@ -106,7 +106,8 @@ interface GlideState {
   startHeight: number;
   /** Distance of the wing from the start, m; null until it is moved. */
   along: number | null;
-  still: boolean;
+  /** The glide is calculated in still air, without the forecast wind. */
+  isWindless: boolean;
   /** The dials are open beside a goal. Without a goal they always are. */
   tuned: boolean;
   /** The settings of a link; null for those of the pilot. */
@@ -184,7 +185,7 @@ export type Span = (typeof SPANS)[number];
 
 /** What a pane shows, and returns to. */
 const SHOWN = [
-  ...(['page', 'tall', 'folded', 'span', 'probe', 'site', 'requested', 'glide', 'zone'] as const),
+  ...(['page', 'tall', 'isFolded', 'span', 'probe', 'site', 'requested', 'glide', 'zone'] as const),
   ...(['fromLaunch', 'isOverRelief'] as const)
 ] as const;
 type Shown = Pick<State, (typeof SHOWN)[number]>;
@@ -230,7 +231,7 @@ export interface State {
   /** The launch whose hours the time bar has while none is open, for as long as it is on the map: the one that was open last, or was in the middle. */
   lastSite: Spot | null;
   /** The launch that has them while that one is not on the map. It stays as long as it is there itself. */
-  standIn: Spot | null;
+  standInSite: Spot | null;
   /** The open pane, and the ones it was opened from. */
   pane: Pane | null;
   paneHistory: readonly Opener[];
@@ -240,7 +241,7 @@ export interface State {
   /** The pane has its full height. In the wide layout a launch has all its charts, over the whole map. */
   tall: boolean;
   /** Only the head of the pane shows. */
-  folded: boolean;
+  isFolded: boolean;
   /** The rows of the list have seven days. Else they have the hours of the open day. */
   week: boolean;
   /** Days in the windgram. */
@@ -269,9 +270,9 @@ export interface State {
   /** The 3D view is the view from launch. */
   fromLaunch: boolean;
   /** Where a command has moved the 3D view, away from what is open. */
-  looksAt: Pos | null;
+  reliefTarget: Pos | null;
   /** The new name of the open saved place while it is being named; null at other times. */
-  naming: { readonly name: string } | null;
+  nameDraft: { readonly name: string } | null;
   /** The open list; null until the pilot selects one. */
   board: 'saved' | 'view' | null;
   /** Wide layout: the list of launches is open beside the map. */
@@ -309,7 +310,8 @@ export interface State {
   units: Units;
   words: boolean;
   hasNoLetterKeys: boolean;
-  still: boolean;
+  /** Tests turn animations off. Views ask `isStill`, which also reads the setting of the device. */
+  hasNoMotion: boolean;
   theme: Theme;
   /** Null selects the best model for the place. */
   model: string | null;
@@ -335,7 +337,7 @@ export const NEW_GLIDE: GlideState = {
   goal: null,
   startHeight: GLIDE_HEIGHTS_M.slope,
   along: null,
-  still: false,
+  isWindless: false,
   tuned: false,
   wing: null
 };
@@ -369,13 +371,13 @@ const initial = (): State => ({
   requested: null,
   visited: [],
   lastSite: null,
-  standIn: null,
+  standInSite: null,
   pane: null,
   paneHistory: [],
   page: null,
   lastPage: 'windgram',
   tall: false,
-  folded: false,
+  isFolded: false,
   week: false,
   span: 1,
   probe: null,
@@ -388,8 +390,8 @@ const initial = (): State => ({
   relief: null,
   isOverRelief: false,
   fromLaunch: false,
-  looksAt: null,
-  naming: null,
+  reliefTarget: null,
+  nameDraft: null,
   board: null,
   hasList: false,
   isPicking: false,
@@ -425,7 +427,7 @@ const initial = (): State => ({
   units: METRIC,
   words: false,
   hasNoLetterKeys: false,
-  still: false,
+  hasNoMotion: false,
   theme: 'stone',
   model: null,
   saved: [],

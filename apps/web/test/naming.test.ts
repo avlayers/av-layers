@@ -18,7 +18,7 @@ describe('renaming a saved place', () => {
     pin = S.site!.id;
     const before = S.site!.name;
     await type(text);
-    expect([S.naming, saved(), find<HTMLInputElement>('[data-type=name]').value]).toEqual([
+    expect([S.nameDraft, saved(), find<HTMLInputElement>('[data-type=name]').value]).toEqual([
       { name: text },
       before,
       text
@@ -31,7 +31,7 @@ describe('renaming a saved place', () => {
   ])('keeps the old name on %s', async (_, end) => {
     const before = await typed('Hang');
     await end();
-    expect([S.naming, saved(), S.site?.name]).toEqual([null, before, before]);
+    expect([S.nameDraft, saved(), S.site?.name]).toEqual([null, before, before]);
   });
   it.each([
     ['Done', () => tap('[data-act=named]')],
@@ -43,7 +43,7 @@ describe('renaming a saved place', () => {
   ])('saves the new name on %s', async (_, end) => {
     await typed('Hang');
     await end();
-    expect([S.naming, saved()]).toEqual([null, 'Hang']);
+    expect([S.nameDraft, saved()]).toEqual([null, 'Hang']);
   });
   it('leaves a name from another window as it is when nothing was typed', async () => {
     const before = await typed('Hang');
@@ -60,6 +60,6 @@ describe('renaming a saved place', () => {
   it('saves an empty name as unnamed', async () => {
     await typed(' ');
     await press('Enter');
-    expect([S.naming, saved()]).toEqual([null, UNNAMED]);
+    expect([S.nameDraft, saved()]).toEqual([null, UNNAMED]);
   });
 });

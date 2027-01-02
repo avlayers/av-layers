@@ -88,7 +88,7 @@ export function updateLaunches(isIn: (at: Pos) => boolean): readonly Shown[] {
   const hours = known(launchHoursReading(t));
   const open = S.site;
   /* the launch with the ring is never cut */
-  const chosenId = S.lastSite?.id ?? S.standIn?.id;
+  const chosenId = S.lastSite?.id ?? S.standInSite?.id;
   const inputs = {
     all,
     hours,

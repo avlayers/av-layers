@@ -28,7 +28,7 @@ export function LaunchSide({ full }: { readonly full: boolean }) {
   if (!spot) return <LoadingPlace />;
   return (
     <>
-      {S.naming ? <Naming spot={spot} /> : <WideHead spot={spot} full={full} />}
+      {S.nameDraft ? <Naming spot={spot} /> : <WideHead spot={spot} full={full} />}
       {full ? <Everything spot={spot} /> : <LaunchColumn spot={spot} />}
     </>
   );

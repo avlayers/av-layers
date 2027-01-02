@@ -83,7 +83,7 @@ define({
     if (S.isPicking) update(S, { isPicking: false });
     else if (S.tall && !isLandscape()) update(S, { tall: false });
     else if (S.page) foldPages();
-    else if (paneView(S.pane)?.folds) update(S, { folded: !S.folded });
+    else if (paneView(S.pane)?.folds) update(S, { isFolded: !S.isFolded });
     else leave();
   },
   /** One step larger, and from the largest back. On a phone in landscape an open page is the largest. */

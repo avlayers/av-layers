@@ -7,7 +7,7 @@ const easeOut = (u: number): number => 1 - (1 - u) ** 3;
 const prefersReducedMotion = (): boolean =>
   typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 /** Reduced motion, by the settings of the device or in tests. The styles read it from `data-still`. */
-export const isStill = (): boolean => S.still || prefersReducedMotion() || !hasFrames();
+export const isStill = (): boolean => S.hasNoMotion || prefersReducedMotion() || !hasFrames();
 
 export function animate(
   name: string,

@@ -85,7 +85,6 @@ export {
   define,
   defineLazy,
   isCommand,
-  lazyCommands,
   named,
   positionIn,
   runBeforeDraw,

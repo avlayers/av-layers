@@ -303,7 +303,7 @@ export async function go(...acts: readonly string[]): Promise<void> {
 }
 /** Opens the app like a first visit, then runs commands. */
 export async function open(...acts: readonly string[]): Promise<void> {
-  S.still = true;
+  S.hasNoMotion = true;
   Object.assign(route3dStub, {
     callbacks: null,
     data: null,
@@ -316,7 +316,7 @@ export async function open(...acts: readonly string[]): Promise<void> {
   handOver();
   stopPlay();
   endScrub();
-  reset({ t: NOON, routes: KEPT, still: true });
+  reset({ t: NOON, routes: KEPT, hasNoMotion: true });
   /* the back button's entry that an earlier file left unwound: the history of a first visit has none */
   dispatchEvent(new PopStateEvent('popstate'));
   Object.assign(S.map, PLAIN);

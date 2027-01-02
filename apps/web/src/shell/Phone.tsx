@@ -78,8 +78,8 @@ function Floats({ pane, view, rows, in3d }: Layout) {
 }
 /** What a tap on the handle of the pane does. */
 function grabName({ pane, view }: Layout): string {
-  const { page, tall, folded } = S;
-  if (view?.folds) return folded ? 'Expand' : 'Collapse';
+  const { page, tall, isFolded } = S;
+  if (view?.folds) return isFolded ? 'Expand' : 'Collapse';
   if (pane === 'layers') return 'Close';
   return tall || (pane === 'launch' && page) ? 'Collapse' : 'Close';
 }
@@ -97,7 +97,7 @@ function Panel(layout: Layout) {
           class="grab"
           data-pane
           data-act="lower"
-          aria-expanded={view?.folds ? !S.folded : undefined}
+          aria-expanded={view?.folds ? !S.isFolded : undefined}
           aria-label={grabName(layout)}
         >
           <i />

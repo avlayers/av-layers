@@ -18,7 +18,7 @@ const inBox = ([x, y]: Pt, [bx, by, bw, bh]: Box): boolean => x >= bx && x <= bx
 it.each([false, true])('restores the sheet emptied when the land arrives (still: %s)', async still => {
   use(inWind(5, 0));
   await open();
-  S.still = still;
+  S.hasNoMotion = still;
   Object.assign(S.map, { wind: true, flow: true, marks: false, launches: false });
   await settle();
 
@@ -39,7 +39,7 @@ it.each([false, true])('refreshes the trail grid only when the wind changes (sti
   let field = eastward(5);
   use(changed({ wind: () => field }));
   await open();
-  S.still = still;
+  S.hasNoMotion = still;
   Object.assign(S.map, { wind: true, flow: true, marks: false, launches: false });
   await settle();
   const set = vi.spyOn(Flow.prototype, 'setGrid');
@@ -56,7 +56,7 @@ it.each([false, true])('refreshes the trail grid only when the wind changes (sti
 it('shows moving trails at each new zoom without a pan', async () => {
   use(inWind(5, 0));
   await open();
-  S.still = false;
+  S.hasNoMotion = false;
   Object.assign(S.map, { wind: true, flow: true, marks: false, launches: false });
   await settle();
 
@@ -160,7 +160,7 @@ it('keeps still trails in place while the map moves, and fills only the new stri
 it('moves the trails again after they stopped', async () => {
   use(inWind(5, 0));
   await open();
-  S.still = false;
+  S.hasNoMotion = false;
   Object.assign(S.map, { wind: true, flow: true, marks: false, launches: false });
   await settle();
   const step = vi.spyOn(Flow.prototype, 'step');

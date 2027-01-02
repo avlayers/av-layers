@@ -134,7 +134,7 @@ export function flyTo([x, y]: Pos, k = S.map.k): void {
 }
 /** Moves the map to a place that is not open, and the 3D view as well. The list beside it and the time bar go there too. */
 export function lookAt(at: Pos, k: number): void {
-  update(S, { lastSite: null, ...(S.relief && { looksAt: at, fromLaunch: false }) });
+  update(S, { lastSite: null, ...(S.relief && { reliefTarget: at, fromLaunch: false }) });
   flyTo(at, k);
   isOwn = false;
 }

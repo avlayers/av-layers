@@ -36,7 +36,7 @@ export const mapStage = (): Stage | null => stage;
 define({
   /** The open tool handles a tap. Without one it opens the forecast there, as a long press does over every pane. */
   tap(text) {
-    if (S.naming) {
+    if (S.nameDraft) {
       act('named');
       return;
     }
@@ -57,7 +57,7 @@ function create(): Stage {
       tapGuard() {
         const current = sameView();
         // Only the latest forecast opens. Tools need every edit in order.
-        return superseded => current() && !S.route.beforeDrag && (!superseded || !!S.naming || !!openTool()?.tap);
+        return superseded => current() && !S.route.beforeDrag && (!superseded || !!S.nameDraft || !!openTool()?.tap);
       },
       tap: at => act(tapFor(`tap:${placeText(at)}`)),
       longPress: at => act(`here:${placeText(at)}`),

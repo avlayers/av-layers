@@ -40,7 +40,7 @@ function nearest(): Reading<Spot> {
     const now = spot && (all?.find(({ id }) => id === spot.id) ?? (isOwn || !all ? spot : null));
     return now && isThere(now.at) ? now : null;
   };
-  const kept = start ? null : (current(S.lastSite, true) ?? current(S.standIn, false));
+  const kept = start ? null : (current(S.lastSite, true) ?? current(S.standInSite, false));
   if (kept) {
     if (!near || valueOf(near) !== kept) near = ready(kept);
     return near;
@@ -51,7 +51,7 @@ function nearest(): Reading<Spot> {
   const launch = minBy(all ?? [], ({ at }) => Math.hypot(xNear(at[0], x) - x, at[1] - y));
   const centre = (): Reading<Spot> => (launches.state === 'loading' ? launches : feed().spot(latLon([x, y])));
   near = launch ? ready(launch) : centre();
-  S.standIn = launch ?? null;
+  S.standInSite = launch ?? null;
   return near;
 }
 /** The bars of a launch, or why they are missing. */

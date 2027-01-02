@@ -121,7 +121,7 @@ async function tailwindGoal(headwindFrom: number): Promise<Judged[]> {
       mapReading(week.along([at!, at!], choice, first), days => ({ at: (_, ms) => days.at(at!, ms) }));
     use(changed({ ...groundIn([]), along }, week));
     const still = glideNow()!;
-    S.glide.still = false;
+    S.glide.isWindless = false;
     await settle();
     return [still, glideNow()!, glideAt(headwindFrom)!];
   } finally {

@@ -133,7 +133,7 @@ describe('a link from v2 in v1', () => {
         from: { at: xy(47.1451, 11.3078), spot: null },
         goal: xy(47.0608, 11.247),
         startHeight: 50,
-        still: true
+        isWindless: true
       },
       wing: { ratio: 9.5, speed: kmh(38), sink: 0.2, goalHeight: 100 }
     });
@@ -380,7 +380,7 @@ describe('in both directions', () => {
       const active = glideWing(S);
       const polar = { wing: active, startHeight: S.glide.startHeight, goalHeight: active.goalHeight };
       expectPolar(polar, c.settings, `${c.name} v1->v2`);
-      expect([S.glide.still, S.wing], c.name).toEqual([Boolean(c.still), ownWing]);
+      expect([S.glide.isWindless, S.wing], c.name).toEqual([Boolean(c.still), ownWing]);
 
       const backInV1 = previewQuery(writeLink(S, clock), false).glide!;
       const gotV1 = [backInV1.settings ?? defaultSettings, backInV1.mode === 'Still air'];
@@ -400,7 +400,7 @@ describe('in both directions', () => {
         units: c.v2Units ?? METRIC,
         pane: 'glide',
         wing,
-        glide: { ...NEW_GLIDE, from, goal, startHeight: s.extraM, still: Boolean(c.still) }
+        glide: { ...NEW_GLIDE, from, goal, startHeight: s.extraM, isWindless: Boolean(c.still) }
       });
       expect(S.glide.wing, `${c.name} dir2 own wing`).toBeNull();
       const inV1 = previewQuery(writeLink(S, clock), false).glide!;

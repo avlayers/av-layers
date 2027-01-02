@@ -9,17 +9,17 @@ function rename(spot: Spot, name: string): void {
   update(S, { saved: S.saved.map(one => (one.id === spot.id ? now : one)) });
 }
 export function startNaming(): void {
-  if (S.site) update(S, { naming: { name: S.site.name }, message: null });
+  if (S.site) update(S, { nameDraft: { name: S.site.name }, message: null });
 }
 /** Typed in the field, which shows only while naming. */
-export const draftName = (name: string): void => update(S, { naming: { name } });
+export const draftName = (name: string): void => update(S, { nameDraft: { name } });
 /** Saves the draft: on Done or Enter, and when another place opens or the pane closes. An empty name is saved as UNNAMED. */
 export function endNaming(): void {
-  const { naming, site } = S;
-  if (!naming) return;
-  const name = naming.name.trim() ? naming.name : UNNAMED;
+  const { nameDraft, site } = S;
+  if (!nameDraft) return;
+  const name = nameDraft.name.trim() ? nameDraft.name : UNNAMED;
   if (site && name !== site.name) rename(site, name);
-  update(S, { naming: null });
+  update(S, { nameDraft: null });
 }
 /** Ends naming without saving the draft: Escape and Back. */
-export const undoName = (): void => update(S, { naming: null });
+export const undoName = (): void => update(S, { nameDraft: null });
