@@ -171,8 +171,8 @@ export interface Route3DGroundOverlay {
 }
 
 export interface Route3DData {
-  /** 'route' (default when >= 2 turnpoints) or 'point' (single launch/point 30 km basin with full-day 4D playback). */
-  readonly mode?: 'route' | 'point';
+  /** 'route': flown along the turnpoints. 'point': a launch or point, its 30 km basin with full-day 4D playback. */
+  readonly mode: 'route' | 'point';
   /** Stable key identifying geometry so camera only re-frames when the route or point itself changes. */
   readonly routeKey: string;
   readonly totalMetres: number;

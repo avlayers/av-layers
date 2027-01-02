@@ -11,6 +11,7 @@ const MISSING = {
   outside: { icon: 'globe', label: 'No forecast for this location' },
   offline: { icon, label },
   failed: { icon: 'off', label: 'Not loaded' },
+  preparing: { icon: 'off', label: 'Not loaded' },
   unserved: { icon: 'globe', label: 'No data yet' }
 } as const;
 /** In place of a picture that has a line of values above it. It is as high, so nothing moves once it is there. */
