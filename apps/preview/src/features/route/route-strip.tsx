@@ -9,6 +9,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/ho
 import type { PackState } from '../../app/pack-wiring';
 import { cardHour } from '../point/point-widgets';
 import { FINE_MEDIA } from '../../platform/layout';
+import { iosDevice } from '@av/packs/keep';
 import { online } from '../../platform/network';
 import { attachSheetDrag } from '../../shell/sheet-drag';
 import { SHEET_FAR_PX } from '../../shell/gesture-tokens';
@@ -562,12 +563,12 @@ async function prepareTask(waypointsFor: RouteActions['waypoints']) {
   };
 }
 
-/** Show the QR first on desktop and iPhone. Android can open the task directly. */
+/** Show the QR first on desktop, iPhone and iPad. Android can open the task directly. */
 function XcTrack({ actions, taskBlocked: blocked, points, taskHeights }: TaskProps) {
   const [open, setOpen] = useState(false);
   const [ready, setReady] = useState<Awaited<ReturnType<typeof prepareTask>>>(null);
   const waiting = open && !ready;
-  const qrFirst = typeof matchMedia === 'function' && matchMedia(FINE_MEDIA).matches || /iPhone|iPad|iPod/.test(navigator.userAgent);
+  const qrFirst = typeof matchMedia === 'function' && matchMedia(FINE_MEDIA).matches || iosDevice(navigator.userAgent, navigator.maxTouchPoints);
   const [showQr, setShowQr] = useState(false);
   const qr = useMemo(() => ready && (qrFirst || showQr) ? ready.qr() : null, [ready, qrFirst, showQr]);
   // Link, QR and file must describe the same edit, even when terrain settles after Send opens.
