@@ -211,15 +211,18 @@ describe('the time bar', () => {
     const pulled = async (slide: string): Promise<void> => {
       const el = find(`[data-slide="${slide}"]`);
       vi.spyOn(el, 'clientWidth', 'get').mockReturnValue(360);
-      const before = el.getAttribute('aria-valuenow');
+      /* a dial has its slider inside, beside its buttons */
+      const value = (): string | null =>
+        (el.closest('[role=slider]') ?? el.querySelector('[role=slider]'))!.getAttribute('aria-valuenow');
+      const before = value();
       pointer(el, 'pointerdown', 18, 120);
       pointer(el, 'pointermove', 68, 121);
       await pass(100);
-      expect(el.getAttribute('aria-valuenow'), slide).not.toBe(before);
+      expect(value(), slide).not.toBe(before);
       expect([S.limits, S.wing], slide).not.toEqual([limits, wing]);
       pointer(el, 'pointercancel', 68, 121);
       await pass(100);
-      expect(el.getAttribute('aria-valuenow'), slide).toBe(before);
+      expect(value(), slide).toBe(before);
     };
     await pulled('limit:wind');
     await go('shut', 'open:elfer', 'glide');

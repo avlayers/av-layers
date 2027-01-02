@@ -25,6 +25,7 @@ import {
   selectedPlace,
   S
 } from '@av/state';
+import { announce } from './announce.ts';
 import { flyTo } from '../map/camera.ts';
 import { requestPlace } from '../places/open.ts';
 import { glideGoal, reachNow } from './search.ts';
@@ -115,6 +116,8 @@ define({
   },
   'glide-wind'() {
     update(S.glide, { still: !S.glide.still });
+    /* the switch speaks its own state */
+    announce('verdict');
   },
   /** Puts the wing at a distance from the start, m. */
   'glide-at': metres => moveWing(Number(metres)),

@@ -2,6 +2,7 @@
 import { UNKNOWN } from '@av/air';
 import { signed, type Glide as Line } from '@av/pilot';
 import { format, hasRouteBelow, isShort, isWide, S, type Command } from '@av/state/view';
+import { useEffect } from 'preact/hooks';
 import { IconButton, Loading, Svg } from '@av/ui';
 import { Head, judged } from '../parts/Head.tsx';
 import { useBeat } from '../parts/hooks.ts';
@@ -10,6 +11,7 @@ import type { PaneView } from '../parts/panes.ts';
 import { GOAL_HINT, TapHint } from '../parts/TapHint.tsx';
 import { deselect } from './commands.ts';
 import './days.ts';
+import { announced, resetAnnouncement } from './announce.ts';
 import { Dials, Face } from './dials.tsx';
 import { glideNow, type GlideNow } from './model.ts';
 import './onmap.ts';
@@ -44,10 +46,10 @@ function WindButton({ now }: { readonly now: GlideNow }) {
 const restText = ({ minutes, arrivalHeight }: Line): string =>
   S.folded ? signed(arrivalHeight, format().height) : `${Math.max(1, Math.round(minutes))}′`;
 const Numbers = ({ now }: { readonly now: GlideNow }) => (
-  <output class="numbers">
+  <span class="numbers">
     {lengthText(now)}
     {now.line && (now.line.ok || !now.line.hasWind) && <small>{now.line.hasWind ? restText(now.line) : '–'}</small>}
-  </output>
+  </span>
 );
 /** Height of the picture, px. */
 function pictureHeight(): number {
@@ -77,7 +79,7 @@ function Waiting() {
   return (
     <>
       <Head title={from?.spot?.name || 'Glide'}>
-        {from && goal && <output class="numbers">{lengthText({ start: from, goal, line: null })}</output>}
+        {from && goal && <span class="numbers">{lengthText({ start: from, goal, line: null })}</span>}
       </Head>
       {goal || ground?.state === 'blank' ? (
         <NoPicture of={ground} />
@@ -124,4 +126,19 @@ function Glide({ w }: { readonly w: number }) {
   );
 }
 
-export const glidePane: PaneView = { Body: Glide, folds: true, deselect };
+function Announcement() {
+  useEffect(() => resetAnnouncement, []);
+  return (
+    <p class="sr-only" role="status">
+      {announced()}
+    </p>
+  );
+}
+/** The announcement stays mounted while the pane swaps between waiting and the glide. */
+const Body = ({ w }: { readonly w: number }) => (
+  <>
+    <Glide w={w} />
+    <Announcement />
+  </>
+);
+export const glidePane: PaneView = { Body, folds: true, deselect };

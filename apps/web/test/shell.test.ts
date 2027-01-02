@@ -90,7 +90,7 @@ describe('the focus', () => {
   });
   it('stays on a slider while keys move it', async () => {
     const seen = (): string => JSON.stringify([S.map, S.wing, S.glide, S.zone, S.guide, S.t]);
-    for (const name of ['map', 'glide', 'layers', 'zone', 'guide topic']) {
+    for (const name of ['map', 'glide', 'glide tuned', 'layers', 'zone', 'guide topic']) {
       await open(...SCREENS[name]!, 'over:wind');
       const part = has('.page') ? '.page ' : '';
       const slides = findAll(`${part}[role=slider][tabindex="0"]`).map(el =>

@@ -129,11 +129,17 @@ function onChoice(key: string, target: Element): Action {
     if (text && !next.matches('[aria-checked=true],[aria-selected=true]')) actText(text);
   };
 }
-/** Arrow keys move the focused slider. */
+/** Arrow keys move the focused slider, also after a tap on a button beside it. */
 const ARROWS: Readonly<Record<string, 1 | -1>> = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 };
+function sliderAt(focus: Element): HTMLElement | null {
+  const inside = focus.closest('[role=slider]')?.closest<HTMLElement>('[data-slide]');
+  if (inside) return inside;
+  const beside = focus.closest<HTMLElement>('[data-slide]');
+  return beside?.querySelector(':scope > [role=slider]') ? beside : null;
+}
 function onSlider(key: string, focus: Element): Action {
   const by = ARROWS[key];
-  const el = focus.closest('[role=slider]')?.closest<HTMLElement>('[data-slide]');
+  const el = sliderAt(focus);
   const [slider, arg] = (el && sliderOf(el)) ?? [];
   if (!by || !slider?.step) return null;
   return () => {
