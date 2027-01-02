@@ -5,6 +5,8 @@ import { expireDecisions, mergeDecision, type Decision, type Decisions } from '@
 import type { Site } from '@av/client/sites';
 import type { GeographicBounds } from '@av/contracts/geometry';
 import { apiOriginAliases } from '@av/contracts/paths';
+import { pointKey } from './ids';
+export { pointKey } from './ids';
 import { MISS_HEADER, PACK_DATABASE } from './reply';
 import { SITE_TILES } from '@av/client/site-version';
 
@@ -39,8 +41,12 @@ export interface PackBuild {
   readonly held: boolean;
   /** When the run became held: of two runs of one cycle, the later one is the correction. */
   readonly heldAt?: number;
+  /** Older clients counted unverified airspace, terrain and wind. Keep their files usable until a sync checks them. */
+  readonly verified?: boolean;
   /** Required chunks, route blocks or points still to fetch. */
   readonly missing?: PackBuildMissing;
+  /** The pre-move box (true), requested box (false), or an intervening edit whose shape was discarded. */
+  readonly previous?: boolean | 'unknown';
   /** Set when the catalog listed this model unavailable and the device kept its last held run. */
   readonly retained?: boolean;
   /** Set when planned route packs were capped below the run's full local days. */
@@ -78,6 +84,8 @@ export interface Pack {
   readonly moved?: boolean;
   /** The box those stored runs fill, kept while `moved` is set. The next finished sync drops it. */
   readonly covered?: GeographicBounds;
+  /** Original polyline to shade while a moved route still serves the old forecast. */
+  readonly coveredLine?: readonly PackPoint[];
   /** Set after a full sync. Moving the area or finding damaged terrain clears both whole and map. */
   readonly whole?: boolean;
   /** A checked sync missed a newly added point on a run that remains eligible as a fallback. */
@@ -175,27 +183,29 @@ export const packAssetsCurrent = (pack: Pick<Pack, 'airspaceTag' | 'siteVersion'
 
 /** An intact forecast stays useful when a newer shell calls for fresh map assets. */
 export const packHeld = (pack: Pick<Pack, 'whole' | 'moved' | 'builds'>, now: number): boolean =>
-  (pack.whole ?? !pack.moved) && pack.builds.some(build => live(build, now))
+  !pack.moved && pack.whole !== false && pack.builds.some(build => live(build, now))
   && pack.builds.every(build => !live(build, now) || !buildMissing(build));
 
 /**
  * Whether the pack holds everything its area needs (including current airspace and site asset generations)
- * and a run to draw. A pack stored before `whole` existed counts by its runs.
+ * and a run to draw. Earlier downloads need one check before they can be marked complete.
  * With `served` (`servedBuilds`), the run it draws must also be the one the device serves of each of its models: an area
  * framed while the others hold an older run waits until they catch up.
  */
-export const packWhole = (pack: Pick<ListedPack, 'pointGaps' | 'whole' | 'moved' | 'builds' | 'airspaceTag' | 'siteVersion'>, airspaceTag: string, now: number, served?: ReadonlyMap<string, string>): boolean =>
+export const packWhole = (pack: ListedPack, airspaceTag: string, now: number, served?: ReadonlyMap<string, string>): boolean =>
   packAssetsCurrent(pack, airspaceTag) && packHeld(pack, now)
+  && !(served && pack.covered && servesPrevious(pack, served, now))
   && pack.builds.every(build => !live(build, now) || (
     served && served.get(build.model) !== build.buildId
       ? pack.builds.some(other => other.buildId === served.get(build.model) && live(other, now))
-      : !pack.pointGaps?.has(build.buildId)
+      : build.verified && !build.previous && !pack.pointGaps?.has(build.buildId)
   ));
 
-/** Whether `pack` holds a later run than the one `served` names: the map is still drawing the earlier run, which fills `covered`. */
-const aheadOfServed = (pack: Pick<Pack, 'builds'>, served: ReadonlyMap<string, string>, now: number, model?: string | null): boolean => pack.builds.some(build => {
+/** A previous box can outlive its replacement. Older packs only recorded which run was newer. */
+const servesPrevious = (pack: Pick<Pack, 'builds'>, served: ReadonlyMap<string, string>, now: number, model?: string | null): boolean => pack.builds.some(build => {
   if (!live(build, now) || (model != null && build.model !== model)) return false;
   const current = pack.builds.find(other => other.buildId === served.get(build.model) && live(other, now));
+  if (current?.previous) return true;
   if (!current || current.buildId === build.buildId) return false;
   return build.cycle > current.cycle || (build.cycle === current.cycle && (build.heldAt ?? 0) > (current.heldAt ?? 0));
 });
@@ -212,20 +222,19 @@ export function packCoverage(
   now: number,
   model?: string | null
 ): GeographicBounds | null {
-  const liveBuilds = pack.builds.filter(build => live(build, now));
-  if (!liveBuilds.length) return null;
-  const holdsServed = model != null
-    ? liveBuilds.some(build => build.model === model && served.get(model) === build.buildId)
-    : liveBuilds.every(build => liveBuilds.some(other => other.model === build.model && served.get(build.model) === other.buildId));
-  if (!holdsServed) return null;
-  if (pack.moved || (pack.covered && aheadOfServed(pack, served, now, model))) return pack.covered ?? null;
+  const runs = pack.builds.filter(b => live(b, now) && (model == null || b.model === model));
+  const active = runs.filter(b => b.buildId === served.get(b.model));
+  if (!runs.length || !runs.every(b => active.some(a => a.model === b.model))) return null;
+  if (active.some(b => b.previous === 'unknown')) return null;
+  if (pack.moved) return active.every(b => b.previous === false) ? pack.bounds : pack.covered ?? null;
+  if (active.some(b => b.previous) || (pack.covered && servesPrevious(pack, served, now, model))) return pack.covered ?? null;
   return pack.bounds;
 }
 
 /** Drops `covered` once the served run is the newest this pack holds, so a later refresh does not keep the pre-move box. */
 function releaseCovered(pack: Pack, served: ReadonlyMap<string, string>, now: number): Pack {
-  if (!pack.covered || pack.moved || aheadOfServed(pack, served, now)) return pack;
-  const { covered: _covered, ...kept } = pack;
+  if (!pack.covered || pack.moved || pack.builds.some(b => b.previous) || servesPrevious(pack, served, now)) return pack;
+  const { covered: _covered, coveredLine: _line, ...kept } = pack;
   return kept;
 }
 /** Empties every store: what the kill switch does, in the app and in the worker. */
@@ -314,9 +323,6 @@ export async function storedTiles(db: PackStore, buildId: string): Promise<Set<s
   return new Set((await db.getAllKeys('tiles', IDBKeyRange.bound([buildId, '', '', 0], [`${buildId}\u0000`, '', '', 0], false, true))).map(key => tileKey(key[1], key[2], key[3])));
 }
 export const tileKey = (frame: string, kind: string, tile: number): string => `${frame}/${kind}/${tile}`;
-
-const round5 = (value: number): number => Math.round(value * 1e5) / 1e5;
-export const pointKey = (point: PackPoint): string => `${round5(point.lat)},${round5(point.lon)}`;
 
 /** Stores the frames of one point response of `route`, and the response around them. */
 export async function writePoint(db: PackStore, buildId: string, route: PointRoute, point: PackPoint, body: { frames: ReadonlyArray<{ id: string }> }): Promise<void> {

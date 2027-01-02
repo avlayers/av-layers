@@ -315,6 +315,39 @@ async function checkHolder(site: AreasSite): Promise<void> {
   );
   await context.close();
 }
+/** The first visit to v2 runs online even if the worker already serving v1 fails to store v2. */
+async function checkMissingShell(site: AreasSite): Promise<void> {
+  const { context } = await site.newDevice();
+  const v1 = await site.openTab(context, `/?${site.place}`, site.v1);
+  await v1.page.evaluate(async () => {
+    await navigator.serviceWorker.register('/sw.js');
+    await navigator.serviceWorker.ready;
+  });
+  await site.until(() => isControlled(v1.page));
+  await v1.page.close();
+  const manifest = '**/v2/precache.json';
+  await context.route(manifest, route => route.abort());
+  const link = `/v2/?${site.place}`;
+  const { page } = await site.openTab(context, link, site.v2);
+  await openOffline(page);
+  await keepView(page, site);
+  await site.until(async () => (await rowActs(page)).includes('area-retry'));
+  site.check(
+    (await packsOf(page))?.[0]?.held && !(await wholeRows(page)),
+    'a saved area waits while the worker serving v1 is missing the v2 shell'
+  );
+  await context.unroute(manifest);
+  await tap(page, 'area-retry');
+  await site.until(async () => (await wholeRows(page)) === 1);
+  await context.setOffline(true);
+  await page.close();
+  const fresh = await site.openTab(context, link, site.v2);
+  await openOffline(fresh.page);
+  await site.until(async () => (await wholeRows(fresh.page)) === 1);
+  site.check(true, 'Retry stores v2 and a fresh tab opens its area without a connection');
+  await context.close();
+}
+
 /** Case 11: the site's switch turns areas off in v2. */
 async function checkSwitchOff(site: AreasSite): Promise<void> {
   const { check, until } = site;
@@ -457,7 +490,7 @@ async function renameWithImporters(web: string, name: string): Promise<void> {
 /** Runs every case; those that change the site run one after another. */
 export async function checkAreas(site: AreasSite): Promise<void> {
   const engine = await engineChunk(site.v1Tree);
-  await Promise.all([checkMetered(site, engine), checkStalls(site)]);
+  await Promise.all([checkMetered(site, engine), checkStalls(site), checkMissingShell(site)]);
   await Promise.all([checkShared(site), checkFollowers(site), checkHolder(site)]);
   await checkSwitchOff(site);
   await checkDeploys(site, engine);

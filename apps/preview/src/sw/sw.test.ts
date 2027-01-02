@@ -1,4 +1,5 @@
 import 'fake-indexeddb/auto';
+import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 const ORIGIN = 'https://app.test';
@@ -668,6 +669,16 @@ describe('service worker /v2/ offline lifecycle', () => {
   const V2_LAZY = 'export const lazy = "xc";';
   const V2_URLS = ['/v2/index.html', '/v2/manifest.webmanifest', '/assets/w-entry.js', '/assets/w-lazy.js'];
 
+  async function shellReady(worker: SwHarness, save = false) {
+    const jobs: Promise<unknown>[] = [], postMessage = vi.fn();
+    for (const listener of worker.listeners.get('message')!) {
+      listener({ data: save ? 'v2-save' : 'v2-shell', ports: [{ postMessage }], waitUntil: (job: Promise<unknown>) => jobs.push(job) });
+    }
+    await Promise.all(jobs);
+    expect(postMessage).toHaveBeenCalledOnce();
+    return postMessage.mock.calls[0]![0];
+  }
+
   function v2Server(opts: {
     offline?: () => boolean;
     failUrl?: string;
@@ -738,7 +749,7 @@ describe('service worker /v2/ offline lifecycle', () => {
     const v2Cache = harness.cacheStore.get(`av-v2-${V2_REV}`);
     expect(v2Cache).toBeDefined();
     // Shared V1-precached OLD_CHUNK must not be duplicated into av-v2-<rev>.
-    expect([...v2Cache!.keys()].sort()).toEqual([...V2_URLS].sort());
+    expect([...v2Cache!.keys()].sort()).toEqual([...V2_URLS, '/v2/precache.json'].sort());
     expect(harness.fetchSpy.mock.calls.map(([req]) => typeof req === 'string' ? req : '')).not.toContain(OLD_CHUNK);
     // Redirected /v2/index.html -> /v2/ (Cloudflare Clean URLs) must be cleaned before caching.
     expect(v2Cache!.get('/v2/index.html')!.redirected).toBe(false);
@@ -817,7 +828,7 @@ describe('service worker /v2/ offline lifecycle', () => {
     });
     await Promise.all(harness.dispatchInstall());
     expect(harness.cacheStore.has(`av-v2-${V2_REV}`)).toBe(true);
-    expect([...harness.cacheStore.get(`av-v2-${V2_REV}`)!.keys()].sort()).toEqual([...V2_URLS].sort());
+    expect([...harness.cacheStore.get(`av-v2-${V2_REV}`)!.keys()].sort()).toEqual([...V2_URLS, '/v2/precache.json'].sort());
   });
 
   it('FRONT=v1 with V2: install rejects atomically on chunk failure or revision mismatch, preserving av-v2-<old>', async () => {
@@ -854,6 +865,98 @@ describe('service worker /v2/ offline lifecycle', () => {
     await vi.advanceTimersByTimeAsync(2_000);
     await Promise.all(nav2.waitUntil);
     expect(skewed.cacheStore.has(`av-v2-${V2_REV}`)).toBe(false);
+  });
+
+  it.each(['/v2/precache.json', '/assets/w-lazy.js'])('keeps v1 available but reports v2 missing until Retry repairs a failed %s', async fail => {
+    let blocked = true, offline = false;
+    const worker = await bootWorker(v2Server({
+      offline: () => offline,
+      onFetch: path => blocked && path === fail ? new Response(null, { status: 503 }) : undefined
+    }), { v2Rev: V2_REV });
+    const nav = worker.dispatchFetch(navigateRequest('/v2/'));
+    expect(await (await nav.response!).text()).toBe(V2_SHELL);
+    await vi.advanceTimersByTimeAsync(KILL_DELAY_MS);
+    await Promise.all(nav.waitUntil);
+    expect(await shellReady(worker)).toBe(false);
+    expect(await (await worker.dispatchFetch(navigateRequest('/')).response!).text()).toBe(OLD_SHELL);
+    expect(await shellReady(worker, true)).toBe(false);
+    blocked = false;
+    expect(await shellReady(worker, true)).toBe(true);
+    offline = true;
+    expect(await shellReady(worker)).toBe(true);
+    expect(await (await worker.dispatchFetch(navigateRequest('/v2/')).response!).text()).toBe(V2_SHELL);
+    expect(await (await worker.dispatchFetch(new Request(ORIGIN + '/assets/w-lazy.js')).response!).text()).toBe(V2_LAZY);
+  });
+
+  it.each(['/v2/precache.json', '/v2/manifest.webmanifest'])('repairs a damaged %s only from the installed v2 revision', async path => {
+    const list = '/v2/precache.json', manifest = '/v2/manifest.webmanifest';
+    let skew = false, offline = false;
+    const worker = await bootWorker(v2Server({
+      offline: () => offline,
+      onFetch: url => skew && url === list ? Response.json({ revision: 'newer', urls: V2_URLS }) : undefined
+    }), { v2Rev: V2_REV, windows: [{ id: 'web', visibilityState: 'visible', url: ORIGIN + '/v2/' }] });
+    await Promise.all(worker.dispatchInstall());
+    const cache = worker.cacheStore.get('av-v2-' + V2_REV)!;
+    if (path === list) cache.set(path, new Response('{bad'));
+    else expect(cache.delete(path)).toBe(true);
+    worker.fetchSpy.mockClear();
+    expect(await shellReady(worker)).toBe(false);
+    expect(worker.fetchSpy).not.toHaveBeenCalled();
+    skew = true;
+    expect(await shellReady(worker, true)).toBe(false);
+    expect(worker.fetchSpy.mock.calls.map(([url]) => url)).toEqual([list]);
+    expect(cache.has('/v2/index.html')).toBe(true);
+    skew = false;
+    worker.fetchSpy.mockClear();
+    expect(await shellReady(worker, true)).toBe(true);
+    expect(worker.fetchSpy.mock.calls.map(([url]) => url)).toEqual(path === list ? [list] : [list, manifest]);
+    offline = true;
+    expect(await shellReady(worker)).toBe(true);
+    expect(await (await worker.dispatchFetch(new Request(ORIGIN + manifest)).response!).text()).toBe(V2_MANIFEST);
+  });
+
+  it.each(['/boot-error.js', '/launches.html'])('repairs an evicted %s only when the bytes match its installed revision', async path => {
+    const installed = 'installed', revision = createHash('sha256').update(installed).digest('hex').slice(0, 16);
+    const key = path + '?__WB_REVISION__=' + revision, page = { url: path, revision };
+    let body = installed;
+    const worker = await bootWorker(v2Server({
+      manifestUrls: [...V2_URLS, path],
+      onFetch: url => url === path ? new Response(body) : undefined
+    }), path === '/boot-error.js' ? {
+      v2Rev: V2_REV, pages: [page], windows: [{ id: 'web', visibilityState: 'visible', url: ORIGIN + '/v2/' }]
+    } : { pages: [{ url: '/v2/index.html', revision: V2_REV }, page] });
+    await Promise.all(worker.dispatchInstall());
+    const shell = worker.cacheStore.get('av-shell-v1')!;
+    expect(shell.delete(key)).toBe(true);
+    worker.fetchSpy.mockClear();
+    expect(await shellReady(worker)).toBe(false);
+    expect(worker.fetchSpy).not.toHaveBeenCalled();
+    body = 'another release';
+    expect(await shellReady(worker, true)).toBe(false);
+    expect(shell.has(key)).toBe(false);
+    body = installed;
+    expect(await shellReady(worker, true)).toBe(true);
+    expect(await shell.get(key)!.clone().text()).toBe(installed);
+    expect(shell.has(path)).toBe(false);
+    expect(await shellReady(worker)).toBe(true);
+    expect(worker.fetchSpy.mock.calls.map(([url]) => url)).toEqual([path, path]);
+  });
+
+  it.each([false, true])('detects an evicted lazy file and repairs it alone on demand (v2 front: %s)', async front => {
+    const chunk = '/assets/w-lazy.js';
+    const worker = await bootWorker(v2Server(), front ? {
+      pages: [{ url: '/v2/index.html', revision: V2_REV }], assets: [chunk]
+    } : { v2Rev: V2_REV, windows: [{ id: 'web', visibilityState: 'visible', url: ORIGIN + '/v2/' }] });
+    await Promise.all(worker.dispatchInstall());
+    expect(await shellReady(worker)).toBe(true);
+    worker.fetchSpy.mockClear();
+    expect(worker.cacheStore.get(front ? 'av-shell-v1' : 'av-v2-' + V2_REV)!.delete(chunk)).toBe(true);
+    expect(await shellReady(worker)).toBe(false);
+    expect(worker.fetchSpy).not.toHaveBeenCalled();
+    expect(await shellReady(worker, true)).toBe(true);
+    expect(worker.fetchSpy).toHaveBeenCalledExactlyOnceWith(chunk);
+    expect(await shellReady(worker)).toBe(true);
+    expect(await (await worker.dispatchFetch(new Request(ORIGIN + chunk)).response!).text()).toBe(V2_LAZY);
   });
 
   it('FRONT=v1 with V2: coalesces concurrent /v2/ navigations into a single precache sync', async () => {
@@ -910,7 +1013,7 @@ describe('service worker /v2/ offline lifecycle', () => {
     const evilUrl = 'https://evil.test/assets/x.js';
     const fetchedBad: string[] = [];
     const badManifest = await bootWorker(v2Server({
-      manifestUrls: ['/v2/index.html', evilUrl],
+      manifestUrls: [...V2_URLS, evilUrl],
       onFetch: path => { fetchedBad.push(path); return undefined; }
     }), { v2Rev: V2_REV, windows: [{ id: 'v2-app', visibilityState: 'visible', url: `${ORIGIN}/v2/` }] });
     await expect(Promise.all(badManifest.dispatchInstall())).rejects.toBeDefined();
@@ -930,6 +1033,7 @@ describe('service worker /v2/ offline lifecycle', () => {
       cacheNames: ['av-shell-v1', 'av-v2-stale123', 'av-v2-older456', 'av-build-a', 'other-cache']
     });
     await Promise.all(harness.dispatchActivate());
+    expect(await shellReady(harness)).toBe(false);
     expect(harness.deletedCaches.sort()).toEqual(['av-v2-older456', 'av-v2-stale123']);
     expect(harness.cacheStore.has('av-shell-v1')).toBe(true);
 
@@ -950,6 +1054,7 @@ describe('service worker /v2/ offline lifecycle', () => {
     await Promise.all(harness.dispatchInstall());
     await Promise.all(harness.dispatchActivate());
     offline = true;
+    expect(await shellReady(harness)).toBe(true);
     expect(harness.deletedCaches).toEqual(['av-v2-fromv100']);
 
     for (const path of ['/v2', '/v2/', '/v2/index.html']) {

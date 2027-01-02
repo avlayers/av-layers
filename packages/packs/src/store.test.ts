@@ -85,7 +85,7 @@ const gfsBuild = (buildId: string, now: number): PackBuild => ({
   buildId,
   cycle: '2026-12-03T12:00:00.000Z',
   throughMs: now + 72 * 3_600_000,
-  held: true,
+  held: true, verified: true,
   heldAt: now - 60_000
 });
 

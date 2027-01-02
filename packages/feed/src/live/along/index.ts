@@ -1,13 +1,15 @@
-/** Forecast along a route: full profiles at up to ten points, and the surface weather of every grid cell on the current day. */
-import { distance, latLon, lengthOf, stopsOn, xNear, type LatLon, type Pos } from '@av/pilot';
+/** Forecast along a route: full profiles at intervals, and the surface weather of every grid cell on the current day. */
+import { distance, latLon, lengthOf, stopsOn, xNear, xy, type LatLon, type Pos } from '@av/pilot';
+import { PROFILE_SPACING_M, routeProfiles } from '@av/packs/ids';
 import { atTime, weatherOf, type Hour } from '@av/air';
 import { Cache, perObject } from '@av/air/cache';
 import { minBy } from '@av/air/math';
-import { midnightOf, type Clock } from '../../clock.ts';
+import { hourOfDay, midnightOf, type Clock } from '../../clock.ts';
 import type { Along, Choice } from '../../feed.ts';
 import { blank, lackOf, LOADING, ready, valueOf, worstLack, type Reading } from '../../reading.ts';
-import { groundIn, surfaceFrom } from '../air.ts';
+import { groundIn, hourFrom, surfaceFrom } from '../air.ts';
 import { cellOf } from '../cells.ts';
+import { momentIn } from '../frames.ts';
 import type { LiveRun, Runs } from '../runs/index.ts';
 import type { LiveWeek, Weeks } from '../weeks.ts';
 import type { Cells, Packs } from './packs.ts';
@@ -23,8 +25,17 @@ interface Stop {
 }
 /** All points without a surface reading use the same nearby column. */
 const nearby = perObject((hour: Hour): Hour => (hour.rough ? hour : { ...hour, rough: 'nearby' }));
+/** A route saved by either planner uses exactly the same points, independent of the grid of the current run. */
+const savedStops = perObject((line: readonly Pos[]) =>
+  routeProfiles(line.map(latLon)).map(({ lat, lon }) => xy(lat, lon))
+);
 /** The weather at any point: the nearest profile, with the surface weather of the cell of the point. */
-function readerOf(stops: readonly Stop[], cells: ReadonlyMap<LiveRun, Cells>): Along['at'] {
+function readerOf(
+  stops: readonly Stop[],
+  cells: ReadonlyMap<LiveRun, Cells>,
+  clock: Clock | null,
+  spacing: number
+): Along['at'] {
   // Keep a few hundred kilometres of recent samples as departure times and speeds change.
   const made = new Cache<string, Hour>(256);
   // Keep nearby samples with their profile. Reading the next departure must not evict earlier hours.
@@ -38,16 +49,33 @@ function readerOf(stops: readonly Stop[], cells: ReadonlyMap<LiveRun, Cells>): A
     const { cover, ...surface } = surfaceFrom(cell, run.build, groundIn(cell.now, run.build) ?? hour.ground, ms);
     return { ...hour, ...surface, cover: { ...hour.cover, ...cover } };
   };
-  const sample = perObject((at: Pos) => ({
-    key: at.join(),
-    place: latLon(at),
-    stop: minBy(stops, one => distance(one.at, [xNear(at[0], one.at[0]), at[1]]))!
-  }));
-  return (at, ms) => {
-    const { key, place, stop } = sample(at);
+  // Offline, allow one live sampling interval, bounded so a short leg stays covered and a long loop cannot justify a distant wind.
+  const reach = clock ? Math.max(PROFILE_SPACING_M / 2, Math.min(spacing, 2 * PROFILE_SPACING_M)) : Infinity;
+  const sample = perObject((at: Pos) => {
+    const metres = (one: Stop) => distance(one.at, [xNear(at[0], one.at[0]), at[1]]);
+    const stop = minBy(stops, metres)!;
+    return { key: at.join(), place: latLon(at), stop, far: metres(stop) > reach };
+  });
+  return (at, ms, relief) => {
+    const { key, place, stop, far } = sample(at);
+    const hour = far ? null : stop.week && stop.week.at(ms);
+    if (clock && hour === null) {
+      // Missing or distant profile. Keep the cell's own weather and leave winds aloft unknown.
+      for (const [run, blocks] of cells) {
+        const pair = blocks.at(place, ms);
+        if (pair && !run.isWithdrawn()) {
+          const when = {
+            at: ms,
+            hour: hourOfDay(clock, ms),
+            validAt: momentIn(run.build, ms)!.now.at,
+            rough: 'nearby' as const
+          };
+          return hourFrom(pair, run.build, when, relief?.at(...at));
+        }
+      }
+    }
+    if (!hour) return hour;
     return made.of(`${key}|${ms}`, () => {
-      const hour = stop.week && stop.week.at(ms);
-      if (!hour) return hour;
       const profile = weatherOf(hour);
       const make = () => withSurface(stop, place, ms, profile);
       const base = surfaces(profile).of(key, make);
@@ -61,8 +89,9 @@ interface AlongOptions {
   readonly runs: Runs;
   readonly packs: Packs;
   readonly clockOf: (place: LatLon) => Clock;
+  readonly isOnline?: () => boolean;
 }
-export function createAlong({ weeks, runs, packs, clockOf }: AlongOptions) {
+export function createAlong({ weeks, runs, packs, clockOf, isOnline }: AlongOptions) {
   /** Results by line, more than the XC finder lists. The same result is returned while all answers behind it are unchanged. */
   const results = new Cache<string, Reading<Along>>(16);
   const hoursOn = (place: LatLon, ms: number): readonly number[] => {
@@ -80,7 +109,9 @@ export function createAlong({ weeks, runs, packs, clockOf }: AlongOptions) {
     const chain = runs.chain(start, choice);
     if (chain.state !== 'ready') return chain;
     const cell = chain.value[0]!.gridKm * 1000;
-    const stops = stopsOn(points, Math.max(cell, lengthOf(points) / (MAX_STOPS - 1), 1));
+    const held = chain.value[0]!.isStored || isOnline?.() === false;
+    const spacing = Math.max(cell, lengthOf(points) / (MAX_STOPS - 1), 1);
+    const stops = held ? savedStops(points) : stopsOn(points, spacing);
     const hours = hoursOn(start, first);
     const today = stops.map(at => weeks.day(latLon(at), choice, first));
     const isOpen = (answer: Reading<LiveWeek>): boolean =>
@@ -88,16 +119,19 @@ export function createAlong({ weeks, runs, packs, clockOf }: AlongOptions) {
     if (today.some(isOpen)) return LOADING;
     const answers = onlyDay ? today : stops.map(at => weeks.week(latLon(at), choice, first));
     const missing = worstLack(answers.map(lackOf));
-    if (missing && !answers.some(({ state }) => state === 'ready')) return missing;
 
     const repeat = (): unknown => along(points, choice, first, onlyDay);
     const inUse = new Set(answers.flatMap(answer => hours.flatMap(ms => valueOf(answer)?.run(ms) ?? [])));
+    if (held && !inUse.size) inUse.add(chain.value[0]!);
     const cells = new Map([...inUse].map(run => [run, packs(run.build, points, hours, repeat)]));
     const lack = worstLack([missing, ...[...cells.values()].map(one => one.lack)]);
-    const behind = [...answers, ...[...cells.values()].flatMap(one => one.answers)];
+    const parts = [...answers, ...[...cells.values()].flatMap(one => one.answers)];
+    if (lack && !parts.some(one => one.state === 'ready'))
+      return parts.some(one => one.state === 'loading') ? LOADING : lack;
+    const behind = [held, ...parts];
     const make = (): Reading<Along> => {
       const places = answers.map((answer, i): Stop => ({ at: stops[i]!, week: valueOf(answer) }));
-      return ready({ at: readerOf(places, cells) }, lack);
+      return ready({ at: readerOf(places, cells, held ? clockOf(start) : null, spacing) }, lack);
     };
     return results.of(`${points.join(';')}|${hours[0]}|${onlyDay}`, make, behind);
   }
