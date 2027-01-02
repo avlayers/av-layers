@@ -3,9 +3,12 @@ import { expect, it } from 'vitest';
 import { LOADING, mapReading, unserved, valueOf, type Feed } from '@av/feed';
 import { latLon, pointName } from '@av/pilot';
 import { S } from '@av/state/testing';
+import { drawingText } from '@av/sky/svg';
 import { waveThrough, windNear } from '../src/route/wave/cut.ts';
-import { wavePicture } from '../src/route/wave/picture.ts';
+import { wavePicture as painted } from '../src/route/wave/picture.ts';
 import { changed, fullFeed, open, textOf, use } from './app.ts';
+
+const wavePicture = (...args: Parameters<typeof painted>): string => drawingText(painted(...args));
 
 it('is a cut with its ends, its length, its start and the true winds', async () => {
   use(fullFeed);

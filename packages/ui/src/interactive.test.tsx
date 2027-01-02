@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
 import { render, type ComponentChild } from 'preact';
 import { expect, it } from 'vitest';
-import { drawing, words, type Hits } from '@av/sky/svg';
+import { drawing, drawingText, words, type Hits } from '@av/sky/svg';
 import { iconSizes, markSizes, type IconSize, type MarkSize } from '@av/tokens';
 import { icons, type IconRef } from '@av/tokens/icons';
 import { paneIcons } from '@av/tokens/pane-icons';
 import { Icon, Mark } from './controls.tsx';
-import { iconSvg, markSvg, type MarkKind } from './signs.ts';
+import { iconParts, markSvg, type MarkKind } from './signs.ts';
 import { Svg } from './svg.tsx';
 
 it('keeps a labelled static image, then reuses only the matching button through repaint and reordering', () => {
@@ -45,7 +45,9 @@ it('renders every icon and mark from parts as it renders their text', () => {
   for (const id of ids)
     for (const size of Object.keys(iconSizes) as IconSize[])
       for (const look of [{}, { bold: true }, { filled: true }])
-        expect(html(<Icon id={id} size={size} {...look} />), id).toBe(html(<Svg of={iconSvg(id, size, look)} />));
+        expect(html(<Icon id={id} size={size} {...look} />), id).toBe(
+          html(<Svg of={drawingText(iconParts(id, size, look))} />)
+        );
   const kinds: MarkKind[] = ['ok', 'care', 'no', 'unknown', 'wait'];
   const aloud = 'A"><b> &amp;';
   const looks = [false, true].flatMap(soft => [undefined, aloud].map(label => ({ soft, label })));

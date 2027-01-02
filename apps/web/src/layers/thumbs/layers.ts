@@ -1,7 +1,7 @@
 /** Pictures of the layers for the picker: the current hour at one place, with the value of the layer. */
 import type { Spot } from '@av/pilot';
 import { isStormy, UNKNOWN } from '@av/air';
-import { drawing, words } from '@av/sky/svg';
+import { drawingParts, words, type DrawingParts } from '@av/sky/svg';
 import { shownLayer, type Assessment } from '@av/state';
 import { skySheet } from '@av/charts';
 import { textReader } from '../../map/fields.ts';
@@ -56,10 +56,10 @@ function numberOf(id: Colour, assessment: Assessment, spot: Spot): string {
   return words('thumb-value', 57, 37.5, value, { size: 'xs', anchor: 'end' });
 }
 /** The picture of a layer with its value at the place. */
-export function layerThumb(id: Colour, assessment: Assessment, spot: Spot): string {
+export function layerThumb(id: Colour, assessment: Assessment, spot: Spot): DrawingParts {
   const art = THUMBS[id](assessment, spot) + numberOf(id, assessment, spot);
   const inside = skySheet(`thumb-${id}`, WIDE, HIGH) + art;
-  return drawing('scene layer-thumb', { width: WIDE, height: HIGH }, inside, {
+  return drawingParts('scene layer-thumb', { width: WIDE, height: HIGH }, inside, {
     light: lightOf(assessment)
   });
 }

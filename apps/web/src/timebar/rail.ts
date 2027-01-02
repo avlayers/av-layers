@@ -31,7 +31,8 @@ import {
   type Bars
 } from '@av/state';
 import { durations } from '@av/tokens';
-import { markSvg } from '@av/ui';
+import type { DrawingParts } from '@av/sky/svg';
+import { markParts } from '@av/ui';
 import { EDGE, GUTTER } from '@av/charts';
 import type { Touch } from '../dom/touch.ts';
 import { hillAt } from '../paint/hills.ts';
@@ -66,7 +67,7 @@ interface Bubble {
   readonly name: string;
   readonly words: string;
   /** The verdict of the hour or the day. */
-  readonly mark: string;
+  readonly mark: DrawingParts | null;
 }
 
 export class Rail {
@@ -195,7 +196,7 @@ export class Rail {
       x: GUTTER + x,
       name: barsName(),
       words: `${dayLabel(dayOf(S.t)).short} ${format().clock(S.t)}`,
-      mark: verdict === 'unknown' ? '' : markSvg(verdict, 'md', { soft })
+      mark: verdict === 'unknown' ? null : markParts(verdict, 'md', { soft })
     };
     beat();
   }
@@ -242,12 +243,12 @@ export class Rail {
   }
 }
 /** The best hours of a day, and their verdict. */
-function markOf(bars: Bars): readonly [span: string, mark: string] {
+function markOf(bars: Bars): readonly [span: string, mark: DrawingParts | null] {
   const best = bestOf(bars);
   if (best) {
     const { from, to, verdict, soft } = best;
-    return [`  ${from === to ? from : `${from}–${to}`}`, markSvg(verdict, 'md', { soft })];
+    return [`  ${from === to ? from : `${from}–${to}`}`, markParts(verdict, 'md', { soft })];
   }
   const isNo = bars.some(({ verdict }) => verdict === 'no');
-  return ['', isNo ? markSvg('no') : ''];
+  return ['', isNo ? markParts('no') : null];
 }

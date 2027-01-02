@@ -1,7 +1,7 @@
 /** The altitude of the wind on the map, as a column of air from the surface to the top of the lift. */
 import type { WindHeight as Height } from '@av/feed';
 import { f } from '@av/air/math';
-import { asSlider, drawing, path, placed, words } from '@av/sky/svg';
+import { asSlider, drawingParts, path, placed, words } from '@av/sky/svg';
 import { format, frame, isIn3d, isLandscape, isWindShown, S } from '@av/state/view';
 import { Svg } from '@av/ui';
 import { wing } from '@av/charts';
@@ -80,7 +80,7 @@ export function WindHeight() {
           text: nameOf(height)
         })}
       >
-        <Svg of={drawing('', { width: WIDE, height: h }, column(h, line))} />
+        <Svg of={drawingParts('', { width: WIDE, height: h }, column(h, line))} />
         {/* the ends are drawn, so they have a name during a drag only */}
         {isEnd && <em>{nameOf(height)}</em>}
       </div>

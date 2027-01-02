@@ -1,4 +1,4 @@
-/** Icons, marks and areas without data as SVG text for drawings, and as parts for `Svg`. Their look is in styles/signs.css. */
+/** Icons, marks and areas without data: as parts for `Svg`, and as SVG text inside drawings. Their look is in styles/signs.css. */
 import {
   circle,
   drawing,
@@ -22,16 +22,13 @@ export interface IconLook {
   readonly bold?: boolean;
   readonly filled?: boolean;
 }
-const artParts = (art: string, size: IconSize = 'md', look: IconLook = {}): DrawingParts =>
-  drawingParts('icon', { width: iconSizes[size], height: iconSizes[size], view: GRID }, art, { size, ...look });
 /** `art` has the strokes of an icon, for code that loads only its own icons. */
-export const artSvg = (art: string, size?: IconSize, look?: IconLook): string => drawingText(artParts(art, size, look));
+export const artParts = (art: string, size: IconSize = 'md', look: IconLook = {}): DrawingParts =>
+  drawingParts('icon', { width: iconSizes[size], height: iconSizes[size], view: GRID }, art, { size, ...look });
 /** The art of an icon, from its name or as it is. */
 const artOf = (icon: IconRef): string => (Object.hasOwn(icons, icon) ? icons[icon as IconName] : icon);
 export const iconParts = (id: IconRef, size?: IconSize, look?: IconLook): DrawingParts =>
   artParts(artOf(id), size, look);
-export const iconSvg = (id: IconRef, size?: IconSize, look?: IconLook): string =>
-  drawingText(iconParts(id, size, look));
 /** An icon in a drawing, centred on a point. It has the text colour of the drawing. */
 export function artAt(art: string, x: number, y: number, size: IconSize = 'md', data: Data = {}): string {
   const wide = iconSizes[size];

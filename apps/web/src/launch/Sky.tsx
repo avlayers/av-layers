@@ -33,7 +33,7 @@ export function Sky({ spot, w }: { readonly spot: Spot; readonly w: number }) {
   const whole = wholeHour(t);
   const hits: Hits = [];
   const art = isClosed()
-    ? { still: picture(spot, whole, assess(spot, whole), { w, h: low, hits }), now: '', label: null, strip: null }
+    ? { still: picture(spot, whole, assess(spot, whole), { w, h: low, hits }), now: null, label: null, strip: null }
     : sky(viewOf(spot), {
         open,
         t,
@@ -79,7 +79,7 @@ export function Sky({ spot, w }: { readonly spot: Spot; readonly w: number }) {
           }
           {...(art.label && { 'aria-label': labelAt(art.label, spot, whole) })}
         />
-        <Svg of={art.now} />
+        {art.now && <Svg of={art.now} />}
       </div>
     </>
   );

@@ -1,6 +1,7 @@
 /** What a pane adds to the map: marks, drawings, its time, and its own handling of taps and drags. */
 import type { MapDrag, Room, Stage } from '@av/map';
 import type { Pos } from '@av/pilot';
+import type { DrawingParts } from '@av/sky/svg';
 import {
   dayOf,
   heldToDay,
@@ -20,8 +21,8 @@ export interface Extra {
   readonly id: string;
   readonly at: Pos;
   readonly kind: 'me' | 'was' | 'place' | 'centre' | 'turn' | 'middle' | 'goal' | 'note' | 'wing';
-  /** SVG, or text. */
-  readonly art?: string;
+  /** A drawing, or text. */
+  readonly art?: DrawingParts;
   readonly text?: string;
   readonly label?: string;
   readonly name: string;

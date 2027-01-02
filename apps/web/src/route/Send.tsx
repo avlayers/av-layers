@@ -5,7 +5,7 @@ import { encode } from 'uqr';
 import { TASK_FORMATS } from '@av/client/route/model';
 import { xctrackCode, xctrackLink } from '@av/client/route/tasks';
 import type { Areas, SavedArea } from '@av/feed';
-import { drawing, path } from '@av/sky/svg';
+import { drawingParts, path, type DrawingParts } from '@av/sky/svg';
 import { isOnline, S } from '@av/state/view';
 import { Icon, IconButton, Svg, Switch } from '@av/ui';
 import { paneIcons } from '@av/tokens/pane-icons';
@@ -16,13 +16,13 @@ import { isOffline, keptArea, offlineAreas } from './offline.ts';
 const CODE = 168;
 const QUIET = 3;
 /** Null if the text is too long for a QR code. */
-function qrCode(text: string): string | null {
+function qrCode(text: string): DrawingParts | null {
   try {
     const { data, size } = encode(text, { border: 0 });
     const modules = data.flatMap((row, y) => row.flatMap((dark, x) => (dark ? [`M${x} ${y}h1v1h-1z`] : [])));
     const wide = size + 2 * QUIET;
     const sheet = { width: CODE, height: CODE, view: [-QUIET, -QUIET, wide, wide] } as const;
-    return drawing('qr-code', { ...sheet, label: 'QR code for XCTrack' }, path('', modules.join('')));
+    return drawingParts('qr-code', { ...sheet, label: 'QR code for XCTrack' }, path('', modules.join('')));
   } catch {
     return null;
   }

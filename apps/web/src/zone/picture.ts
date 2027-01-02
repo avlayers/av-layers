@@ -2,7 +2,7 @@
 import { limitsOver, pointName } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { f, minBy, towards } from '@av/air/math';
-import { asSlider, circle, drawing, path, placed, words, type Hits } from '@av/sky/svg';
+import { asSlider, circle, drawingParts, path, placed, words, type Hits } from '@av/sky/svg';
 import { format, S } from '@av/state';
 import { liftStep } from '@av/tokens';
 import { limitText, skySheet } from '@av/charts';
@@ -161,5 +161,5 @@ export function cutPicture(cut: Cut, w: number, h: number) {
     ...limits.map(written),
     topArt(paper, limits) + compassArt(paper, hits)
   ];
-  return { of: drawing('', { width: w, height: h, label: 'Airspace cross-section' }, parts.join('')), hits };
+  return { of: drawingParts('', { width: w, height: h, label: 'Airspace cross-section' }, parts.join('')), hits };
 }

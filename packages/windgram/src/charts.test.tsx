@@ -5,6 +5,7 @@ import { fixture, forecastOf, merged, point } from '~tests/windgram-harness.ts';
 import { UNKNOWN_AIRSPACE, type ChartAirspace } from './airspace-limit.ts';
 import { mountChart, type Cursor, type MountedChart } from './charts.tsx';
 import { heightText, scaleOf, sky, sounding } from '@av/charts';
+import { drawingText } from '@av/sky/svg';
 import { launchRelief } from './launch-relief.ts';
 import { createPointView } from './view.ts';
 
@@ -246,7 +247,7 @@ it('keeps labels in serialized art and actions only in mounted controls', () => 
   const view = seen({ airspace: [zone('A & B')] });
   const size = { t: noon, z: 1600, w: W, h: H };
   const { still, now } = sky(view, { ...size, open: 1, shown, change: null });
-  for (const art of [still + now, sounding(view, size)]) {
+  for (const art of [drawingText(still) + (now ? drawingText(now) : ''), drawingText(sounding(view, size))]) {
     expect(art).not.toContain('data-act=');
     expect(art).not.toContain('data-grip=');
     expect(art).toContain('data-hold="A &amp; B, from 2400 m MSL"');
