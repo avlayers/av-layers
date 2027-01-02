@@ -2,7 +2,7 @@
 import type { Extent } from '@av/feed';
 import { boxOf, type Pos } from '@av/pilot';
 import { shapes } from '@av/sky';
-import { drawing, path } from '@av/sky/svg';
+import { drawingParts, path } from '@av/sky/svg';
 import { Svg } from '@av/ui';
 import { miniLand } from '../map/mini.ts';
 
@@ -24,7 +24,7 @@ function landArt([x0, y0, x1, y1]: Extract<Extent, { readonly box: unknown }>['b
 }
 export const Thumb = ({ extent }: { readonly extent: Extent }) => (
   <Svg
-    of={drawing(
+    of={drawingParts(
       'area-thumb',
       { width: SIZE, height: SIZE },
       'line' in extent ? stripArt(extent.line) : landArt(extent.box)

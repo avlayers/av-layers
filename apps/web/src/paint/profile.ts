@@ -5,7 +5,7 @@ import { asSlider, drawingParts, type DrawingParts, type Hits } from '@av/sky/sv
 
 export interface Scene<Along> {
   readonly hits: Hits;
-  readonly svg: DrawingParts;
+  readonly art: DrawingParts;
   wing(along: Along): DrawingParts;
 }
 
@@ -20,7 +20,7 @@ export function profile<Paper extends { w: number; h: number }, Along>(
   const hits: Hits = [];
   return {
     hits,
-    svg: drawingParts('', { ...size, label }, paint(paper, zones, hits)),
+    art: drawingParts('', { ...size, label }, paint(paper, zones, hits)),
     wing: along => drawingParts('wing-over', size, wing(paper, along))
   };
 }

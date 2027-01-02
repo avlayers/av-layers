@@ -3,7 +3,7 @@ import { TAP_PX } from '@av/map';
 import { checkOf, FAR_OVER, isWarning, type Call, type CheckId, type Verdict } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { f } from '@av/air/math';
-import { drawing, path, rect, words } from '@av/sky/svg';
+import { drawingParts, path, rect, words, type DrawingParts } from '@av/sky/svg';
 import {
   barHour,
   dayHours,
@@ -81,11 +81,11 @@ interface ChartStyle {
   readonly still?: boolean;
 }
 /** A drawing over the hours of the day. */
-export function chart(w: number, h: number, draw: (hours: Hours) => string, style: ChartStyle): string {
+export function chart(w: number, h: number, draw: (hours: Hours) => string, style: ChartStyle): DrawingParts {
   const { label, over = '', still = false } = style;
   const hours = hoursOn(w);
   const sheet = { width: w, height: h, label };
-  if (still) return drawing('chart', sheet, draw(hours) + over);
+  if (still) return drawingParts('chart', sheet, draw(hours) + over);
   const { wide } = hours;
   const x = hours.at(hourOf(S.t));
   const art =
@@ -93,10 +93,10 @@ export function chart(w: number, h: number, draw: (hours: Hours) => string, styl
     draw(hours) +
     path('time-line', `M${f(x)} 0V${h}`) +
     over;
-  return drawing('chart', sheet, art, { slide: `chart:${w}`, gutter: String(GUTTER) });
+  return drawingParts('chart', sheet, art, { slide: `chart:${w}`, gutter: String(GUTTER) });
 }
 /** The hours below a chart, for a wide screen, where the time bar is elsewhere. */
-export function hourScale(w: number): string {
+export function hourScale(w: number): DrawingParts {
   return hourRow(dayHours(), barHour(S.t), w, { slide: `chart:${w}` });
 }
 

@@ -23,9 +23,6 @@ const ESCAPES = [
 ] as const;
 export const escapeText = (text: string): string =>
   /[&<>"]/.test(text) ? ESCAPES.reduce((safe, [sign, name]) => safe.replaceAll(sign, name), text) : text;
-/** The original of an escaped text. */
-export const plainText = (safe: string): string =>
-  ESCAPES.reduceRight((text, [sign, name]) => text.replaceAll(name, sign), safe);
 
 /** The fragment is also an unquoted CSS url. Keep parentheses and quotes inside it. */
 const fragment = (id: string): string =>

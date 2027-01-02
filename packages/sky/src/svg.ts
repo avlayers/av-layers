@@ -14,7 +14,6 @@ export {
   hatching,
   path,
   placed,
-  plainText,
   rect,
   widthOf,
   words,
