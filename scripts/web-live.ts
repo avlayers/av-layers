@@ -147,6 +147,14 @@ function watchModels(page: Page, say: (what: string) => void): void {
 }
 /** Whether the hour is before the first one of the newest run. */
 const isTooEarly = (status: string): boolean => status.startsWith('Forecast starts');
+/** Whether the newest run ends on the selected day, before its hour. */
+async function endsOn(page: Page, status: string): Promise<boolean> {
+  const day = await page.evaluate(() => {
+    const line = document.querySelector('.weekline-days')?.getAttribute('aria-valuetext');
+    return line ?? document.querySelector('[data-key-act^="day:"][aria-selected="true"]')?.getAttribute('aria-label');
+  });
+  return !!day && status.startsWith(`Forecast ends ${day.slice(0, 3)} `);
+}
 interface Visit {
   readonly address: string;
   readonly name: string;
@@ -218,10 +226,12 @@ async function look(browser: Browser, { address, name, today }: Visit, screen: k
     const isEmpty = !Object.keys(marks).length;
     const blank = [...(marks['unknown'] ?? []), ...(marks['point'] ?? [])];
     const status = await statusOn(page);
+    /* seven days from its start, the newest run ends partway through the last day */
+    const isExcused = isTooEarly(status) || (day === DAYS - 1 && (await endsOn(page, status)));
     const why = blank.length ? ` (${status}: ${blank.slice(0, NAMED).join('; ')})` : '';
     say(
       `day ${day + 1}: ${told(marks)}${isOver ? ', after the last map' : ''}${why}`,
-      isEmpty || (!isTooEarly(status) && !blank.every(label => label.startsWith(NOT_SERVED)))
+      isEmpty || (!isExcused && !blank.every(label => label.startsWith(NOT_SERVED)))
     );
   }
   for (let day = 1; day < DAYS; day++) await press('PageUp');
