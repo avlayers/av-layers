@@ -1,5 +1,6 @@
 /** Export of a route: a QR code and a link for XCTrack, task files, and coordinates to copy. */
 import type { ComponentChildren } from 'preact';
+import { useMemo } from 'preact/hooks';
 import { encode } from 'uqr';
 import { TASK_FORMATS } from '@av/client/route/model';
 import { xctrackCode, xctrackLink } from '@av/client/route/tasks';
@@ -66,7 +67,7 @@ function Offline({ areas }: { readonly areas: Areas }) {
 export function Send() {
   const places = turnpoints();
   const text = xctrackCode(places);
-  const code = text && qrCode(text);
+  const code = useMemo(() => text && qrCode(text), [text]);
   const areas = offlineAreas();
   return (
     <>
