@@ -90,10 +90,14 @@ function dispatch(text: string, stillSelected?: () => boolean): void {
     return;
   }
   if (name === 'back' || pending?.text === text) pending = null;
-  command(arg);
-  if (pending && !pending.current()) pending = null;
-  for (const listener of watchers) listener(name, arg);
-  render();
+  /* a failed command still draws what it changed; watchers hear only of commands that ran */
+  try {
+    command(arg);
+    if (pending && !pending.current()) pending = null;
+    for (const listener of watchers) listener(name, arg);
+  } finally {
+    render();
+  }
 }
 /** Runs a command once its part has loaded, unless what it was meant for is not open any more. */
 function loadThenAct(name: string, text: string, stillSelected?: () => boolean): void {

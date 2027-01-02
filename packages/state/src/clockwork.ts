@@ -2,7 +2,7 @@
 import { isInDay, type Reading } from '@av/feed';
 import { clamp } from '@av/air/math';
 import { nowT } from './clock.ts';
-import { beat, nextFrame } from './frames.ts';
+import { beat, hasFrames, nextFrame } from './frames.ts';
 import { isStill } from './motion.ts';
 import { beforeDraw, define, update } from './run.ts';
 import { isWindShown, S, type Pane } from './state.ts';
@@ -93,8 +93,13 @@ let run = 0;
 function roll(is: Film, id: number, before: number): void {
   nextFrame(now => {
     if (id !== run) return;
-    if (is === filmNow() && is.step(frameMs(now, before) / 1000)) roll(is, id, now);
-    else stopPlay();
+    let goesOn = false;
+    try {
+      goesOn = is === filmNow() && is.step(frameMs(now, before) / 1000);
+    } finally {
+      if (goesOn) roll(is, id, now);
+      else stopPlay();
+    }
   });
 }
 function startPlay(): void {
@@ -102,7 +107,7 @@ function startPlay(): void {
   is.start();
   update(S, { play: true });
   run++;
-  if (typeof requestAnimationFrame === 'function') roll(is, run, performance.now());
+  if (hasFrames()) roll(is, run, performance.now());
 }
 export function stopPlay(): void {
   if (!S.play) return;

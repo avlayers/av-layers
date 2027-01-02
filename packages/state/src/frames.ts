@@ -13,7 +13,7 @@ let beats: Place | null = null;
 let draw: () => void = () => {};
 const followers = new Set<Follow>();
 
-const hasFrames = (): boolean => typeof requestAnimationFrame === 'function';
+export const hasFrames = (): boolean => typeof requestAnimationFrame === 'function';
 /** Draws without waiting for the frame. iOS opens the keyboard only for a field that gets the focus within the event of the tap. */
 export function drawNow(): void {
   const [whole, place] = [needsDraw, beats];
@@ -22,12 +22,20 @@ export function drawNow(): void {
   if (whole) draw();
   else if (place) for (const follow of followers) follow(place);
 }
+/** Runs every step and draws even after one throws, then throws the first error. */
 function frame(now: number): void {
   const due = steps;
   steps = [];
+  due.push(drawNow);
+  let failure: { readonly error: unknown } | undefined;
   try {
-    for (const step of due) step(now);
-    drawNow();
+    for (const step of due)
+      try {
+        step(now);
+      } catch (error) {
+        failure ??= { error };
+      }
+    if (failure) throw failure.error;
   } finally {
     isScheduled = false;
     if (steps.length || needsDraw || beats) schedule();
@@ -58,7 +66,14 @@ export function onBeat(follow: Follow): () => void {
     followers.delete(follow);
   };
 }
-export function nextFrame(step: Step): void {
-  steps.push(step);
+/** Runs a step in the next frame. Returns a function that cancels it, also once the frame has begun. */
+export function nextFrame(step: Step): () => void {
+  let isCancelled = false;
+  steps.push(now => {
+    if (!isCancelled) step(now);
+  });
   schedule();
+  return () => {
+    isCancelled = true;
+  };
 }
