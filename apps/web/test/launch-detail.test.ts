@@ -98,7 +98,8 @@ describe('loaded launch detail', () => {
     expect(assess(spot, NOON).call).toMatchObject({ verdict: 'no', reason: 'lee', soft: false });
 
     await go('board');
-    expect(rowLabel()).toBe(openLabel);
+    expect(rowLabel()!.startsWith(`${openLabel}, `)).toBe(true);
+    expect(rowLabel()).toMatch(/, top of lift \d+ m MSL, climbs [\d.]+ m\/s$/);
     expect(barNow().verdict).toBe('no');
 
     await go('open:elfer');
@@ -142,7 +143,7 @@ describe('loaded launch detail', () => {
     expect(barNow().verdict).toBe('no');
 
     await go('board');
-    expect(rowLabel()).toBe('Elfer, No-go, In cloud');
+    expect(rowLabel()).toMatch(/^Elfer, No-go, In cloud, top of lift \d+ m MSL, climbs [\d.]+ m\/s$/);
     expect(barNow().verdict).toBe('no');
 
     await go('open:elfer');

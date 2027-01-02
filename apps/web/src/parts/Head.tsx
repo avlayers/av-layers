@@ -24,6 +24,8 @@ interface HeadProps {
   /** Whether the pages that the title opens are open, if it opens pages. */
   readonly expanded?: boolean | undefined;
   readonly name?: string;
+  /** Said after the verdict, if the title button hides what is under the title. */
+  readonly more?: string;
   readonly children?: ComponentChildren;
 }
 /** The reason of a verdict, as a sign. */
@@ -51,7 +53,7 @@ const longestIn = (words: string): number => Math.max(...words.split(/[\s-]/).ma
 const MARKS: Readonly<Record<MarkKind, string>> = { ...VERDICTS, wait: 'Loading' };
 
 export function Head({ mark, soft = false, title, tools, sub, why, children, ...rest }: HeadProps) {
-  const { act, expanded, name = title } = rest;
+  const { act, expanded, name = title, more } = rest;
   const verdictLabel = mark && (rest.text ?? MARKS[mark]);
   const inside = (
     <>
@@ -85,7 +87,7 @@ export function Head({ mark, soft = false, title, tools, sub, why, children, ...
           class="title"
           data-act={act}
           aria-expanded={expanded}
-          aria-label={[name, verdictLabel].filter(Boolean).join(', ')}
+          aria-label={[name, verdictLabel, more].filter(Boolean).join(', ')}
         >
           {inside}
         </button>

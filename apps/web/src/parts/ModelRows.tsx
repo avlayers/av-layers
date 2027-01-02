@@ -2,7 +2,7 @@
 import { blank, type Choice, type Reading, type Run } from '@av/feed';
 import { firstHour, lastHour, msOf, S, type Bars } from '@av/state/view';
 import { HourRow, HourRows } from './HourRow.tsx';
-import { ModelName } from './ModelName.tsx';
+import { familyOf, ModelName } from './ModelName.tsx';
 
 /** Why a run has nothing for a day. Empty if it has something. */
 function lackOn({ start, end }: Run, day: number): string {
@@ -33,12 +33,13 @@ export function ModelRows({ runs, best, day, barsFor, ...look }: ModelRowsProps)
       {runs.map(run => {
         const { model, name, gridKm } = run;
         const lack = lackOn(run, day);
+        const family = familyOf(name);
         return (
           <HourRow
             {...look}
             key={model}
             label={<ModelName run={run} />}
-            name={`${name}, ${gridKm} km grid${lack}`}
+            name={`${family} ${gridKm} km grid${name === family ? '' : `, ${name}`}${lack}`}
             act={`model:${model}`}
             pressed={model === chosen}
             isDim={model !== (chosen ?? best)}
