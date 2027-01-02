@@ -12,6 +12,7 @@ import { createReach } from './glide-reach';
 import { loadTerrain, maxRadiusM, radiusM } from './glide-terrain';
 import { type GlideFlight, footprint, inspectGlide, windAt, type Launch, type Glide3DPayload, type Wind } from './glide-view';
 import type { WindField } from './glide-wind';
+import { Guard } from '../../ui/guard';
 import './glide.css';
 
 interface GlideHost {
@@ -415,7 +416,8 @@ export function installGlide(options: GlideHost, initial: Launch) {
       onRoute={returnRoute || !options.plan ? undefined : plan} returning={!!returnRoute}
       onProbe={overlay.probe} onForecast={options.forecast} onRelease={release}
       onRetry={() => { launch.value = { ...launch.peek() }; }} />;
-    untracked(() => render(panel, host));
+    // A panel that throws closes Glide; deferred, since closing unmounts this root mid-render.
+    untracked(() => render(<Guard onFail={() => queueMicrotask(() => { if (open.peek()) close(); })}>{panel}</Guard>, host));
     const settled = scene.value, span = spanM.peek();
     if (settled && currentArea && !busy && at === fitLaunch &&
         spanOf(settled.grid) === span && (!settled.area.limit || !canExpand(span))) {
