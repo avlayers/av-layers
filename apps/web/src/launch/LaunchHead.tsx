@@ -65,7 +65,7 @@ export function Naming({ spot }: { readonly spot: Spot }) {
     <input
       data-type="name"
       data-focus
-      value={spot.name}
+      value={S.naming?.name ?? spot.name}
       aria-label="Name of this place"
       autoComplete="off"
       enterKeyHint="done"

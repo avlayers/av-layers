@@ -169,8 +169,8 @@ describe('a tap', () => {
     const { x, y } = S.map;
     await go(`here:${x},${y}`, 'save', 'rename');
     const { id } = S.site!;
-    expect(S.naming).toBe(true);
+    expect(S.naming).toEqual({ name: S.site!.name });
     await go(`tap:${x + 60},${y + 60}`);
-    expect([S.naming, S.site?.id]).toEqual([false, id]);
+    expect([S.naming, S.site?.id]).toEqual([null, id]);
   });
 });
