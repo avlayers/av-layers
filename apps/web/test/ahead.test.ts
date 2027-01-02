@@ -62,6 +62,53 @@ describe('the hours ahead', () => {
     await settle();
     expect(hours()).toEqual([NOON + 1, NOON + 24]);
   });
+  it('counts time waiting for the map as still and lets the week finish independently', async () => {
+    await open('layer:climb');
+    const hours = new Set<number>();
+    let waiting = true;
+    use(
+      changed({
+        week: () => LOADING,
+        field(id, ms, ...how) {
+          const t = clockNow().t(ms);
+          if (t !== NOON) hours.add(t);
+          return waiting || t !== NOON ? LOADING : feed.field(id, ms, ...how);
+        }
+      })
+    );
+    S.map.k = scaleOf(8.14);
+    await settle();
+    await pass(SETTLE_MS);
+    expect([...hours]).toEqual([]);
+    waiting = false;
+    await settle();
+    expect([...hours]).toEqual([NOON + 1, NOON + 24]);
+    hours.clear();
+    S.t += 24;
+    await settle();
+    await pass(SETTLE_MS);
+    expect([...hours]).toEqual([NOON + 24]);
+  });
+  it('waits for the local clock before treating a linked day as the opening selection', async () => {
+    await open('layer:climb');
+    const hours = new Set<number>();
+    const field: Feed['field'] = (id, ms, ...how) => {
+      const t = clockNow().t(ms);
+      if (t !== S.t) hours.add(t);
+      return feed.field(id, ms, ...how);
+    };
+    S.map.k = scaleOf(8.14);
+    use(changed({ field, clock: place => ({ ...feed.clock(place), lack: LOADING }) }));
+    await settle();
+    await pass(SETTLE_MS);
+    expect([...hours]).toEqual([]);
+    S.t += 24;
+    use(changed({ field }));
+    await settle();
+    await pass(SETTLE_MS);
+    await settle();
+    expect([...hours]).toEqual([S.t + 1, S.t + 24]);
+  });
   it.each(['pan', 'scrub'])('stop starting new reads while holding a %s without a page update', async gesture => {
     resize(DESKTOP);
     const reads = vi.fn(() => true);

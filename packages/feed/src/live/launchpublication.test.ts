@@ -63,8 +63,32 @@ describe('a launch file published after the run', () => {
       requests.beginDraw();
       requests.endDraw();
     };
-    return { requests, draw, hide, point, file, api };
+    return { requests, draw, hide, point, file, api, files };
   }
+  it('promotes the pending launch file when a comparison comes on screen', async () => {
+    const { requests, file, api, files } = open();
+    const gate = deferred<Response>();
+    const tile = vi.spyOn(api, 'launchTile');
+    file.mockReturnValueOnce(gate.promise);
+    const marks = () => files.hoursAt({ places: all, ms: NOON, choice: BEST, repeat() {} });
+    try {
+      requests.ahead(marks, 1);
+      await until(() =>
+        expect(file).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ priority: 'low' }))
+      );
+      const demand = tile.mock.calls[0]![4];
+      demand.promote = vi.fn();
+      marks();
+      expect(demand.priority).toBe('foreground');
+      expect(demand.promote).toHaveBeenCalledOnce();
+      gate.resolve(new Response(deflateRawSync(encodeLaunchTile(tileOf(run, all)))));
+      await until(() => expect(marks().every(mark => mark?.state === 'ready')).toBe(true));
+      expect(file).toHaveBeenCalledOnce();
+    } finally {
+      gate.resolve(new Response());
+      requests.dispose();
+    }
+  });
   it('keeps point days during a single recheck, then uses the file for all eight launches', async () => {
     const { requests, draw, point, file } = open();
     const gate = deferred<Response>();

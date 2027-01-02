@@ -1,12 +1,23 @@
 /**
  * Loads hours of the map in advance, so that time moves through them at once: the next and previous hours, the same hour on other days, nearest
- * first and on the side time was last moved to first. One or two hours load at a time, after everything on the screen, in the memory that the
- * screen leaves. A failure ends it until the map or the hour changes.
+ * first and on the side time was last moved to first. One or two hours load at a time, after the visible map, in the memory it leaves.
+ * A failure ends it until the map or the hour changes.
  */
 import { hasFailed, valueOf } from '@av/feed';
 import { zoomOf } from '@av/pilot';
-import { barHour, dayOf, isMapMoving, isSavingData, nextHour, render, S, viewFeed, weekDays } from '@av/state';
-import { isLoading, isScreenLoading, mapInputs, readMap } from './loading.ts';
+import {
+  barHour,
+  clockNow,
+  dayOf,
+  isMapMoving,
+  isSavingData,
+  nextHour,
+  render,
+  S,
+  viewFeed,
+  weekDays
+} from '@av/state';
+import { isLoading, isMapLoading, mapInputs, readMap } from './loading.ts';
 import { mapHour } from './tools.ts';
 
 type Step = 1 | -1;
@@ -24,8 +35,6 @@ const WIDE_ZOOM = 10;
 const COMPARISON: Reach = { forward: 1, back: 0, days: 1 };
 const HOLD: Reach = { forward: 0, back: 0, days: 0 };
 const NEXT_REACH: Reach = { forward: 1, back: 0, days: 0 };
-/** Hours that load at once, beyond the next one. */
-const AT_ONCE = { free: 2, metered: 1 };
 /** Time and the map are still this long before more than the next hour loads, ms. */
 export const SETTLE_MS = 300;
 
@@ -92,10 +101,11 @@ function reachFor(t: number, sameView: boolean, metered: boolean): Reach {
 const sameValues = (a: readonly unknown[], b: readonly unknown[]): boolean =>
   a.length === b.length && a.every((value, i) => value === b[i]);
 
-/** Runs in every frame of the map. Begins after everything on the screen has loaded, and not after a failure. */
+/** Follow selections from the first frame. Only a complete map starts new reads. */
 export function lookAhead(): void {
+  /* A linked instant can be on a different day once the local clock arrives. */
+  if (isSavingData() || isMapMoving() || clockNow().lack?.state === 'loading') return stop();
   const t = mapHour();
-  if (isSavingData() || isMapMoving()) return stop();
   const { key: wanted, metered } = mapInputs();
   const screen = readMap();
   /* Leave pending neighbours available to the drag without starting more work until release. */
@@ -104,7 +114,7 @@ export function lookAhead(): void {
     else if (t !== hour) crossed ??= t;
     return;
   }
-  const isComplete = !isScreenLoading(screen) && !screen.some(hasFailed);
+  const isComplete = !isMapLoading(screen) && !screen.some(hasFailed);
   const values = isComplete ? screen.map(valueOf) : shown;
   trackView(wanted, t, values, metered);
   crossed = undefined;
@@ -132,17 +142,17 @@ function trackView(wanted: string, t: number, values: readonly unknown[], metere
     if (moved) {
       reach = reachFor(t, wanted === view, metered);
       previous = wanted === view ? hour : NaN;
+      /* A slow response counts as time at rest. Only a new selection restarts the clock. */
+      changedAt = performance.now();
+      clearTimeout(settleTimer);
+      settleTimer = setTimeout(() => isMapMoving() || S.scrub || render(), SETTLE_MS);
     }
     const keep = wanted === view && same ? inFlight : [];
     [view, hour, shown] = [wanted, t, values];
     /* Retire the previous pass even at the ends of the time bar, where walk can be empty. */
     viewFeed().ahead(() => null, ++pass);
-    changedAt = performance.now();
     done.clear();
     hasEnded = false;
-    clearTimeout(settleTimer);
-    /* a moving map draws again on its own */
-    settleTimer = setTimeout(() => isMapMoving() || S.scrub || render(), SETTLE_MS);
     /* what still loads for the hours around this one goes on */
     const around = hoursAround(t, step, dayStep, reach);
     inFlight = keep.filter(h => around.includes(h));
@@ -163,8 +173,9 @@ function stop(): void {
 export const openingReach = (settled: boolean, fits: boolean): Reach => (settled && fits ? COMPARISON : NEXT_REACH);
 
 function walk(t: number, metered: boolean, isSettled: boolean): void {
-  const most = metered ? AT_ONCE.metered : AT_ONCE.free;
   const mobile = metered && reach === COMPARISON;
+  /* Both opening choices can use the shared queue. Subsequent mobile steps get one slot. */
+  const most = metered && !mobile ? 1 : 2;
   const days = mobile
     ? openingReach(isSettled, viewFeed().canCompare || inFlight.some(h => barHour(h) === barHour(t))).days
     : reach.days;

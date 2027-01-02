@@ -25,7 +25,7 @@ it('distinguishes a pending launch file from a missing tile and rejects an overs
     );
   const client = new ForecastClient({ baseUrl: API, fetchImpl });
   const build = buildOf({ model: 'gfs', id: 'a/b', cycle: CYCLE, hours: [1] });
-  const tile = () => client.launchTile(build, 3, 5, new AbortController().signal);
+  const tile = () => client.launchTile(build, 3, 5, new AbortController().signal, { priority: 'foreground' });
   expect(await tile()).toBeUndefined();
   expect(await tile()).toBeNull();
   expect(await tile()).toBeNull();
@@ -149,6 +149,21 @@ it('checks an unsupported route once a minute and caches a missing tile across h
   expect(await load(248, 'f002')).toBeNull();
   expect(await load(247)).toEqual(launchResponse().rows);
   expect(fetchImpl).toHaveBeenCalledTimes(3);
+});
+
+it('allows a mobile comparison only with room for both neighbours and the foreground', () => {
+  const server = connectServer({ baseUrl: API, now: Date.now, memory: 2, fetchImpl: vi.fn() });
+  const { budget, cache } = server.tiles;
+  const wide = 4 * 1024 * 1024;
+  const used = budget.reserve('map', budget.limit - 3 * wide)!;
+  expect(server.canCompare).toBe(true);
+  expect(used.resize(used.bytes + 1)).toBe(true);
+  expect(server.canCompare).toBe(false);
+  used.release();
+  const large = cache.take('large', wide + 1, Infinity);
+  expect(server.canCompare).toBe(false);
+  cache.release(large);
+  server.dispose();
 });
 
 const PARTS = 60;
