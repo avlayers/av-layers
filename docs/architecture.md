@@ -22,8 +22,8 @@ ready, [av-wrf](https://github.com/avlayers/av-wrf) after each
 | --- | --- |
 | [batch](../apps/batch/README.md) | Builds, checks and publishes forecasts |
 | [api](../apps/api/README.md) | Serves forecasts over HTTP |
-| [preview](../apps/preview/README.md) | The web app in front (v1), with the launch pages |
-| [web](../apps/web/README.md) | The redesigned web app (v2), deployed with v1 until [the swap](swap.md) |
+| [preview](../apps/preview/README.md) | The earlier web app (v1) at `/v1/`, with the launch pages |
+| [web](../apps/web/README.md) | The web app (v2) at `/` since [the swap](swap.md) |
 | [mcp](../apps/mcp/README.md) | Forecast tools for AI assistants |
 | [tiles](../apps/tiles/README.md) | Satellite imagery for the maps |
 | [archive](../apps/archive/README.md) | Keeps forecasts after their builds expire |
