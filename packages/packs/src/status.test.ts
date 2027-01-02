@@ -104,4 +104,15 @@ describe('status', () => {
     expect(nextExpiry([{ ...empty('b', [0, 0, 1, 1]), builds: [{ ...held, held: false, throughMs: now + 5 }] }], now)).toBe(now + 5);
     expect(nextExpiry([{ ...empty('c', [0, 0, 1, 1]), builds: [{ ...held, throughMs: now - 1_800_000 }] }], now)).toBe(now + 1_800_000);
   });
+
+  it('wakes once when a held route cap ends before the rest of its forecast', () => {
+    const routeDays = { held: 1, total: 3, throughMs: now + 500 };
+    const builds = [
+      { ...held, routeDays },
+      { ...held, held: false, throughMs: held.throughMs + 100, routeDays: { ...routeDays, throughMs: now + 100 } }
+    ];
+    const packs = [{ ...whole('route', [0, 0, 1, 1]), builds }];
+    expect(nextExpiry(packs, now)).toBe(routeDays.throughMs);
+    expect(nextExpiry(packs, routeDays.throughMs)).toBe(held.throughMs + 1);
+  });
 });

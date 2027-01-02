@@ -18,7 +18,7 @@ import { PRESENTED_WAIT_MS, whenPresented } from '../platform/trace';
 
 export { launchPack, ROUTE_PACK, routePackBounds };
 
-export interface PackState { readonly status: PackStatus; readonly percent?: number; readonly route?: string }
+export interface PackState { readonly status: PackStatus; readonly percent?: number; readonly route?: string; readonly noRoute?: boolean }
 
 /** For the Settings button's mark and per-pack controls: open state, running progress (0–1), failure, whole flag, and per-pack states. */
 export const packsProgress = signal<number | null>(null), packsFailed = signal(false), packsHeld = signal(false);
@@ -62,7 +62,7 @@ function sameStates(a: ReadonlyMap<string, PackState>, b: ReadonlyMap<string, Pa
   if (a.size !== b.size) return false;
   for (const [id, entry] of b) {
     const prev = a.get(id);
-    if (!prev || prev.status !== entry.status || prev.percent !== entry.percent || prev.route !== entry.route) return false;
+    if (!prev || prev.status !== entry.status || prev.percent !== entry.percent || prev.route !== entry.route || prev.noRoute !== entry.noRoute) return false;
   }
   return true;
 }

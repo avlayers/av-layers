@@ -14,7 +14,9 @@ const Models = () => (
           <small>km</small>
         </b>
       );
-      return <Line key={run.model} sign={grid} title={run.name} of={[`${daysOf(run)} days`]} />;
+      return (
+        <Line key={run.model} sign={grid} title={run.name} of={[daysOf(run) === 1 ? '1 day' : `${daysOf(run)} days`]} />
+      );
     })}
     <Text of={ACCURACY.grid} />
   </>

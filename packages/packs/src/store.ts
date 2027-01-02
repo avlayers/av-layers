@@ -84,8 +84,10 @@ export interface Pack {
   readonly moved?: boolean;
   /** The box those stored runs fill, kept while `moved` is set. The next finished sync drops it. */
   readonly covered?: GeographicBounds;
-  /** Original polyline to shade while a moved route still serves the old forecast. */
+  /** Original polyline for coverage and offline profiles while the device still serves the old route. */
   readonly coveredLine?: readonly PackPoint[];
+  /** Exact point keys of the previous route, including midpoints and turnpoints shared with launches. */
+  readonly coveredPoints?: readonly string[];
   /** Set after a full sync. Moving the area or finding damaged terrain clears both whole and map. */
   readonly whole?: boolean;
   /** A checked sync missed a newly added point on a run that remains eligible as a fallback. */
@@ -153,6 +155,9 @@ export const assetKey = (url: string): string => url.replace(/(\/planet\/)\d{8}_
 export const REVALIDATE_HEADER = 'x-av-revalidate';
 /** The API's answer to a download, or a failure when the worker answered for it (a browser may not tell the worker a request was `no-store`). */
 export const fromApi = (response: Response): Response => { if (response.headers.has(MISS_HEADER)) throw new TypeError('Failed to fetch'); return response; };
+/** Geometry a download must still match when it writes the pack. */
+export const areaKey = ({ bounds, detail, line }: Pick<Pack, 'bounds' | 'detail' | 'line'>): string => JSON.stringify([bounds, detail, line]);
+
 /** Whether any held run on the pack was retained because its model was unavailable in the catalog. */
 export const packRetained = (pack: Pick<Pack, 'builds'>): boolean =>
   pack.builds.some(build => build.held && Boolean(build.retained));
@@ -234,7 +239,7 @@ export function packCoverage(
 /** Drops `covered` once the served run is the newest this pack holds, so a later refresh does not keep the pre-move box. */
 function releaseCovered(pack: Pack, served: ReadonlyMap<string, string>, now: number): Pack {
   if (!pack.covered || pack.moved || pack.builds.some(b => b.previous) || servesPrevious(pack, served, now)) return pack;
-  const { covered: _covered, coveredLine: _line, ...kept } = pack;
+  const { covered: _covered, coveredLine: _line, coveredPoints: _points, ...kept } = pack;
   return kept;
 }
 /** Empties every store: what the kill switch does, in the app and in the worker. */
@@ -545,7 +550,8 @@ export async function sweepPackStore(db: PackStore, storage: Pick<CacheStorage, 
     cursor = await cursor.continue([`${buildId}\u0000`, '', '', 0]);
   }
   for (const buildId of stored) if (!listed.has(buildId)) await db.delete('tiles', IDBKeyRange.bound([buildId, '', '', 0], [`${buildId}\u0000`, '', '', 0], false, true));
-  const activePoints = new Set(packs.flatMap(pack => (pack.points ?? []).map(pointKey)));
+  // Keep the previous route's keys out of download planning until releaseCovered drops them.
+  const activePoints = new Set(packs.flatMap(pack => [...(pack.coveredPoints ?? []), ...(pack.points ?? []).map(pointKey)]));
   const stalePoints: IDBKeyRange[] = [];
   for (let cursor = await db.transaction('points').store.openKeyCursor(); cursor;) {
     const [buildId, route, ptKey] = cursor.key;

@@ -8,40 +8,41 @@ account. The earlier app, v1, stays at [/v1/](https://www.windmark.app/v1/).
 
 | [Explore the map](https://www.windmark.app/?lat=-44.7&lon=169.2&z=9.5) | [Check a launch](https://www.windmark.app/?lat=-44.7155&lon=169.2180&z=9.5&site=-44.62020,169.21800) |
 |---|---|
-| ![Dry top and surface wind around Wānaka with the Clock below](docs/img/map.webp) | ![Mt Maude launch card showing wind, gust, lift and a Windgram button](docs/img/launch.webp) |
+| ![Top of lift and wind around Wānaka, with seven days in the bar below](docs/img/map.webp) | ![Mt Maude launch pane with verdict, wind and gusts, wind aloft and the hours of the day](docs/img/launch.webp) |
 
-Wānaka and Mt Maude, New Zealand, 22 Dec 2026 at 14:00 local. Map ©
+Wānaka and Mt Maude, New Zealand, 3 Jan 2027 at 14:00 local. Map ©
 [OpenStreetMap contributors](https://www.openstreetmap.org/copyright),
 OpenMapTiles and OpenFreeMap. Terrain from [Mapterhorn](https://mapterhorn.com/attribution).
 Launches from [ParaglidingEarth](https://www.paragliding.earth/) and OpenStreetMap. [Credits](THIRD_PARTY_NOTICES.txt).
 
-In v1:
+- **Pick a day** in the bar at the bottom and drag its hours. **Play** runs through them.
+- **Tap a launch** for its verdict, wind, gusts and lift. **⌃** opens the Windgram, Meteogram,
+  Sounding, Models, Runs and Info. **Glide** and **Route** start from there too.
+- **The map** shows the Top of lift and the wind. Swipe the legend for the next layer, or open
+  **Layers** for all of them and airspace. The slider on the left sets the wind altitude; tap
+  below it for **AGL** or **MSL**, which sets every height in the app. The ring at the centre
+  (the pointer on a computer) reads the layer, the wind and the ground height there.
+- **Plan a route** with the Route planner: turnpoints, the time at each, the wind on every leg,
+  and XC tasks from a launch. **Share** sends a link, a pickup page for the driver, or the place
+  in a maps app; **Export** puts the task on an instrument.
+- **3D** flies the day above a place, or the route.
 
-- **Pick a day** on the Clock and drag its hours under the needle. **Now** goes back.
-- **Tap a launch or any point** for wind, gusts, climb and hazards. **Windgram** shows its
-  whole day, and **⋯ → Models** compares forecasts.
-- **Tap the selected Field** for its key. **Layers** has more Fields and airspace, and the wind
-  height is on the right.
-- **Plan a route** with turnpoints, a speed and a start time. **Download or share** gives a link
-  or a task file.
-
-**Settings → Help** names every mark on the screen.
+**Settings → Guide** names every sign and line.
 
 ### Before losing signal
 
-Offline areas are in v1. On iPhone, add it to the Home Screen and open it from there first.
+On iPhone, add it to the Home Screen and open it from there first.
 
-1. Open **Settings → Offline areas**, frame the area, tap **Download** and wait for the check
-   mark.
-2. In the list, set the hour, open the area and look for **Ready** beside each model of a
-   Windgram you need; a model left blank has no forecast at that hour. **Add point** adds a
-   place inside the area.
+- **Save** a launch (☆): its area downloads, and its Info page shows **Download** or **Offline**.
+- Turn on **Offline** in a route's Export.
+- **Settings → Offline areas → Add**: frame the area, tap ⤓ and wait until the ring gives way
+  to **Update**.
 
-Recent saved launches, and the one route with **Offline** on, download by themselves on Wi-Fi.
-If the list shows **Manual**, start them there. **Retained** marks an older run, kept because
-its model was unavailable.
+They update by themselves as set under **Auto update** in Offline areas (**Manual**: tap
+**Update**). A clock beside an area's time marks an older run: expired, or kept because its
+model was unavailable.
 
-Satellite, Ridge, route suggestions and Wave cross-sections need a connection.
+Satellite, Ridge, XC tasks and Wave cross-sections need a connection.
 
 ### Reports and privacy
 

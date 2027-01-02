@@ -19,10 +19,10 @@ import { createPack, deletePack, syncPack, type PackDownloadDeps } from './downl
 import { createEstimator } from './estimate';
 import { routePackBounds } from './ids';
 import { heldFrames, servedRuns } from './inventory';
-import { hasValidRoutePack, ROUTE_STORED_RATIO, routePackUrls } from './route';
+import { hasValidRoutePack, packRouteDays, ROUTE_STORED_RATIO, routePackUrls } from './route';
 import { covering, packStatus } from './status';
 import { createPacks } from './session';
-import { ASSET_CACHE, buildCache, heldBuilds, openPackStore, PackQuotaError, packCoverage, packRetained, packWhole, servedBuilds, storedTiles, type PackStore } from './store';
+import { ASSET_CACHE, buildCache, heldBuilds, heldPointKeys, openPackStore, PackQuotaError, packCoverage, packRetained, packWhole, pointKey, servedBuilds, storedTiles, type PackStore } from './store';
 
 
 const network = createPackNetwork(VECTOR_TILEJSON_URL);
@@ -159,7 +159,17 @@ it('a required route block evicted from two downloads leaves both stopped when t
   expect(packWhole(await syncPack(env, peer.id, live), '', NOW)).toBe(true);
 });
 
-it.each(['waiting', 'absent', 'edited twice'])('ties a moved route to the box served until every area catches up (%s)', async scenario => {
+it('uses the tightest live route limit, excluding days held only for the previous line', () => {
+  const fresh = { model: 'gfs', buildId: A, held: true, cycle: '2026-10-30', throughMs: NOW + 9_000,
+    routeDays: { total: 4, held: 1, throughMs: NOW + 5_000 } };
+  const older = { ...fresh, model: 'icon', buildId: B, routeDays: { total: 4, held: 2, throughMs: NOW } };
+  expect(packRouteDays({ builds: [fresh, older] }, NOW)).toEqual({ total: 4, held: 0 });
+  expect(packRouteDays({ builds: [fresh, { ...older, previous: true }] }, NOW)).toEqual(fresh.routeDays);
+  expect(packRouteDays({ builds: [fresh], moved: true }, NOW)).toBeUndefined();
+  expect(packRouteDays({ builds: [fresh] }, NOW, new Map([['gfs', B]]))).toBeUndefined();
+});
+
+it.each(['waiting', 'absent', 'edited twice', 'rollback'])('ties a moved route to the box served until every area catches up (%s)', async scenario => {
   let noLayout = scenario === 'absent', unavailable = false;
   const down = network({ buildId: B, catalog: [{ model: 'gfs', available: false }] });
   const original = [{ lat: 45.2, lon: 6.2 }, { lat: 45.8, lon: 6.8 }];
@@ -170,8 +180,9 @@ it.each(['waiting', 'absent', 'edited twice'])('ties a moved route to the box se
   const newer = network({ buildId: B, cycle: '2026-10-30T06:00:00.000Z', area, status: url => noLayout && url.endsWith('/data-layout') ? 404 : undefined });
   let now = NOW;
   const caches = cacheStorage();
+  let rollback: ReturnType<typeof network> | undefined;
   const packs = createPacks({ api: API, origin: 'https://app.test', airspaceTag: '', caches, settings: NO_SETTINGS, now: () => now,
-    fetch: (input, init) => (unavailable ? down : now === NOW || String(input).includes(A) ? old : newer).fetchImpl(input, init) });
+    fetch: (input, init) => (rollback ?? (unavailable ? down : now === NOW || String(input).includes(A) ? old : newer)).fetchImpl(input, init) });
   try {
     const saved = { launches: [], recent: [], route: original };
     if (!noLayout) await packs.add({ id: 'alps', name: 'Alps', bounds: BOUNDS });
@@ -192,6 +203,9 @@ it.each(['waiting', 'absent', 'edited twice'])('ties a moved route to the box se
     expect(covering(state, requested, null, now, served, true, '')).toBeNull();
     expect(packCoverage(route(), served, now)).toEqual(before.bounds);
     expect(route().coveredLine).toEqual(original);
+    const oldProfiles = () => heldPointKeys(db.transaction('points').store, A);
+    const kept = await oldProfiles();
+    for (const point of before.points!) expect(kept.has(pointKey(point))).toBe(true);
     expect(await cache.match(oldTerrain)).toBeDefined();
     if (noLayout) {
       expect(route()).toMatchObject({ moved: true, whole: false, syncedAt: before.syncedAt });
@@ -199,6 +213,15 @@ it.each(['waiting', 'absent', 'edited twice'])('ties a moved route to the box se
       noLayout = false;
     } else expect(route().builds.some(build => build.buildId === B && build.held)).toBe(true);
 
+    if (scenario === 'rollback') {
+      const back = { model: 'gfs', available: true, latestBuildId: A, rolledBackFrom: [B], activation: [1, 2] };
+      rollback = network({ buildId: A, area, catalog: [back], status: url => url.includes('/sample?') ? 404 : undefined });
+      await packs.sync(next, true, 'route');
+      expect(route()).toMatchObject({ moved: true, whole: false, coveredLine: original });
+      expect(packCoverage(route(), served, now)).toEqual(before.bounds);
+      expect(await oldProfiles()).toEqual(kept);
+      rollback = network({ buildId: A, area, catalog: [back] });
+    }
     if (scenario === 'edited twice') {
       unavailable = true;
       await packs.sync({ ...saved, route: [{ lat: 30, lon: 10 }, { lat: 31, lon: 11 }] }, true, 'route');
@@ -212,12 +235,72 @@ it.each(['waiting', 'absent', 'edited twice'])('ties a moved route to the box se
     }
     await packs.sync(next, true);
     const current = servedBuilds(packs.state().packs, now);
-    expect(current.get('gfs')).toBe(B);
+    expect(current.get('gfs')).toBe(rollback ? A : B);
     expect(packCoverage(route(), current, now)).toEqual(requested);
     expect(route().coveredLine).toBeUndefined();
+    expect(route().coveredPoints).toBeUndefined();
+    expect(await oldProfiles()).toEqual(new Set(rollback ? route().points!.map(pointKey) : []));
     expect(await cache.match(oldTerrain)).toBeUndefined();
     expect(packWhole(route(), '', now, current)).toBe(true);
     expect(covering(packs.state(), requested, null, now, current, true, '')).toEqual({ status: 'whole' });
+  } finally { packs.dispose(); }
+});
+
+it.each(['profile', 'map', 'route'])('retains the previous route profiles until a same-run edit finishes (%s failure)', async fault => {
+  const original = [{ lat: 45.2, lon: 6.2 }, { lat: 46.95, lon: 7.95 }];
+  const next = { launches: [], recent: [], route: [{ lat: 38.2, lon: -76.2 }, { lat: 38.21, lon: -76.25 }] };
+  let fail = false, now = NOW;
+  const net = network({ buildId: A, area: { bounds: BOUNDS, detail: [BOUNDS] },
+    status: url => fail && (fault === 'profile' ? url.includes('/sample?') : fault === 'route' ? url.includes('/route-pack') : url === VECTOR_TILEJSON_URL) ? 404 : undefined });
+  const caches = cacheStorage();
+  const zoom = async () => (await (await (await caches.open(ASSET_CACHE)).match(VECTOR_TILEJSON_URL))!.json()).maxzoom;
+  const packs = createPacks({ ...deps(net.fetchImpl, caches), now: () => now, store: async () => db, settings: NO_SETTINGS });
+  const keys = () => heldPointKeys(db.transaction('points').store, A);
+  try {
+    await packs.sync({ ...next, route: original }, true);
+    const before = packs.state().packs[0]!;
+    const saved = await keys();
+    const midpoint = { lat: 46.075, lon: 7.075 };
+    expect(await zoom()).toBe(12);
+    expect(saved.has(pointKey(midpoint))).toBe(true);
+    now += 10_000;
+    await packs.retitle(next);
+    expect(await keys()).toEqual(saved);
+    expect(packs.state().packs[0]!.points).toEqual(next.route);
+
+    fail = true;
+    if (fault === 'map') await (await caches.open(ASSET_CACHE)).delete(VECTOR_TILEJSON_URL);
+    await packs.sync(next, true);
+    const pending = packs.state().packs[0]!;
+    expect(pending).toMatchObject({ whole: false, coveredLine: original, moved: true, syncedAt: before.syncedAt });
+    expect(new Set(pending.coveredPoints)).toEqual(saved);
+    expect(pending.builds[0]!.missing?.route).toBeUndefined();
+    if (fault !== 'map') expect(await zoom()).toBe(12);
+    const kept = await keys();
+    for (const key of saved) expect(kept.has(key)).toBe(true);
+    await expectColdRead(caches, manifestOf(A), midpoint);
+
+    fail = false;
+    await packs.sync(next, true);
+    expect(packs.state().packs[0]!.whole).toBe(true);
+    expect(await zoom()).toBe(13);
+    expect(await keys()).toEqual(new Set(next.route.map(pointKey)));
+    await packs.retitle({ ...next, route: null });
+    expect(await db.count('points')).toBe(0);
+  } finally { packs.dispose(); }
+});
+
+it('retains an extra turnpoint stored when a recent launch shared the first point', async () => {
+  const line = Array.from({ length: 13 }, (_, i) => ({ lat: 45.2 + i * .05, lon: 6.2 + i * .05 }));
+  const net = network({ buildId: A, area: { bounds: BOUNDS, detail: [BOUNDS] } });
+  const packs = createPacks({ ...deps(net.fetchImpl), store: async () => db, settings: NO_SETTINGS });
+  try {
+    await packs.sync({ launches: [], recent: [line[0]!], route: line }, true);
+    const keys = () => heldPointKeys(db.transaction('points').store, A);
+    const saved = await keys();
+    expect(saved.size).toBe(13);
+    await packs.retitle({ launches: [], recent: [], route: line.slice(0, 2) });
+    expect(await keys()).toEqual(saved);
   } finally { packs.dispose(); }
 });
 
