@@ -26,7 +26,7 @@
     "@av/ui": "workspace:*",
     "@av/versions": "workspace:*",
     "maplibre-gl": "6.16.0",
-    "preact": "10.29.8",
+    "preact": "11.3.0",
     "uqr": "0.1.3"
   },
   "devDependencies": {
