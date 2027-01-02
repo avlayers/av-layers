@@ -62,6 +62,13 @@ function blend(a: number | null, b: number | null, t: number): number | null {
   return t < 0.5 ? a : b;
 }
 
+function blendWind(a: Route3DSample['groundWind'], b: Route3DSample['groundWind'], t: number) {
+  // At a station a malformed neighbour must not contaminate the known vector via 0 × NaN.
+  if (t === 0) return a;
+  if (a && b) return [mix(a[0], b[0], t), mix(a[1], b[1], t)] as const;
+  return t < 0.5 ? a : b;
+}
+
 const STILL = [0, 0] as const;
 
 function lerpAngleDeg(a: number, b: number, t: number): number {
@@ -104,12 +111,7 @@ export function interpolateSample(samples: readonly Route3DSample[], metres: num
 
   const windAtAlt =
     a.windAtAlt || b.windAtAlt
-      ? (altM: number): readonly [number, number] | null => {
-          const wa = sampleWindAtAltitude(a, altM);
-          const wb = sampleWindAtAltitude(b, altM);
-          if (wa && wb) return [mix(wa[0], wb[0], t), mix(wa[1], wb[1], t)];
-          return t < 0.5 ? wa : wb;
-        }
+      ? (altM: number) => blendWind(sampleWindAtAltitude(a, altM), sampleWindAtAltitude(b, altM), t) ?? null
       : null;
 
   return {
@@ -128,7 +130,7 @@ export function interpolateSample(samples: readonly Route3DSample[], metres: num
     windU: blend(a.windU, b.windU, t),
     windV: blend(a.windV, b.windV, t),
     waveW: mix(a.waveW, b.waveW, t),
-    groundWind: a.groundWind && b.groundWind ? [mix(a.groundWind[0], b.groundWind[0], t), mix(a.groundWind[1], b.groundWind[1], t)] : (t < 0.5 ? a : b).groundWind,
+    groundWind: blendWind(a.groundWind, b.groundWind, t),
     gustMps: blend(a.gustMps ?? null, b.gustMps ?? null, t),
     cloudLow: blend(a.cloudLow, b.cloudLow, t),
     cloudMid: blend(a.cloudMid, b.cloudMid, t),

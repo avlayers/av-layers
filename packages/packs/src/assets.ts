@@ -1,11 +1,12 @@
 import type { GeographicBounds } from '@av/contracts/geometry';
-import { GLYPHS_URL, SPRITE_URL, DEM_PACK_ZOOM, DEM_TILES } from './sources';
+import { GLYPHS_URL, SPRITE_URL, DEM_PACK_ZOOM, DEM_TILES, SEA_HEADER, seaQuarter } from './sources';
+import { decodeTerrarium } from '@av/client/terrain';
 import { hasSiteTile } from '@av/client/site-inventory';
 import { SITE_ZOOM, siteTileKey } from '@av/client/sites';
 import { SITE_TILES } from '@av/client/site-version';
 import { tileKey as airspaceTileKey, TILE_ZOOM as AIRSPACE_ZOOM } from '@av/contracts/airspace';
 import { LAUNCH_ZOOM } from '@av/contracts/launch-file';
-import { assetKey } from './store';
+import { assetKey, quota } from './store';
 
 /** Basemap vector tiles stop here in a pack; the map overzooms them. Zoom 14 would triple the tile count. */
 const PACK_VECTOR_MAX_ZOOM = 13;
@@ -22,7 +23,7 @@ const GLYPH_BYTES = 45_000, SPRITE_BYTES = 40_000;
 const SPRITE_SUFFIXES = ['.json', '.png', '@2x.json', '@2x.png'] as const;
 
 /** Web Mercator tiles of `zoom` that touch `bounds`, `margin` tiles wider on each side. A box across the antimeridian wraps. */
-function tilesIn(bounds: GeographicBounds, zoom: number, margin = 0): Array<[z: number, x: number, y: number]> {
+export function tilesIn(bounds: GeographicBounds, zoom: number, margin = 0): Array<[z: number, x: number, y: number]> {
   const [west, south, east, north] = bounds, size = 2 ** zoom, tiles: Array<[number, number, number]> = [];
   const tile = (fraction: number) => Math.min(size - 1, Math.max(0, Math.floor(fraction * size)));
   const row = (lat: number) => tile((1 - Math.asinh(Math.tan(Math.max(-85.0511, Math.min(85.0511, lat)) * Math.PI / 180)) / Math.PI) / 2);
@@ -53,8 +54,38 @@ export const vectorMaxZoom = (bounds: GeographicBounds): number => vectorTiles(b
  * the view's edge. A coarse tile already reaches far past it, and a margin there is most of a hemisphere.
  */
 const TERRAIN_MARGIN_ZOOM = 9;
-export const terrainUrls = (bounds: GeographicBounds) => Array.from({ length: DEM_PACK_ZOOM + 1 },
-  (_, zoom) => tilesIn(bounds, zoom, zoom < TERRAIN_MARGIN_ZOOM ? 0 : 1)).flat().map(tile => fill(DEM_TILES[0]!, tile));
+const terrainTiles = (bounds: GeographicBounds, interior: boolean) => Array.from({ length: DEM_PACK_ZOOM + 1 },
+  (_, zoom) => interior && zoom < 2 ? [] : tilesIn(bounds, zoom, interior || zoom < TERRAIN_MARGIN_ZOOM ? 0 : 1)).flat();
+export const terrainUrls = (bounds: GeographicBounds, interior = false) => terrainTiles(bounds, interior).map(tile => fill(DEM_TILES[0]!, tile));
+
+/**
+ * Long routes and wide maps also read coarser levels. Check the saved box (excluding margins) from
+ * the terrain reader's z2 floor up. A sparse child needs sea throughout its quarter of the parent.
+ */
+export async function verifyTerrain(bounds: GeographicBounds, cache: Cache, absent: ReadonlySet<string>,
+  stored: Set<string>, damaged: Set<string>, signal: AbortSignal) {
+  let last: string | undefined, heights: Int16Array | null = null;
+  for (const tile of terrainTiles(bounds, true)) {
+    const url = fill(DEM_TILES[0]!, tile);
+    if (!absent.has(url)) continue;
+    const [z, x, y] = tile, parent = fill(DEM_TILES[0]!, [z - 1, x >> 1, y >> 1]);
+    if (z > 2 && !absent.has(parent) && parent !== last) {
+      const held = await cache.match(parent, { ignoreVary: true });
+      heights = held ? await decodeTerrarium(await held.blob()) : null;
+      last = parent;
+    }
+    // A sparse parent was checked first. Persist its missing children too so offline readers can climb to it.
+    const sea = z > 2 && (absent.has(parent) ? !damaged.has(parent) : seaQuarter(heights, x, y));
+    signal.throwIfAborted();
+    if (sea && stored.has(url)) continue;
+    damaged.add(url);
+    if (sea) {
+      await cache.put(url, new Response(null, { status: 204, headers: { [SEA_HEADER]: '1' } })).catch(quota);
+      stored.add(url);
+      damaged.delete(url);
+    } else if (stored.has(url)) await cache.delete(url);
+  }
+}
 
 /** What the app that stores the packs serves beside the API. */
 export interface PackSite {
@@ -78,6 +109,11 @@ const glyphUrls = (): string[] =>
   FONT_STACKS.flatMap(stack => GLYPH_RANGES.map(range => GLYPHS_URL.replace('{fontstack}', encodeURIComponent(stack)).replace('{range}', range)));
 const spriteUrls = (): string[] => SPRITE_SUFFIXES.map(suffix => `${SPRITE_URL}${suffix}`);
 
+// Released tiles.json files are nonempty. An invalid index must never turn missing airspace into an empty sky.
+export const parseAirspaceIndex = (keys: unknown) =>
+  Array.isArray(keys) && keys.length && keys.every(key => Number.isInteger(key) && key >= 0 && key < 4 ** AIRSPACE_ZOOM)
+    ? new Set<number>(keys) : undefined;
+
 /** Local cache context used to dedupe already-stored static assets without network calls. */
 export interface AssetEstimateOptions {
   /** Normalized keys (`assetKey(url)`) already present in `ASSET_CACHE`. */
@@ -93,21 +129,10 @@ export interface AssetEstimateOptions {
  * fonts, and sprites), subtracting any asset already in `cached`.
  */
 export function estimateAssetBytes(bounds: GeographicBounds, site: PackSite, { cached, vectorTemplate, airspaceTiles }: AssetEstimateOptions): number {
-  const index = airspaceIndexUrl(site);
-  const uncached = (url: string | null): boolean => !cached || !url || !cached.has(assetKey(url));
   let bytes = 0;
-  for (const tile of vectorTiles(bounds)) {
-    if (uncached(vectorTemplate ? fill(vectorTemplate, tile) : null)) bytes += VECTOR_TILE_BYTES;
+  for (const asset of packAssets(bounds, vectorTemplate ?? '', site, airspaceTiles)) {
+    if (!asset.url || !cached?.has(assetKey(asset.url))) bytes += asset.bytes;
   }
-  for (const url of terrainUrls(bounds)) if (uncached(url)) bytes += TERRAIN_TILE_BYTES;
-  for (const key of siteKeys(bounds)) {
-    if (uncached(siteUrl(site.origin, key))) bytes += SITE_TILE_BYTES;
-  }
-  if (uncached(siteUrl(site.origin, 'index'))) bytes += SITE_INDEX_BYTES;
-  for (const tile of airspaceTileList(bounds, site, airspaceTiles)) if (uncached(zoneUrl(site, tile))) bytes += AIRSPACE_TILE_BYTES;
-  if (index && uncached(index)) bytes += AIRSPACE_INDEX_BYTES;
-  for (const url of glyphUrls()) if (uncached(url)) bytes += GLYPH_BYTES;
-  for (const url of spriteUrls()) if (uncached(url)) bytes += SPRITE_BYTES;
   return bytes;
 }
 
@@ -115,6 +140,8 @@ export function estimateAssetBytes(bounds: GeographicBounds, site: PackSite, { c
 export interface PackAsset {
   readonly url: string;
   readonly required: boolean;
+  readonly bytes: number;
+  readonly airspace?: boolean;
 }
 
 /** The airspace tile index URL, or null when the app carries no airspace release. */
@@ -126,18 +153,17 @@ export const airspaceIndexUrl = ({ origin, airspaceTag }: PackSite): string | nu
  * When `airspaceTiles` is given, only airspace tiles listed in `tiles.json` are included.
  */
 export function packAssets(bounds: GeographicBounds, vectorTemplate: string, site: PackSite, airspaceTiles?: ReadonlySet<number>): PackAsset[] {
-  const required = (url: string) => ({ url, required: true });
-  const optional = (url: string) => ({ url, required: false });
+  const asset = (url: string, bytes: number, required = true, airspace = false) => ({ url, bytes, required, airspace });
   const index = airspaceIndexUrl(site);
   return [
-    ...vectorTiles(bounds).map(tile => optional(fill(vectorTemplate, tile))),
-    ...terrainUrls(bounds).map(optional),
-    ...siteKeys(bounds).map(key => required(siteUrl(site.origin, key))),
-    required(siteUrl(site.origin, 'index')),
-    ...airspaceTileList(bounds, site, airspaceTiles).map(tile => required(zoneUrl(site, tile))),
-    ...(index ? [required(index)] : []),
-    ...glyphUrls().map(optional),
-    ...spriteUrls().map(required)
+    ...vectorTiles(bounds).map(tile => asset(fill(vectorTemplate, tile), VECTOR_TILE_BYTES, false)),
+    ...terrainUrls(bounds).map(url => asset(url, TERRAIN_TILE_BYTES, false)),
+    ...siteKeys(bounds).map(key => asset(siteUrl(site.origin, key), SITE_TILE_BYTES)),
+    asset(siteUrl(site.origin, 'index'), SITE_INDEX_BYTES),
+    ...airspaceTileList(bounds, site, airspaceTiles).map(tile => asset(zoneUrl(site, tile), AIRSPACE_TILE_BYTES, true, true)),
+    ...(index ? [asset(index, AIRSPACE_INDEX_BYTES)] : []),
+    ...glyphUrls().map(url => asset(url, GLYPH_BYTES, false)),
+    ...spriteUrls().map(url => asset(url, SPRITE_BYTES))
   ];
 }
 

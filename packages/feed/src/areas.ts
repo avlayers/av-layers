@@ -18,8 +18,8 @@ export interface SavedArea {
   readonly status: AreaStatus;
   /** Share of the running download, 0 to 1. Null unless active. */
   readonly progress: number | null;
-  /** The box whose stored run the device draws for a model, the old box while a moved area refills. Null without a serving worker. */
-  heldFor(model: string | null): { readonly box: Box } | null;
+  /** The box served for a model, with the previous extent when a route has moved. Null without a serving worker. */
+  heldFor(model: string | null): { readonly box: Box; readonly previous?: Extent } | null;
   /** Time of the newest held forecast, epoch ms, and its last held hour. Null while nothing is held. */
   readonly made: number | null;
   readonly until: number | null;
@@ -86,15 +86,15 @@ export const BESIDE = 95;
 const beside = (at: Pos, line: readonly Pos[]): number =>
   Math.min(...line.slice(1).map((to, i) => nearestOn(line[i]!, to, at).off));
 const inBox = ([x0, y0, x1, y1]: Box, [x, y]: Pos): boolean => x >= x0 && x <= x1 && y >= y0 && y <= y1;
-/** The box whose forecast of a model the device holds for a moment: from a day before the forecast to its last hour. */
-export function heldAt(area: SavedArea, model: string | null, ms: number): Box | null {
+/** The forecast the device holds for this hour, with the route it covers. */
+export function heldAt(area: SavedArea, model: string | null, ms: number) {
   const { made, until } = area;
   if (made === null || until === null || ms < made - DAY_MS || ms >= until) return null;
-  return area.heldFor(model)?.box ?? null;
+  const held = area.heldFor(model);
+  return held && { box: held.box, extent: held.previous ?? area.extent };
 }
 /** Whether the device holds the forecast of a model at a place and a moment: inside the held box, and beside a route's line. @internal `@av/sample` reads it. */
 export function reaches(area: SavedArea, model: string | null, at: Pos, ms: number): boolean {
-  const box = heldAt(area, model, ms);
-  const { extent } = area;
-  return !!box && inBox(box, at) && ('box' in extent || beside(at, extent.line) < BESIDE);
+  const held = heldAt(area, model, ms);
+  return !!held && inBox(held.box, at) && ('box' in held.extent || beside(at, held.extent.line) < BESIDE);
 }

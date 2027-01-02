@@ -274,18 +274,57 @@ describe('windLabel', () => {
 });
 
 describe('buildRouteWindArrows', () => {
+  const toLocal = (_lat: number, lon: number, altM: number) => new THREE.Vector3(lon, altM, 0);
+  const format = data([]).format;
+  const positions = (group: THREE.Group) => {
+    const at = (group.children.find(child => child instanceof THREE.Mesh) as THREE.Mesh).geometry.getAttribute('position');
+    return Array.from({ length: at.count / 18 }, (_, i) => [at.getX(i * 18), at.getY(i * 18)]);
+  };
+
   /** Ground positions of the arrows of a 40 km route whose stations stand at `eastOf(metres)`. */
   const arrowsAt = (eastOf: (metres: number) => number) => {
     const samples = [0, 20_000, 40_000].map(metres => ({ ...known, metres, lon: eastOf(metres), groundWind: [0.5, 0] as const }));
-    const { group } = buildRouteWindArrows(samples, [], 40_000, (_lat, lon, altM) => new THREE.Vector3(lon, altM, 0), data([]).format);
-    const at = (group.children.find(child => child instanceof THREE.Mesh) as THREE.Mesh).geometry.getAttribute('position');
-    return Array.from({ length: at.count / 18 }, (_, i) => [at.getX(i * 18), at.getY(i * 18)]);
+    return positions(buildRouteWindArrows(samples, [], 40_000, toLocal, format, []).group);
   };
 
   it('draws a light ground wind near the ground, once at a place the route passes twice', () => {
     const y = known.groundM + 80;
     expect(arrowsAt(metres => metres)).toEqual([[10_000, y], [20_000, y], [30_000, y]]);
     expect(arrowsAt(metres => Math.min(metres, 40_000 - metres))).toEqual([[10_000, y], [20_000, y]]);
+  });
+
+  it('shows the available levels at climbs all the way to the last leg', () => {
+    const climbs = Array.from({ length: 33 }, (_, i) => sample(2500 + i * 5000));
+    const samples = [0, 165_000].map(metres => ({
+      ...known, metres, lon: metres, windAtAlt: (z: number) => z < 1800 ? [5, 0] as const : null
+    }));
+    const { group } = buildRouteWindArrows(samples, [], 165_000, toLocal, format, climbs);
+    expect(positions(group)).toEqual(climbs.flatMap(({ metres }) => [[metres, 1020], [metres, 1440]]));
+  });
+
+  it('spreads a bounded number of masts over hundreds of short climbs', () => {
+    const climbs = Array.from({ length: 500 }, (_, i) => sample(i * 1000));
+    const samples = [0, 500_000].map(metres => ({ ...known, metres, lon: metres, groundWind: [3, 0] as const }));
+    const { group } = buildRouteWindArrows(samples, [], 500_000, toLocal, format, climbs);
+    const arrows = positions(group);
+    expect(arrows.length).toBeLessThanOrEqual(65);
+    expect(arrows.at(-1)![0]).toBeGreaterThan(490_000);
+  });
+
+  it('leaves out the mast where the only wind is at the wing', () => {
+    const samples = [0, 40_000].map(metres => ({ ...known, metres, lon: metres, windAtAlt: () => null }));
+    const { group } = buildRouteWindArrows(samples, [], 40_000, toLocal, format, [sample(15_000)]);
+    expect(group.children).toHaveLength(0);
+  });
+
+  const gaps = [{ wind: null }, { wind: [0, 0] }, { wind: [NaN, 2] }, { wind: [Infinity, 1] }] as const;
+  it.each(gaps)('keeps nearby readings when a climb has unusable wind $wind', ({ wind }) => {
+    const samples = [0, 8000, 10_000, 18_000, 20_000, 30_000, 40_000].map(metres => ({
+      ...known, metres, lon: metres,
+      groundWind: metres === 8000 || metres === 18_000 ? wind : [3, 0] as const
+    }));
+    const { group } = buildRouteWindArrows(samples, [], 40_000, toLocal, format, [sample(8000), sample(18_000)]);
+    expect(positions(group).map(([x]) => x)).toEqual([10_000, 20_000, 30_000]);
   });
 });
 

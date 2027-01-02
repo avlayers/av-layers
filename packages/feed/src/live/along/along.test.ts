@@ -1,12 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import {
-  routePackReads,
-  routePackValues,
-  routeSampleValues,
-  type ApiClient,
-  type PinnedBuild,
-  type PointFrame
-} from '@av/client';
+import { routePackReads, routePackValues, type ApiClient, type PinnedBuild, type PointFrame } from '@av/client';
 import type { Grid } from '@av/contracts/geometry';
 import { STATUS_VALID, SUPPORT_OVERDEVELOPED } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
@@ -19,7 +12,9 @@ import {
   type RoutePack
 } from '@av/contracts/route-pack';
 import { latLon, xy, type LatLon, type Pos } from '@av/pilot';
-import { read } from '@av/air';
+import { read, windAt } from '@av/air';
+import { routeProfiles, pointKey } from '@av/packs/ids';
+import { NoResponse } from '../network.ts';
 import { starReasonCode } from '@av/soaring';
 import { until } from '../../../test/until.ts';
 import { buildOf, CYCLE, firstHours, frameOf, HOUR, NO_STORAGE, NOW } from '../../../test/served.ts';
@@ -32,7 +27,7 @@ import {
   MISSING_WRAP_DONOR,
   nativeWrapPack,
   wrapBuild,
-  type WrapDonor
+  expectWrapAgreement
 } from '../../../test/wrap.ts';
 import { clockAt } from '../../clock.ts';
 import { blank, lackOf, LOADING, valueOf } from '../../reading.ts';
@@ -98,6 +93,7 @@ function packOf({ manifest }: PinnedBuild, block: readonly [number, number], day
 }
 interface Server {
   readonly builds?: readonly PinnedBuild[];
+  readonly held?: ReadonlySet<string>;
   readonly weather?: Weather;
   readonly frames?: (build: PinnedBuild, ids: readonly string[]) => Promise<readonly PointFrame[]>;
   readonly pack?: ApiClient['routePack'];
@@ -106,6 +102,7 @@ const framesOf = async (_: PinnedBuild, ids: readonly string[]): Promise<readonl
   ids.map(id => frameOf(id));
 function serve({
   builds = [BUILD],
+  held,
   weather = () => ({}),
   frames = framesOf,
   pack = async (build, block, day) => packOf(build, block, day, weather)
@@ -119,28 +116,73 @@ function serve({
       })),
     latest: async (model: string) => builds.find(({ manifest }) => manifest.model === model),
     isWithdrawn: () => false,
-    profile: async (build: PinnedBuild, asked: { readonly frames: readonly string[] }) => ({
-      frames: await frames(build, asked.frames)
-    }),
+    profile: async (build: PinnedBuild, asked: LatLon & { readonly frames: readonly string[] }) => {
+      if (held && !held.has(pointKey(asked))) throw new NoResponse('Not on the phone');
+      return { frames: await frames(build, asked.frames) };
+    },
     routePack
   } as unknown as ApiClient;
-  const requests = new RequestCache();
+  const requests = new RequestCache(() => !held);
   const runs = createRuns(api, requests, () => NOW, NO_STORAGE);
   const clockOf = () => CLOCK;
   const weeks = createWeeks({ requests, runs, dayOf: createDays(api, requests, runs.leaveOut), clockOf });
-  const along = createAlong({ weeks, runs, packs: createPacks(api, requests), clockOf });
+  const along = createAlong({
+    weeks,
+    runs,
+    packs: createPacks(api, requests),
+    clockOf,
+    isOnline: () => !held || !!builds[0]?.fromDevice
+  });
   return { along: (line = LINE, ms = NOON, onlyDay = false) => along(line, BEST, ms, onlyDay), routePack };
 }
 /** The result once everything has loaded. */
-const settled = (ask: ReturnType<typeof serve>['along'], ms = NOON) =>
+const settled = (ask: ReturnType<typeof serve>['along'], ms = NOON, line = LINE) =>
   until(() => {
-    const answer = ask(LINE, ms);
+    const answer = ask(line, ms);
     expect(answer.state).not.toBe('loading');
     expect(lackOf(answer)?.state).not.toBe('loading');
     return answer;
   });
 const pointAt = (lon: number): Pos => xy(47.2, lon);
 
+it.each([false, true])('reads the profiles a 100 km route holds after disconnecting (stored run %s)', async stored => {
+  const held = new Set(routeProfiles(LINE.map(latLon)).map(pointKey));
+  expect(held.size).toBe(12);
+  expect(held.has('47.2,11.65')).toBe(true);
+  const { along, routePack } = serve({ builds: [{ ...BUILD, fromDevice: stored }], held });
+  const answer = await settled(along);
+  expect(lackOf(answer)).toBeNull();
+  expect(routePack).toHaveBeenCalledTimes(5);
+  for (let i = 0; i <= 20; i++) {
+    const hour = valueOf(answer)!.at(pointAt(11 + (1.3 * i) / 20), NOON)!;
+    expect(hour.gust).toBe(6);
+    expect(hour.levels).toHaveLength(3);
+  }
+});
+it.each(['empty', 'legacy', 'clustered'])('retains storms without inventing winds (%s profiles)', async kind => {
+  // Eleven close turns plus the goal exhaust all twelve slots before a 140 km crossing can be sampled.
+  const clustered = [...Array.from({ length: 11 }, (_, i) => pointAt(10.7 + i / 500)), pointAt(12.58)];
+  const line = kind === 'clustered' ? clustered : LINE;
+  const { along } = serve({
+    builds: [{ ...BUILD, fromDevice: true }],
+    held: new Set(kind === 'empty' ? [] : line.map(at => pointKey(latLon(at)))),
+    weather: ({ lon }) => ({ 'storm-level': Math.abs(lon - 11.65) < 0.02 ? 2 : 0 })
+  });
+  const answer = await settled(along, NOON, line);
+  expect(lackOf(answer)).toEqual(kind === 'clustered' ? null : blank('offline'));
+  const { at } = valueOf(answer)!;
+  if (kind !== 'empty') expect(at(line[0]!, NOON)?.gust).toBe(6);
+  const middle = at(pointAt(11.65), NOON, { at: () => 875 })!;
+  expect(middle).toMatchObject({ storm: 2, ground: 875, levels: [], gust: null, rough: 'nearby' });
+  expect(windAt(middle, 1500)).toBeNull();
+  expect(at(pointAt(11.65), NOON, { at: () => null })).toBeNull();
+});
+it('leaves a route unavailable offline without any saved cells or profiles', async () => {
+  const pack = async () => {
+    throw new NoResponse('no cells');
+  };
+  expect(await settled(serve({ held: new Set(), pack }).along)).toEqual(blank('offline'));
+});
 it('reads rain, storms, cloud and lift from the cell of every point', async () => {
   const { along } = serve({
     /* 13:00 in Vienna is eleven hours after the start of the run */
@@ -271,28 +313,6 @@ const loadWrapRoute = async (
   });
   return { cells, routePack };
 };
-function expectWrapAgreement(
-  build: PinnedBuild,
-  frame: PointFrame,
-  client: ReturnType<typeof routePackValues>,
-  point: LatLon,
-  donorFor: (column: number) => WrapDonor
-) {
-  const feed = routeSampleValues(frame, build);
-  expect(frame.layers['star-rating']?.value ?? null).toBe(
-    contractWrapSample(build, 'star-rating', point, donorFor).value
-  );
-  expect(frame.layers['storm-level']?.value ?? null).toBe(
-    contractWrapSample(build, 'storm-level', point, donorFor).value
-  );
-  expect([feed.hazard, feed.advisories, Boolean(feed.hazardChecksIncomplete)]).toEqual([
-    client!.hazard,
-    client!.advisories,
-    Boolean(client!.hazardChecksIncomplete)
-  ]);
-  return feed;
-}
-
 it('selects the canonical donor on a native GFS wrap tie and matches contract and client, including missing donors', async () => {
   const build = wrapBuild('gfs-wrap-native');
   const pts = [179.874, 179.875, 179.876].map(lon => ({ lat: 10, lon }));

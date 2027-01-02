@@ -3,13 +3,14 @@ import { withProbe } from '~tests/terrain-canvas';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { GeographicBounds } from '@av/contracts/geometry';
 import { A, API, BOUNDS, cacheStorage, createPackNetwork, live, NOW } from '~tests/pack-download-fixture';
-import { GLYPHS_URL, SPRITE_URL, VECTOR_TILEJSON_URL, isTerrain } from './sources';
+import { GLYPHS_URL, SPRITE_URL, VECTOR_TILEJSON_URL, isTerrain, SEA_HEADER } from './sources';
 import { TERRAIN_TILE_SIZE as DEM_TILE_SIZE } from '@av/client/terrain';
 import { tileKey as airspaceTileKey, TILE_FORMAT } from '@av/contracts/airspace';
 import { SITE_TILES } from '@av/client/site-version';
 import { estimateAssetBytes, packAssetUrls, terrainUrls, vectorMaxZoom } from './assets';
-import { createPack, deletePack, syncPack, type PackDownloadDeps } from './download';
+import { createPack, deletePack, syncLaunchPack, syncPack, type PackDownloadDeps } from './download';
 import { DEVICE_HEADER } from './reply';
+import { createHeldResponder } from './worker';
 import { ASSET_CACHE, heldBuilds, openPackStore, packMap, PackQuotaError, packWhole, type PackStore } from './store';
 
 const airspaceRelease = { tag: '' };
@@ -23,12 +24,20 @@ vi.mock('@av/client/site-version', async () => {
 const INITIAL_SITE_VERSION = SITE_TILES.version;
 
 const network = createPackNetwork(VECTOR_TILEJSON_URL);
+const plans = [{ name: 'area', sync: syncPack }, { name: 'launch', sync: syncLaunchPack }];
 let db: PackStore;
 // Chunks stored raw: deflate belongs to store.test and the resume case in download-forecast.
 beforeEach(async () => {
   vi.stubGlobal('CompressionStream', undefined);
   // The fake host sends 'asset' for each valid tile. Exercise the real shape and opacity checks.
   const opaque = new Uint8ClampedArray(4 * DEM_TILE_SIZE ** 2).fill(255);
+  // Zero height in the upper-left quarter. The rest of the same parent tile is land.
+  const coast = new Uint8ClampedArray(opaque);
+  for (let y = 0; y < DEM_TILE_SIZE / 2; y++) for (let x = 0; x < DEM_TILE_SIZE / 2; x++) {
+    const i = (y * DEM_TILE_SIZE + x) * 4;
+    coast[i] = 128;
+    coast[i + 1] = 0;
+  }
   const translucent = new Uint8ClampedArray(opaque);
   translucent[translucent.length - 1] = 128;
   vi.stubGlobal('createImageBitmap', async (blob: Blob) => {
@@ -38,14 +47,14 @@ beforeEach(async () => {
     if (body === 'broken-type') throw new TypeError('The image could not be decoded');
     if (body === 'broken-encoding') throw new DOMException('bad image', 'EncodingError');
     if (body === 'broken-data') throw new DOMException('truncated image', 'DataError');
-    return { body, width: body === 'asset' || body === 'translucent' ? DEM_TILE_SIZE : 1, height: DEM_TILE_SIZE, close() {} };
+    return { body, width: body === 'asset' || body === 'coast' || body === 'translucent' ? DEM_TILE_SIZE : 1, height: DEM_TILE_SIZE, close() {} };
   });
   vi.stubGlobal('OffscreenCanvas', class {
     private body = 'asset';
     getContext() {
       return withProbe({
         drawImage: (bitmap: { body?: string }) => { this.body = bitmap.body ?? 'asset'; },
-        getImageData: () => ({ data: this.body === 'translucent' ? translucent : opaque })
+        getImageData: () => ({ data: this.body === 'translucent' ? translucent : this.body === 'coast' ? coast : opaque })
       });
     }
   });
@@ -126,6 +135,120 @@ it('downloads the basemap beside the forecasts, and holds both when the terrain 
   const whole = await syncPack(deps(network({ buildId: A }).fetchImpl, env.caches), pack.id, live);
   expect([whole.whole, packMap(whole)]).toEqual([true, true]);
 }, 20_000);
+
+it.each(plans)('withholds an area when every terrain tile returns 404, then recovers with $name sync', async ({ sync }) => {
+  const miss = network({ buildId: A, status: url => isTerrain(url) ? 404 : undefined });
+  const env = deps(miss.fetchImpl);
+  const pack = await createPack(db, { name: 'Alps', bounds: BOUNDS }, NOW);
+  await expect(sync(env, pack.id, live)).rejects.toThrow('Terrain unavailable');
+  expect(await db.get('packs', pack.id)).toMatchObject({ whole: false, map: false, builds: [{ held: true }] });
+  expect([...env.caches.stores.get(ASSET_CACHE)!.keys()].some(isTerrain)).toBe(false);
+  const healthy = network({ buildId: A });
+  expect(await sync(deps(healthy.fetchImpl, env.caches), pack.id, live)).toMatchObject({ whole: true, map: true });
+  expect(healthy.seen.filter(isTerrain).length).toBe(terrainUrls(BOUNDS).length);
+});
+
+it.each(['/9/265/183.webp', '/2/2/1.webp'])('requires inland %s even when all z10 terrain is held', async suffix => {
+  const net = network({ buildId: A, status: url => isTerrain(url) && url.endsWith(suffix) ? 204 : undefined });
+  const env = deps(net.fetchImpl);
+  const pack = await createPack(db, { name: 'Alps', bounds: BOUNDS }, NOW);
+  await expect(syncPack(env, pack.id, live)).rejects.toThrow('Terrain unavailable');
+  expect(await db.get('packs', pack.id)).toMatchObject({ whole: false, map: false });
+  const held = env.caches.stores.get(ASSET_CACHE)!;
+  for (const tile of terrainUrls(BOUNDS).filter(url => url.includes('/10/'))) expect(held.has(tile)).toBe(true);
+  const healthy = network({ buildId: A });
+  expect((await syncPack(deps(healthy.fetchImpl, env.caches), pack.id, live)).whole).toBe(true);
+  expect(healthy.seen.filter(isTerrain)).toEqual([expect.stringContaining(suffix)]);
+});
+
+it('accepts consecutive absent sea levels when the next held parent confirms open water', async () => {
+  const missing = ['/9/264/182.webp', '/10/529/365.webp'];
+  const net = network({ buildId: A, status: url => missing.some(suffix => url.endsWith(suffix)) ? 404 : undefined });
+  const env = deps((input, init) => String(input).endsWith('/8/132/91.webp') ? Promise.resolve(new Response('coast')) : net.fetchImpl(input, init));
+  const pack = await createPack(db, { name: 'Sea', bounds: BOUNDS }, NOW);
+  expect((await syncPack(env, pack.id, live)).whole).toBe(true);
+  const urls = missing.map(suffix => net.seen.find(url => url.endsWith(suffix))!);
+  const offline = vi.fn(async () => { throw new TypeError('offline'); });
+  const worker = createHeldResponder({ store: async () => db, caches: env.caches, fetch: offline, now: () => NOW });
+  for (const url of urls) {
+    const reply = await worker.asset(new Request(url));
+    expect(reply.status).toBe(204);
+    expect(reply.headers.get(SEA_HEADER)).toBe('1');
+  }
+  const parent = terrainUrls(BOUNDS).find(key => key.endsWith('/8/132/91.webp'))!;
+  expect(await (await worker.asset(new Request(parent))).text()).toBe('coast');
+  expect(offline).not.toHaveBeenCalled();
+  net.seen.length = 0;
+  expect((await syncPack(env, pack.id, live)).whole).toBe(true);
+  expect(net.seen.filter(isTerrain)).toEqual([]);
+
+  // An evicted marker still needs room in the cache, even though its body is empty.
+  const cache = await env.caches.open(ASSET_CACHE);
+  await cache.delete(urls[1]!);
+  const put = cache.put;
+  cache.put = async (key, reply) => {
+    if (reply.status === 204) throw new DOMException('full', 'QuotaExceededError');
+    return put(key, reply);
+  };
+  const full = { ...env, caches: { ...env.caches, open: (name: string) => name === ASSET_CACHE ? Promise.resolve(cache) : env.caches.open(name) } };
+  await expect(syncPack(full, pack.id, live)).rejects.toBeInstanceOf(PackQuotaError);
+  expect(await db.get('packs', pack.id)).toMatchObject({ whole: false, map: false });
+  expect((await syncPack(env, pack.id, live)).whole).toBe(true);
+
+  // Replacing the coarse tile with land invalidates every sparse child. Retry can now supply real tiles.
+  await cache.put(parent, new Response('asset'));
+  await expect(syncPack(env, pack.id, live)).rejects.toThrow('Terrain unavailable');
+  for (const url of urls) expect(await cache.match(url)).toBeUndefined();
+  const retry = network({ buildId: A });
+  expect((await syncPack(deps(retry.fetchImpl, env.caches), pack.id, live)).whole).toBe(true);
+  expect(retry.seen.filter(isTerrain).sort()).toEqual(urls.sort());
+});
+
+it('uses only the missing child’s part of a parent to identify open sea, and detects a land gap after eviction', async () => {
+  const tile = (suffix: string) => terrainUrls(BOUNDS).find(key => key.endsWith(suffix))!;
+  const sea = tile('/10/530/366.webp'), land = tile('/10/531/366.webp'), parent = tile('/9/265/183.webp');
+  const net = network({ buildId: A, status: url => url === sea ? 204 : undefined });
+  const env = deps(async (input, init) => String(input) === parent ? new Response('coast') : net.fetchImpl(input, init));
+  const pack = await createPack(db, { name: 'Coast', bounds: BOUNDS }, NOW);
+  expect(await syncPack(env, pack.id, live)).toMatchObject({ whole: true, map: true });
+  const cache = await env.caches.open(ASSET_CACHE);
+  expect((await cache.match(sea))?.headers.get(SEA_HEADER)).toBe('1');
+  expect(await cache.delete(land)).toBe(true);
+  const missing = network({ buildId: A, status: url => url === sea || url === land ? 404 : undefined });
+  await expect(syncPack(deps(missing.fetchImpl, env.caches), pack.id, live)).rejects.toThrow('Terrain unavailable');
+  expect(await db.get('packs', pack.id)).toMatchObject({ whole: false, map: false });
+  expect(await syncPack(env, pack.id, live)).toMatchObject({ whole: true, map: true });
+});
+
+it.each(['terrain', 'airspace'])('invalidates overlapping areas when cancelled during a missing %s repair', async kind => {
+  airspaceRelease.tag = 'current';
+  const net = network({ buildId: A });
+  const tile = kind === 'terrain' ? 'https://tiles.mapterhorn.com/10/531/366.webp' : 'https://app.test/airspace/current/7/66/45.pbf';
+  const stop = new AbortController();
+  let repairing = false, missing = false;
+  const env = deps(async (input, init) => {
+    const url = String(input);
+    if (url.endsWith('/tiles.json')) return Response.json([airspaceTileKey(66, 45)]);
+    if (repairing && url === tile) {
+      missing = true;
+      if (kind === 'terrain') return new Response(null, { status: 404 });
+      setTimeout(() => stop.abort(), 0); // During the retry delay.
+      return new Response(null, { status: 503 });
+    }
+    return net.fetchImpl(input, init);
+  });
+  const pack = await createPack(db, { name: 'Alps', bounds: BOUNDS }, NOW);
+  const peer = await createPack(db, { name: 'Peer', bounds: BOUNDS }, NOW);
+  for (const { id } of [pack, peer]) expect((await syncPack(env, id, live)).whole).toBe(true);
+  expect(await (await env.caches.open(ASSET_CACHE)).delete(tile)).toBe(true);
+  repairing = true;
+  await expect(syncPack({ ...env, busyMs: 1_000 }, pack.id, stop.signal, () => {
+    if (kind === 'terrain' && missing) stop.abort(); // Before sparse replies are verified.
+  })).rejects.toMatchObject({ name: 'AbortError' });
+  for (const { id } of [pack, peer]) expect(await db.get('packs', id)).toMatchObject({ whole: false, map: false });
+  repairing = false;
+  for (const { id } of [pack, peer]) expect((await syncPack(env, id, live)).whole).toBe(true);
+});
 
 it('repairs only damaged terrain, including a changed body behind valid headers', async () => {
   const net = network({ buildId: A }), env = deps(net.fetchImpl);
@@ -453,6 +576,52 @@ it('filters airspace tiles by tiles.json, fails on 404 for listed airspace asset
   const idle = withIndex();
   await syncPack(deps(idle.fetchImpl, caches), pack.id, live);
   expect(idle.seen).toEqual([`${API}/v1/catalog`, VECTOR_TILEJSON_URL]);
+});
+
+it('repairs an invalid cached airspace index before calculating what is needed', async () => {
+  airspaceRelease.tag = 'current';
+  const index = 'https://app.test/airspace/current/tiles.json';
+  const net = network({ buildId: A });
+  let keys: number[] = [-1];
+  const env = deps(async (input, init) => String(input).startsWith(index) ? Response.json(keys) : net.fetchImpl(input, init));
+  const cache = await env.caches.open(ASSET_CACHE);
+  await cache.put(index, Response.json([]));
+  const pack = await createPack(db, { name: 'Alps', bounds: BOUNDS }, NOW);
+  await expect(syncPack(env, pack.id, live)).rejects.toThrow('invalid');
+  expect((await db.get('packs', pack.id))?.whole).toBe(false);
+  keys = [airspaceTileKey(66, 45)];
+  expect((await syncPack(env, pack.id, live)).whole).toBe(true);
+  expect(net.seen).toContain('https://app.test/airspace/current/7/66/45.pbf');
+});
+
+it.each(plans)('rejects a listed airspace tile containing HTML and repairs damaged shared bytes with $name sync', async ({ sync }) => {
+  airspaceRelease.tag = 'current';
+  const tile = 'https://app.test/airspace/current/7/66/45.pbf';
+  const net = network({ buildId: A });
+  let invalid = true;
+  const env = deps(async (input, init) => {
+    const url = String(input);
+    if (url.endsWith('/tiles.json')) return Response.json([airspaceTileKey(66, 45)]);
+    if (invalid && url.startsWith(tile)) return new Response('<html/>', { headers: { 'content-type': 'text/html' } });
+    return net.fetchImpl(input, init);
+  });
+  const cache = await env.caches.open(ASSET_CACHE);
+  const pack = await createPack(db, { name: 'Alps', bounds: BOUNDS }, NOW);
+  await expect(sync(env, pack.id, live)).rejects.toThrow('invalid');
+  expect(await cache.match(tile)).toBeUndefined();
+  expect(await db.get('packs', pack.id)).toMatchObject({ whole: false, map: false });
+  invalid = false;
+  const peer = await createPack(db, { name: 'Peer', bounds: BOUNDS }, NOW);
+  for (const { id } of [pack, peer]) expect((await sync(env, id, live)).whole).toBe(true);
+  const bytes = await (await cache.match(tile))!.arrayBuffer();
+  await cache.put(tile, new Response(bytes.slice(0, 5)));
+  invalid = true;
+  await expect(sync(env, pack.id, live)).rejects.toThrow('invalid');
+  for (const { id } of [pack, peer]) expect(await db.get('packs', id)).toMatchObject({ whole: false, map: false });
+  invalid = false;
+  expect((await sync(env, pack.id, live)).whole).toBe(true);
+  expect(net.seen).toContain(`${tile}?repair`);
+  expect(await (await cache.match(tile))!.arrayBuffer()).toEqual(bytes);
 });
 
 it('allows 404 and 204 on open-sea vector, terrain, and glyph assets while skipping unlisted airspace tiles', async () => {

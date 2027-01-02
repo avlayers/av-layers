@@ -32,15 +32,16 @@ export function beginCopy(): () => boolean {
   return () => id === latest && current() && S.t === t;
 }
 
-const copy =
-  (what: string) =>
-  async (text: string): Promise<void> => {
-    const current = beginCopy();
-    try {
-      await navigator.clipboard.writeText(text);
-      if (current()) toast('copy', `${what} copied`);
-    } catch {
-      if (current()) manual(what, text);
-    }
-  };
-define({ 'copy-link': copy('Link'), 'copy-gps': copy('Coordinates') });
+async function copy(what: string, text: string): Promise<void> {
+  const current = beginCopy();
+  try {
+    await navigator.clipboard.writeText(text);
+    if (current()) toast('copy', `${what} copied`);
+  } catch {
+    if (current()) manual(what, text);
+  }
+}
+define({
+  'copy-link': text => void copy('Link', text),
+  'copy-gps': text => void copy('Coordinates', text)
+});

@@ -164,6 +164,15 @@ export default tseslint.config(
     }
   },
   { files: V2, rules: READABLE },
+  {
+    files: V2,
+    languageOptions: { parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname } },
+    rules: {
+      '@typescript-eslint/no-floating-promises': 'error',
+      '@typescript-eslint/no-misused-promises': 'error',
+      '@typescript-eslint/switch-exhaustiveness-check': ['error', { considerDefaultExhaustiveForUnions: true }]
+    }
+  },
   { files: ['**/*.test.ts'], rules: { 'max-lines-per-function': 'off' } },
   {
     // Only tests that compare them see both front ends.

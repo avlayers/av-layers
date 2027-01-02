@@ -170,4 +170,18 @@
   .map-styles > .slider {
     flex: 1;
   }
+  /* the list of models while it is missing */
+  .layers :is(.picture-wait, .nothing) {
+    min-height: var(--wm-hit);
+    padding: 0;
+    overflow: hidden;
+    border-radius: var(--wm-radius-md);
+    background: var(--wm-tile);
+  }
+  .layers .nothing {
+    background: none;
+  }
+  .layers .nothing > .blank {
+    min-height: var(--wm-hit);
+  }
 }

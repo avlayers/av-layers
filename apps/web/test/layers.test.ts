@@ -1,6 +1,6 @@
 /** The layer picker: zero eager fetches for unselected layers/overlays while preserving availability badges and thumbnails. */
 import { describe, expect, it, vi } from 'vitest';
-import { blank, preparing, ready, unserved, type Feed } from '@av/feed';
+import { blank, LOADING, preparing, ready, unserved, type Feed } from '@av/feed';
 import { drawn } from '@av/tokens';
 import { isScreenLoading } from '../src/map/loading.ts';
 import { mapStage } from '../src/map/stage.ts';
@@ -9,7 +9,7 @@ import { fullHour, S, viewArea } from '@av/state/testing';
 import { blow } from '../../../packages/pilot/test/noon.ts';
 import { windArea } from '../src/map/fields.ts';
 import { overlayLack } from '../src/map/overlays.ts';
-import { changed, eachHour, feed, find, go, nameOf, open, saveData, settle, textOf, use } from './app.ts';
+import { changed, eachHour, feed, find, go, nameOf, open, saveData, settle, tap, textOf, textsOf, use } from './app.ts';
 import { calm } from './weather.ts';
 
 /** Wraps a feed to record every map-layer and overlay fetch initiated while active. */
@@ -303,4 +303,23 @@ it('paints convergence on its own without loading other weather', async () => {
   expect(spy.field).not.toHaveBeenCalled();
   expect(spy.wind).not.toHaveBeenCalled();
   expect(new Set(spy.lines.mock.calls.map(([id]) => id))).toEqual(new Set(['meeting']));
+});
+it('the models fold tells loading and failed models from no models, and retries a failure', async () => {
+  const retry = vi.fn();
+  await open('layers', 'more:models');
+  const shows = async (runs: Feed['runs']): Promise<readonly (string | null)[]> => {
+    use({ ...changed({ runs }), retry });
+    await settle();
+    return [nameOf('.layers .loading'), ...textsOf('.layers .blank')];
+  };
+  expect(await shows(() => LOADING)).toEqual(['Loading']);
+  expect(await shows(() => blank('failed'))).toEqual([null, 'Not loaded']);
+  await tap('.layers .blank[data-act=retry]');
+  expect(retry).toHaveBeenCalledOnce();
+  expect(await shows(() => ready([], LOADING))).toEqual(['Loading']);
+  expect(await shows(() => ready([], blank('failed')))).toEqual([null, 'Not loaded']);
+  for (const none of [blank('outside'), ready([])])
+    expect(await shows(() => none)).toEqual([null, expect.stringMatching(/^No forecast for this location/)]);
+  expect(await shows(feed.runs.bind(feed))).toEqual([null]);
+  expect(textsOf('.layers .hour-row .model-name')).toEqual(['ICON7 km', 'GFS28 km']);
 });

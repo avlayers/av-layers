@@ -84,7 +84,7 @@ import {
 } from './track.ts';
 
 const RAD = THREE.MathUtils.DEG2RAD;
-/** Distance outside a cloud layer over which it returns to full density, m. */
+/** Clearance above or below the deck when positioning the camera, m. */
 const CLOUD_CLEAR_M = 250;
 /** The camera's least height above the ground, m; a drag out of the Launch view keeps that view's own. */
 const GROUND_CLEAR_M = 150;
@@ -94,8 +94,6 @@ const SIGHT_STEPS = [0.06, 0.2, 0.4, 0.6, 0.8] as const;
 /** Distances at which the Launch view looks for a hill in its way, m, and the slope from which one is. */
 const OUTLOOK_M = [150, 400, 1000] as const;
 const OUTLOOK_RISE = 0.3;
-/** Share of a cloud that stays drawn around a pilot standing in it. */
-const IN_CLOUD_SHARE = 0.3;
 /** The camera stays above the cloud until the ground under it is this far below the base, m. */
 const OVER_CLOUD_HOLD_M = 400;
 /** Sine of the lowest sun the scene is lit with, 8° up. The atmosphere tables band the haze under a lower one. */
@@ -385,7 +383,8 @@ export function createRoute3DViewer(
   composer.addPass(new RenderPass(scene, camera));
   composer.addPass(normalPass);
   composer.addPass(effectPass);
-  const disconnectClouds = connectClouds(renderer, composer, clouds, aerial);
+  const softenCloud = { value: false };
+  const disconnectClouds = connectClouds(renderer, composer, clouds, aerial, softenCloud);
 
   // Engine runtime state
   let data: Route3DData | null = null;
@@ -780,7 +779,7 @@ export function createRoute3DViewer(
       liftEnvelopeVisual.group.visible = next.layers.lift ?? true;
       overlayRoot.add(liftEnvelopeVisual.group);
 
-      windArrowsVisual = buildRouteWindArrows(next.samples, tps, next.totalMetres, toLocal, next.format);
+      windArrowsVisual = buildRouteWindArrows(next.samples, tps, next.totalMetres, toLocal, next.format, track.thermals);
       windArrowsVisual.group.visible = next.layers.wind;
       overlayRoot.add(windArrowsVisual.group);
 
@@ -1039,7 +1038,6 @@ export function createRoute3DViewer(
   const plainSky = new THREE.Color();
   const cloudySky = new THREE.Color();
   let plainCover = 0;
-  let cloudDensity: readonly number[] = [];
   const projVec = new THREE.Vector3();
   const tmpGliderPos = new THREE.Vector3();
   const tmpDesiredTarget = new THREE.Vector3();
@@ -1140,7 +1138,6 @@ export function createRoute3DViewer(
 
   const syncAtmosphere = (s: Route3DSample, gndM: number, cloudsOn: boolean, isRoute: boolean) => {
     clouds.skipRendering = !cloudsOn;
-    clouds.cloudLayers.forEach((layer, i) => (layer.densityScale = cloudDensity[i] ?? layer.densityScale));
     if (!isRoute) spatialWeather.paintUniform(s);
     plainCover = cloudsOn ? Math.max(s.cloudLow ?? 0, s.cloudMid ?? 0) * THREE.MathUtils.clamp(sunLocal.y * 3 + 0.3, 0, 0.9) : 0;
     const fogDens = fogOf(s);
@@ -1179,16 +1176,6 @@ export function createRoute3DViewer(
     const visKm = s.visibilityM !== null ? s.visibilityM / 1000 : 32;
     const hazeFactor = Math.max(0.08, Math.min(1.4, (1 - Math.min(1, visKm / 36)) * 0.55 + (s.precipRate ?? 0) * 0.65));
     clouds.clouds.hazeDensityScale = 0.000006 * hazeFactor;
-    cloudDensity = clouds.cloudLayers.map(layer => layer.densityScale);
-  };
-
-  /** Thins a cloud layer while the camera is inside it, so following the glider into cloud still shows the ground. */
-  const clearCloudAtCamera = () => {
-    clouds.cloudLayers.forEach((layer, i) => {
-      const outsideM = Math.max(layer.altitude - camera.position.y, camera.position.y - layer.altitude - layer.height);
-      const least = viewState.cameraMode === 'stand' ? IN_CLOUD_SHARE : 0;
-      layer.densityScale = (cloudDensity[i] ?? layer.densityScale) * Math.max(least, THREE.MathUtils.smoothstep(outsideM, 0, CLOUD_CLEAR_M));
-    });
   };
 
   /** Streams rain curtains; `at` gives the station over each anchor, or null where it is dry. */
@@ -1788,7 +1775,7 @@ export function createRoute3DViewer(
       renderer.render(scene, camera);
       scene.background = null;
     } else {
-      clearCloudAtCamera();
+      softenCloud.value = viewState.cameraMode !== 'stand';
       spatialWeather.draw();
       composer.render(dtReal);
     }

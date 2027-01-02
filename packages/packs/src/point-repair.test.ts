@@ -11,7 +11,7 @@ import { hasPoint, markPoint, openPackStore, packWhole, pointKey, servedBuilds, 
 const pinned = fixtureProfileBuild({ frameHours: [1, 2, 3] }), { manifest } = pinned;
 const point = { lat: 45, lon: 6 }, second = { lat: 45.3, lon: 6.2 };
 const api = 'https://api.test', now = Date.parse(manifest.cycle), hour = 3600000;
-const run = { model: manifest.model, buildId: manifest.buildId, cycle: manifest.cycle, throughMs: now + hour, held: true };
+const run = { model: manifest.model, buildId: manifest.buildId, cycle: manifest.cycle, throughMs: now + hour, held: true, verified: true };
 const base: Pack = { id: 'area', name: 'Area', bounds: [5, 44, 7, 46], detail: [], createdAt: now, siteVersion: SITE_TILES.version,
   airspaceTag: '', whole: true, map: true, checkedAt: now, builds: [run], points: [point] };
 const caches = {
