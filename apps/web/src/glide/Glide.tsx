@@ -124,12 +124,12 @@ function Glide({ w }: { readonly w: number }) {
   );
 }
 
-/** The verdict for screen readers, said when it changes. A focused dial says its own value. */
+/** The verdict for screen readers, said when it changes. A focused dial says its own value; the head says why a verdict is loading or missing. */
 function Verdict() {
   const now = glideNow();
   return (
     <p class="sr-only" role="status">
-      {now && !now.waiting && VERDICTS[now.verdict]}
+      {now && now.verdict !== 'unknown' && VERDICTS[now.verdict]}
     </p>
   );
 }

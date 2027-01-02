@@ -1,6 +1,6 @@
 /** Glide for screen readers: the buttons of a dial beside its slider, and the verdict said when it changes. */
 import { describe, expect, it } from 'vitest';
-import { LOADING } from '@av/feed';
+import { blank, LOADING } from '@av/feed';
 import { VERDICTS, type Verdict } from '@av/pilot';
 import { S } from '@av/state/testing';
 import { changed, feed, find, go, has, headMark, open, press, settle, textOf, use } from './app.ts';
@@ -35,7 +35,18 @@ describe('for screen readers', () => {
     const mark = headMark() as Verdict;
     expect([first, [...heard], mark !== 'ok', status()]).toEqual(['In limits', ['In limits'], true, VERDICTS[mark]]);
   });
-  it('says nothing while the verdict loads, and keeps its place when the glide replaces the wait', async () => {
+  it('says nothing while the verdict loads or has no data', async () => {
+    const quiet: string[] = [];
+    for (const along of [LOADING, blank('offline')]) {
+      use(changed({ along: () => along }));
+      await open(...SCREENS['glide tuned']!);
+      quiet.push(status());
+    }
+    use(feed);
+    await settle();
+    expect([quiet, status()]).toEqual([['', ''], 'In limits']);
+  });
+  it('keeps its place when the glide replaces the wait for the ground', async () => {
     use(changed({ relief: () => LOADING }));
     await open(...SCREENS['glide']!);
     const region = find('.sr-only[role=status]');
