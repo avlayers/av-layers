@@ -568,7 +568,7 @@ export function createRoute3DViewer(
     Math.abs(shortestAngleDiff(camYawDeg, yawDeg)) < 0.02;
 
   const rebuildLabelsDom = () => {
-    labelLayer.innerHTML = '';
+    labelLayer.replaceChildren();
     labelAnchors.sort((a, b) => b.priority - a.priority);
     for (const anchor of labelAnchors) {
       const btn = document.createElement('button');

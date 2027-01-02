@@ -38,7 +38,7 @@ it.each([
 });
 
 it('also prevents a view from importing the writer on demand', async () => {
-  expect(await problems("void import('@av/state');")).toContain('no-restricted-syntax');
+  expect(await problems("void import('@av/state');")).toContain('av/view-imports');
   expect(await problems("void import('@av/state/view');")).toEqual([]);
 });
 
@@ -89,14 +89,14 @@ it.each([VIEW, 'apps/preview/src/features/point/point-card.tsx'])('allows typed 
   const code = "const vars = { '--offset': '1px' } satisfies Record<`--${string}`, string>; export const Label=()=> <span style={vars} />;";
   expect(await problems(code,path)).toEqual([]);
   for (const attr of ['style="color:red"', 'style={{color: tone}}', "style={{'font-size': size}}"]) {
-    expect(await problems(`export const Label=()=> <span ${attr} />;`, path)).toContain('no-restricted-syntax');
+    expect(await problems(`export const Label=()=> <span ${attr} />;`, path)).toContain('av/style-props');
   }
 });
 
 it('distinguishes an element selector from a hardcoded colour in a view',async()=>{
   expect(await problems("document.querySelector('#face');")).toEqual([]);
   for(const colour of ['#face', 'rgb(1 2 3)']) {
-    expect(await problems(`export const Dot=()=> <circle fill="${colour}" />;`)).toContain('no-restricted-syntax');
+    expect(await problems(`export const Dot=()=> <circle fill="${colour}" />;`)).toContain('av/style-values');
   }
 });
 
@@ -104,4 +104,36 @@ it('reserves the mutable state fixture for tests', async () => {
   const fixture = "import { S } from '@av/state/testing'; S.t = 0;";
   expect(await problems(fixture, 'apps/web/src/map/stage.ts')).toContain('no-restricted-imports');
   expect(await problems(fixture, 'apps/web/test/map.test.ts')).toEqual([]);
+});
+
+const BANNED = {
+  'av/no-html-sinks': "el.innerHTML = '<b>';",
+  'av/state-writes': 'Object.assign(S.map, { layer: null });',
+  'av/style-values': "export const art = 'fill=\"red\"';",
+  'av/ui-copy': "export const note = 'Guidance only';",
+  'av/zod-namespace': "import { z } from '@av/contracts/zod'; void z;"
+};
+const SHARED = ['av/no-html-sinks', 'av/zod-namespace'];
+/** Each ban reaches a file by its own block, so a later block cannot drop it. */
+it.each([
+  ['apps/web/src/launch/commands.ts', Object.keys(BANNED)],
+  ['packages/state/src/run.ts', Object.keys(BANNED)],
+  ['packages/map/src/stage.ts', Object.keys(BANNED)],
+  ['packages/sky/src/svg.ts', [...SHARED, 'av/style-values']],
+  ['packages/feed/src/reading.ts', [...SHARED, 'av/style-values']],
+  ['packages/client/src/client-view.ts', [...SHARED, 'av/ui-copy']],
+  ['packages/packs/src/session.ts', [...SHARED, 'av/ui-copy']],
+  ['packages/windgram/src/sky.ts', [...SHARED, 'av/ui-copy']],
+  ['packages/windgram/src/guide.ts', ['av/ui-copy', 'av/zod-namespace']],
+  ['packages/route3d/src/viewer.ts', SHARED],
+  ['packages/tokens/src/theme.ts', SHARED],
+  ['apps/preview/src/app/context.ts', [...SHARED, 'av/ui-copy']]
+])('bans what belongs elsewhere in %s', async (file, rules) => {
+  const found = await problems(Object.values(BANNED).join('\n'), file);
+  expect([...new Set(found.filter(id => id?.startsWith('av/')))].sort()).toEqual([...rules].sort());
+});
+
+it('disables one ban and keeps the others on the same line', async () => {
+  const code = "// eslint-disable-next-line av/no-html-sinks -- test\nel.innerHTML = 'Guidance only';";
+  expect(await problems(code, 'apps/web/src/launch/commands.ts')).toEqual(['av/ui-copy']);
 });
