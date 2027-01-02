@@ -9,9 +9,9 @@ import {
   hourAtOffset,
   moveHours,
   pickDay,
+  scrubAxis,
   scrubTo,
-  startScrub,
-  stopPlay
+  startScrub
 } from '@av/state';
 import { explain, rollback, slider, type Touch } from '../dom/touch.ts';
 import { GAP, HIGH, measuresOf, TOP } from './weekmeasures.ts';
@@ -26,21 +26,18 @@ function timeAt(share: number, w: number): readonly [day: number, hour: number] 
 }
 const isName = (y: number): boolean => y * HIGH < TOP - 3;
 /** The touch started on the names of the days: it picks a day and keeps the hour. */
-let isOnNames = false;
-const pull = (touch: Touch): void => (isOnNames ? pickDay(touch.x) : scrubTo(...timeAt(touch.x, Number(touch.arg))));
+const pull = (touch: Touch): void =>
+  scrubAxis() === 'day' ? pickDay(touch.x) : scrubTo(...timeAt(touch.x, Number(touch.arg)));
 slider('weekline', {
   snapshot: () => rollback(S, 't'),
   start(touch) {
-    isOnNames = isName(touch.y);
-    if (isOnNames) {
-      stopPlay();
-      holdDays(true);
-    } else startScrub();
+    if (isName(touch.y)) holdDays(true);
+    else startScrub();
     pull(touch);
   },
   move: pull,
   end() {
-    if (isOnNames) holdDays(false);
+    if (scrubAxis() === 'day') holdDays(false);
     else endScrub();
   },
   step: moveHours

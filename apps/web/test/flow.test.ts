@@ -1,8 +1,8 @@
 /** Moving and still wind trails during zooms and pans. */
 import { expect, it, vi } from 'vitest';
-import { ready, type Feed } from '@av/feed';
+import { LOADING, ready, type Feed } from '@av/feed';
 import { Flow } from '@av/map';
-import { invalidate, S } from '@av/state/testing';
+import { clockNow, endScrub, invalidate, S, scrubTo, startScrub } from '@av/state/testing';
 import { mapStage } from '../src/map/stage.ts';
 import { changed, FROM, NOON, open, pass, settle, use } from './app.ts';
 import { inkOn } from './pens.ts';
@@ -51,6 +51,56 @@ it.each([false, true])('refreshes the trail grid only when the wind changes (sti
   await settle();
   expect(set).toHaveBeenCalledTimes(1);
   expect(set.mock.calls[0]![0].u[0]).toBe(7);
+});
+
+it('draws the selected wind before the next animation tick and clears a missing hour', async () => {
+  const east = ready({ at: () => [5, 0] as const, from: FROM });
+  const west = ready({ at: () => [-5, 0] as const, from: FROM });
+  const calm = ready({ at: () => [0, 0] as const, from: FROM });
+  use(
+    changed({
+      wind(_, ms) {
+        if (ms === clockNow().ms(NOON)) return east;
+        if (ms === clockNow().ms(NOON + 2)) return calm;
+        return ms === clockNow().ms(NOON + 1) ? west : LOADING;
+      }
+    })
+  );
+  await open();
+  S.hasNoMotion = false;
+  Object.assign(S.map, { wind: true, flow: true, marks: false, launches: false, height: { kind: 'top' } });
+  await settle();
+  const stage = mapStage()!;
+  const canvas = stage.sheet('flow').canvas;
+  const sign = () =>
+    new Set(
+      inkOn(canvas)
+        .filter(({ kind }) => kind === 'stroke')
+        .map(({ points }) => Math.sign(points[1]![0] - points[0]![0]))
+    );
+  expect(sign()).toEqual(new Set([1]));
+  startScrub();
+  try {
+    for (const [hour, direction] of [
+      [1, -1],
+      [0, 1],
+      [0.8, -1]
+    ] as const) {
+      scrubTo(0, NOON + hour);
+      stage.draw();
+      expect(sign()).toEqual(new Set([direction]));
+    }
+    scrubTo(0, NOON + 2);
+    stage.draw();
+    expect(sign().size).toBe(0);
+    scrubTo(1, NOON);
+    stage.draw();
+    expect(canvas.hidden).toBe(true);
+    await pass(50);
+    expect(canvas.hidden).toBe(true);
+  } finally {
+    endScrub();
+  }
 });
 
 it('shows moving trails at each new zoom without a pan', async () => {

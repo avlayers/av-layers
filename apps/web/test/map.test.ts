@@ -136,20 +136,17 @@ describe('the wind', () => {
       expect(directionOf(points)).toBeCloseTo((polar(...wind).from + 180) % 360, 4);
     }
   });
-  it('keeps its lines for a moment while another hour loads', async () => {
+  it('hides lines immediately when the new wind is still loading', async () => {
     const wind = inWind([5, 0]);
     const noonOnly = changed({
       wind: (height, ms, ...how) => (ms === clockNow().ms(NOON) ? wind.wind(height, ms, ...how) : LOADING)
     });
     await show(noonOnly, { ...MARKS, marks: false, flow: true });
-    const cleared = vi.spyOn(mapStage()!, 'clear');
-    const isCleared = (): boolean => cleared.mock.calls.some(([sheet]) => sheet === 'flow');
+    const stage = mapStage()!;
+    expect(stage.isBlank('flow')).toBe(false);
     S.t = NOON + 1;
     await settle();
-    expect(isCleared()).toBe(false);
-    await pass(400);
-    expect(isCleared()).toBe(true);
-    cleared.mockRestore();
+    expect(stage.isBlank('flow')).toBe(true);
   });
   it('has its feathers on the other side south of the equator', async () => {
     await show(inWind([0, -5]), MARKS);
@@ -257,7 +254,7 @@ describe('the colours', () => {
     expect(await readsAt(NOON)).toBeLessThan(first / 4);
     expect(await readsAt(NOON + 0.5)).toBeLessThan(first / 4);
   });
-  it('of another hour stay only for a moment while an hour loads, and those of another day do not', async () => {
+  it('of another time clear as soon as the selected hour is missing', async () => {
     const onlyNoon = changed({
       field: (id, ms, ...how) => (ms === clockNow().ms(NOON) ? feed.field(id, ms, ...how) : LOADING)
     });
@@ -267,9 +264,7 @@ describe('the colours', () => {
       await settle();
       return drawnColours() !== null;
     };
-    expect(await isDrawnAt(NOON + 1)).toBe(true);
-    await pass(400);
-    expect(drawnColours()).toBeNull();
+    expect(await isDrawnAt(NOON + 1)).toBe(false);
     expect([await isDrawnAt(NOON), await isDrawnAt(NOON + 24)]).toEqual([true, false]);
   });
   it('are over land in one colour, so they are those of the legend', async () => {

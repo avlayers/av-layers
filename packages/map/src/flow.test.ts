@@ -45,6 +45,19 @@ it('moves trails with the wind, five times as fast for five times the wind, and 
   expect(mean(linesIn(grid(2, 0), 10))[0]).toBeCloseTo(light[0]! / 2, 5);
   expect(linesIn(grid(0.1, 0.1))).toHaveLength(0);
 });
+it('shows a new direction at the existing tips before the next step', () => {
+  const flow = new Flow(300, 300, LOOK);
+  const { c, lines } = pen();
+  flow.setGrid(grid(5, 0));
+  flow.step(c, 0);
+  const [from, y, x] = lines[0]!;
+  expect(x! - from!).toBeCloseTo(5);
+  lines.length = 0;
+  flow.step(c, 20);
+  expect(lines[0]!.slice(0, 2)).toEqual([expect.closeTo(x!, 10), expect.closeTo(y!, 10)]);
+  expect(linesIn(grid(0, 0), 0)).toHaveLength(0);
+});
+
 it('has thinner trails in light wind', () => {
   const widest = (speed: number): number => Math.max(...drawn(grid(speed, 0)).widths);
   expect(widest(1)).toBeLessThan(widest(2.5));

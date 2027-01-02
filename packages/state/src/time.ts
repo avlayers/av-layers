@@ -60,12 +60,12 @@ export const exactHour = (clock: Clock, ms: number): number => heldToBar(clock.t
 /** The nearest hour on the time bar, as an hour of its day. */
 export const barHour = (t: number): number => heldToDay(nearestHour(hourOf(t)));
 /** Beyond the ends of a day it is the last hour of the previous day or the first of the next, and null beyond those of the time bar. */
-export function nextHour(t: number, step: 1 | -1): number | null {
+export function nextHour(t: number, step: 1 | -1, first = firstDay(dayOf(t))): number | null {
   const hour = barHour(t) + step;
   const day = dayOf(t);
   if (hour >= firstHour() && hour <= lastHour()) return day * 24 + hour;
   const beside = day + step;
-  if (!weekDays(day).includes(beside)) return null;
+  if (beside < first || beside >= first + DAYS) return null;
   return beside * 24 + (step > 0 ? firstHour() : lastHour());
 }
 /** Its index in the hours of a day. */

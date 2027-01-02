@@ -211,10 +211,10 @@ function mapReaders(
   isOnline: () => boolean
 ): Pick<LiveFeed, 'field' | 'xc' | 'xcRoutes' | 'wind' | 'winds' | 'lines' | 'airspace' | 'layerLack'> {
   return {
-    field: (id, ms, view, choice, step) => readers.maps.field(id, ms, view, choice, step),
+    field: (...args) => readers.maps.field(...args),
     xc: (options, ms, view, choice, day) => fromLater(readXc(), r => r.xc(options, ms, view, choice, day)),
     xcRoutes: (...args) => (isOnline() ? fromLater(readXc(), r => r.xcRoutes(...args)) : blank('offline')),
-    wind: (height, ms, view, choice, step) => readers.maps.wind(height, ms, view, choice, step),
+    wind: (...args) => readers.maps.wind(...args),
     winds: (ms, view, choice) => readers.maps.winds(ms, view, choice),
     lines: (id, ms, view, choice) => readers.maps.lines(id, ms, view, choice),
     airspace: view => readers.airspaceOver(view),

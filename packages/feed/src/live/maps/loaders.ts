@@ -60,7 +60,12 @@ export function createLoaders({ baseUrl, cache, budget, fetchImpl, request, coal
     hold(() => made.dispose());
     const { build, isStored } = frame.run;
     /* areas on the phone have averages only */
-    const where = { frame: frame.moment.now.id, bounds: view.bounds, overview: isStored || isAveraged };
+    const where = {
+      frame: frame.moment.now.id,
+      bounds: view.bounds,
+      overview: isStored || isAveraged,
+      ...(view.windBounds && { windBounds: view.windBounds })
+    };
     return (await made.load({ build, ...where, ...height, signal })) === 'ready' ? made : null;
   }
   return {

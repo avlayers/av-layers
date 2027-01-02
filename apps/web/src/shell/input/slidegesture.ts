@@ -56,6 +56,10 @@ export class SlideGesture implements Gesture {
       clientX
     };
   }
+  /** A finger can transfer its implicit capture from a child to the slider itself. */
+  lost(event: PointerEvent): boolean {
+    return event.pointerId === this.id && event.target === this.#el;
+  }
   move(event: PointerEvent): Gesture {
     if (!this.#el.isConnected) return this;
     this.#last = event;

@@ -1,8 +1,9 @@
 /** Wind speeds on the barbs of the map, alone or with values of a coloured layer. */
 import { expect, it } from 'vitest';
 import { LOADING, ready, type Feed } from '@av/feed';
-import { clockNow, S } from '@av/state/testing';
+import { clockNow, endScrub, S, scrubTo, startScrub } from '@av/state/testing';
 import { mapStyle } from '@av/tokens';
+import { surfaceNow } from '../src/map/fields.ts';
 import { mapStage } from '../src/map/stage.ts';
 import { changed, FROM, go, NOON, open, settle, use } from './app.ts';
 import { inkOn } from './pens.ts';
@@ -39,6 +40,35 @@ it('labels the sampled vector before feather rounding, with and without trails',
   await settle();
   expect(numbers()).toEqual([]);
 });
+it('changes the TOL barbs, speeds and surface flag together during a drag', async () => {
+  const wind: Feed['wind'] = (_, ms) => {
+    if (ms === clockNow().ms(NOON)) return ready({ at: () => [5, 0], from: FROM });
+    if (ms === clockNow().ms(NOON + 1)) return ready({ at: () => [-10, 0], isAtSurface: () => true, from: FROM });
+    return LOADING;
+  };
+  await show(wind, { height: { kind: 'top' }, flow: true });
+  S.hasNoMotion = false;
+  startScrub();
+  try {
+    const at = (hour: number) => {
+      scrubTo(0, NOON + hour);
+      mapStage()!.draw();
+      const shafts = inkOnMap().filter(one => one.kind === 'stroke' && one.color === mapStyle.light.barb.color);
+      const signs = new Set(shafts.map(({ points }) => Math.sign(points[1]![0] - points[0]![0])));
+      return [[...signs], [...new Set(numbers())], surfaceNow()(S.map.x, S.map.y)];
+    };
+    expect(at(0.4)).toEqual([[-1], ['18'], false]);
+    expect(at(0.485)).toEqual([[-1], ['18'], false]);
+    expect(at(0.495)).toEqual([[-1], ['18'], false]);
+    expect(at(0.5)).toEqual([[1], ['36'], true]);
+    expect(at(0.6)).toEqual([[1], ['36'], true]);
+    expect(at(1.8)).toEqual([[], [], false]);
+    expect(at(0.4)).toEqual([[-1], ['18'], false]);
+  } finally {
+    endScrub();
+  }
+});
+
 it('keeps speeds distinct from field values and draws each speed only once', async () => {
   const source: Feed['wind'] = () => ready({ at: () => [5, 0], from: FROM });
   await show(source, { layer: 'climb', numbers: true });

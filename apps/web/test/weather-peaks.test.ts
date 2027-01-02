@@ -226,6 +226,9 @@ describe('peaks during scrub or pan', () => {
     try {
       /* switching layer during scrub must not format stale metres as m/s */
       S.scrub = true;
+      S.t++;
+      await settle();
+      expect(peakTexts()).toEqual([]);
       S.map.layer = 'climb';
       await settle();
       expect(peakTexts().length).toBeGreaterThan(0);

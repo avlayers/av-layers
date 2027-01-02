@@ -7,6 +7,8 @@ export interface View {
   readonly box: Box;
   /** West, south, east, north. West is greater than east if the view crosses the date line. */
   readonly bounds: GeographicBounds;
+  /** Smaller pan margin for the large native wind columns, after choosing the ordinary resolution. */
+  readonly windBounds?: GeographicBounds;
   readonly middle: LatLon;
   /** Resolution of the data on a grid, for the tiles of the client. */
   readonly metresPerPixel: (grid: Grid) => number;
@@ -24,9 +26,9 @@ const turn = (lon: number): number => {
 export const metresAcross = ([x0, y0, x1, y1]: Box, pixels: number): number =>
   (Math.max(x1 - x0, y1 - y0) * metresPerUnit((y0 + y1) / 2)) / pixels;
 
-export function viewOf([x0, y0, x1, y1]: Box): View {
+export function viewOf([x0, y0, x1, y1]: Box, steps = STEPS): View {
   const size = 2 ** Math.ceil(Math.log2(Math.max(x1 - x0, y1 - y0, 1)));
-  const step = size / STEPS;
+  const step = size / steps;
   const down = (v: number) => Math.floor(v / step) * step;
   const up = (v: number) => Math.ceil(v / step) * step;
   const box: Box = [down(x0), Math.max(0, down(y0)), up(x1), Math.min(WORLD, up(y1))];

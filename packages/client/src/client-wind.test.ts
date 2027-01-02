@@ -1735,6 +1735,26 @@ it('keeps the full pan margin but skips the second ring of regular-grid surface 
   expect(await load(30.5, 'surface', true)).toHaveLength(9);
 });
 
+it('keeps the bilinear wind donors at both edges of a smaller margin, including lift and ground', async () => {
+  const pinned = build(), frame = pinned.manifest.frames[0].id;
+  const metadata = row128(pinned, frame);
+  const load = async (inner: boolean) => {
+    const requests: string[] = [];
+    const request = (spec: ForecastRequestSpec): ForecastRequestHandle => {
+      if (spec.url.includes('/wind/')) requests.push(spec.url.split('/wind/')[1]!);
+      return handle(spec.kind === 'json' ? jsonResponse(metadata) : spanReply(spec.url));
+    };
+    const source = src({ request, coalesceSpans: true });
+    expect(await source.load({ build: pinned, frame, bounds: [0, 0, 127, 1], stack: { heights: [], withLift: true, withGround: true }, ...(inner && { windBounds: [31.9, 0, 48.1, 1] as const }) })).toBe('ready');
+    return { requests, sample: (lon: number) => [source.sample(0, lon, 'surface'), source.sample(0, lon, 'lift'), source.groundAt(0, lon)] };
+  };
+  const full = await load(false), narrow = await load(true);
+  expect(narrow.requests).toEqual(['1-3']);
+  expect(full.requests.join()).toContain('0-');
+  for (const lon of [31.9, 32, 40, 47.75, 48.1]) expect(narrow.sample(lon)).toEqual(full.sample(lon));
+  expect(narrow.sample(8)[2]).toBeNull();
+});
+
 it('binds scheduler span limits to the sum of validated tile lengths', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id;
   const metadata = row128(pinned, frame);

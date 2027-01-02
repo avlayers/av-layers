@@ -52,6 +52,9 @@ describe('launch assessment caching', () => {
       state.scrubTo(0, hour);
       await pass(180);
       expect(shown().call.waiting).toBe(true);
+      const waiting = find('.mark-pin .mark[data-verdict=wait]');
+      expect(waiting.closest('.mark-pin')?.getAttribute('aria-label')).toContain('Loading');
+      expect(document.querySelector('.mark-pin .mark[data-verdict=ok]')).toBeNull();
     }
     state.scrubTo(0, NOON);
     await pass(50);

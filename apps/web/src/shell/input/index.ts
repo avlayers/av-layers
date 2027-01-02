@@ -8,9 +8,11 @@ import {
   actText,
   beforeDraw,
   drawNow,
+  feed,
   isLoadingCommand,
   isWide,
   render,
+  scrubAxis,
   type Command,
   type CommandName,
   type Slide
@@ -108,7 +110,13 @@ function setBusy(el: HTMLElement | null): void {
   busy = el;
   if (busy) busy.dataset['busy'] = '';
 }
+function interruptTime(): void {
+  if (scrubAxis()) finish(null);
+}
+let lastFeed: ReturnType<typeof feed> | undefined;
 beforeDraw(() => {
+  if (lastFeed && lastFeed !== feed()) interruptTime();
+  lastFeed = feed();
   if (busy && !isLoadingCommand()) setBusy(null);
 });
 /** Suppress the pointer's trailing click before local handlers and links see it. Keyboard clicks have detail 0. */
@@ -195,6 +203,13 @@ export function listen(root: HTMLElement, keys: Part<typeof shortcutFor>): void 
   addEventListener('pointermove', move);
   addEventListener('pointerup', up);
   addEventListener('pointercancel', up);
+  addEventListener('lostpointercapture', event => {
+    if (gesture instanceof SlideGesture && gesture.lost(event)) interruptTime();
+  });
+  addEventListener('blur', interruptTime);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) interruptTime();
+  });
   // Roll back a live edit before writeback flushes the rest of the page.
   addEventListener(
     'pagehide',

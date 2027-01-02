@@ -25,6 +25,8 @@ interface MapRequest<T> {
   readonly what?: string;
   /** The map blends these answers between hours. */
   readonly blend?: boolean;
+  /** Visible endpoints of a moving time bar are due on this frame. */
+  readonly immediate?: boolean;
   /** Keep a displayed view for quick return pans and the neighbour while this view loads. */
   readonly keepNeighbour?: boolean;
   readonly load: (signal: AbortSignal, hold: Hold, optional: Optional) => Promise<T | Blank>;
@@ -131,7 +133,7 @@ export function createMapSource(options: MapSourceOptions) {
       const loadOwn: Load<Retained<T>> = (...how) => loadAnswer(options, request, ...how);
       const own = requests.read(kind, `${key}|${view.key}`, loadOwn, {
         max,
-        wait: DELAY_MS,
+        wait: request.immediate ? 0 : DELAY_MS,
         blend: !!request.blend,
         keepOnRead: kind === 'field' || !!request.keepNeighbour,
         repeat,

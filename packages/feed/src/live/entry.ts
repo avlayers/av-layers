@@ -125,7 +125,7 @@ export function mapScrub(wait: number, notify: () => void) {
     },
     /** Only a cold visible map read needs a redraw on a stationary hold. */
     admit<T>(found: Entry | undefined, visible: boolean, now: number, options: ReadOptions<T>) {
-      if (found || !visible || !options.blend) return options;
+      if (found || !visible || !options.blend || options.wait === 0) return options;
       if (this.released) return { ...options, wait: 0 };
       if (now >= readyAt) return options;
       wake ??= setTimeout(() => {

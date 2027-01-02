@@ -110,10 +110,20 @@ export default defineConfig(({ command, mode }) => ({
         chunkFileNames: chunkNames('w'),
         entryFileNames: 'assets/w-[hash].js',
         // Combine tiny shared chunks while keeping XC overlays separate.
-        experimentalMinChunkSize: 1200,
+        experimentalMinChunkSize: 1250,
         hoistTransitiveImports: false,
         onlyExplicitManualChunks: true,
-        manualChunks: id => (MAPLIBRE.test(id.replaceAll('\\', '/')) ? 'maplibre' : undefined)
+        manualChunks(id) {
+          const path = id.replaceAll('\\', '/');
+          if (MAPLIBRE.test(path)) return 'maplibre';
+          // Load the day and week rows together, and the layer picker with its thumbnails.
+          if (path.includes('/apps/web/src/board/')) return 'board';
+          if (
+            /\/apps\/web\/src\/layers\/(thumbs\/|here\.|Layers\.|Models\.|picker\.|opacity\.|WindStyles\.)/.test(path)
+          )
+            return 'layers';
+          return undefined;
+        }
       }
     }
   }

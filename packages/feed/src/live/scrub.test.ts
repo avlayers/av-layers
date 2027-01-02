@@ -102,7 +102,7 @@ it('loads glide area wind while the map wind and colour layer wait', async () =>
   const choice = { model: null };
   const read = () => [
     windsOver(maps, 0, box, choice).state,
-    windAtHeight(maps, { kind: 'surface' }, 0, box, choice, 0).state,
+    windAtHeight(maps, { kind: 'surface' }, 0, { box, step: 0 }, choice).state,
     fieldAt(maps, 'climb', 0, { box, step: 0 }, choice).state
   ];
   source.requests.beginDraw(10);
@@ -114,4 +114,18 @@ it('loads glide area wind while the map wind and colour layer wait', async () =>
   await pass(10);
   expect(read()).toEqual(['ready', 'loading', 'loading']);
   source.requests.dispose();
+});
+
+it('starts both visible endpoints now while a secondary overlay still waits', async () => {
+  const shown = vi.fn(async () => 1);
+  const endpoint = (hour: number) => requests.read('field', String(hour), shown, { blend: true, wait: 0 });
+  draw(9, () => map('prior'));
+  await pass(30);
+  draw(10, () => [endpoint(10), endpoint(11), map('rain')]);
+  await pass(1);
+  expect(shown).toHaveBeenCalledTimes(2);
+  expect(load).toHaveBeenCalledOnce();
+  expect(draw(10, () => [endpoint(10), endpoint(11)])).toEqual([ready(1), ready(1)]);
+  await pass(DELAY_MS);
+  expect(load).toHaveBeenCalledOnce();
 });

@@ -93,7 +93,7 @@ export const RIDGE = {
 } as const;
 /** The run that an answer over a view is from: that of the finest model here that has these values. */
 interface FromRun {
-  readonly from: Pick<Run, 'model' | 'name' | 'cycle' | 'forced' | 'buildId'>;
+  readonly from: Pick<Run, 'model' | 'name' | 'cycle' | 'forced' | 'buildId' | 'isStored'>;
 }
 /** Values over a view, in SI units. */
 export interface Field extends FromRun {
@@ -327,7 +327,7 @@ export interface Feed {
   /** Heights in a box, about `cell` metres apart. */
   relief(view: Box, cell: number): Reading<Relief>;
   /** For a map that reads it at places `step` world units apart, 0 for any place. A value stands for the cells around such a place. */
-  field(id: FieldId, ms: number, view: Box, choice: Choice, step: number): Reading<Field>;
+  field(id: FieldId, ms: number, view: Box, choice: Choice, step: number, immediate?: boolean): Reading<Field>;
   /** Precomputed 4-polar XC reach over a view, in m (with optional hazard/bearing/peak metadata). `day` is the date of `ms` on the clock that is shown. */
   xc(options: XcOptions, ms: number, view: Box, choice: Choice, day: XcDay): Reading<Field>;
   /** Suggested XC tasks (`fai`, `flat`, `oar`, `open`) from `origin` starting at or after `ms` (or across its solar day when `startMode` is `'day'`). */
@@ -340,7 +340,14 @@ export interface Feed {
     controlled?: XcEstimate['controlled']
   ): Reading<XcEstimate>;
   /** The same. For places farther apart than the cells of the model it can be the mean of some cells. */
-  wind(height: WindHeight, ms: number, view: Box, choice: Choice, step: number): Reading<WindField>;
+  wind(
+    height: WindHeight,
+    ms: number,
+    view: Box,
+    choice: Choice,
+    step: number,
+    immediate?: boolean
+  ): Reading<WindField>;
   winds(ms: number, view: Box, choice: Choice): Reading<AreaWind>;
   lines(id: LineId, ms: number, view: Box, choice: Choice): Reading<Lines>;
   airspace(view: Box): Reading<readonly Airspace[]>;

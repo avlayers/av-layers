@@ -2,8 +2,9 @@
 import { XC_MAX_KM } from '@av/feed';
 import { MILE, aloftBounds, launchBounds, signed, strainIn, type Spot, type Verdict } from '@av/pilot';
 import { UNKNOWN, rises, RULES, verdictOf } from '@av/air';
-import { format, heightText, isAbove, limitsNow, render, S, type Assessment, type LayerId } from '@av/state';
+import { format, heightText, isAbove, limitsNow, S, type Assessment, type LayerId } from '@av/state';
 import { overLimit, scales, type Scale } from '@av/tokens';
+import { optional } from './overlay.ts';
 import { isSurfaceDark } from '../paint/look.ts';
 
 interface LayerInfo {
@@ -74,31 +75,8 @@ const textOrNull = <T>(v: T | null | undefined, textOf: (v: T) => string): strin
 
 const top = byHeight(scales.topMetres, scales.topFeet);
 const rise = byHeight(scales.riseMetres, scales.riseFeet);
-let classicTop: Scale | null = null;
-let isLoadingClassic = false;
-/** After a failed load of the classic colours, ms. */
-const CLASSIC_RETRY_MS = 30_000;
-/**
- * The published colours of the classic style, above the sea and above the ground, in either unit. The usual ones stand in while they
- * load. A failed load is not shown and is tried again later (some browsers keep the failure until a reload; the key still matches): they
- * are a look, not a part the app needs.
- */
-function classicOrNull(): Scale | null {
-  if (!classicTop && !isLoadingClassic) {
-    isLoadingClassic = true;
-    import('@av/tokens/classic').then(
-      module => {
-        classicTop = module.classicTop;
-        render();
-      },
-      () =>
-        setTimeout(() => {
-          isLoadingClassic = false;
-        }, CLASSIC_RETRY_MS)
-    );
-  }
-  return classicTop;
-}
+/* Keep the ordinary scale while the optional classic palette loads. */
+const classicOrNull = optional(() => import('@av/tokens/classic').then(m => m.classicTop), 30_000);
 const topOf = (): Scale => (S.theme === 'classic' && classicOrNull()) || (S.above ? rise : top)();
 export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
   climb: {

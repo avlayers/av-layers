@@ -101,11 +101,18 @@ const asField = (value: ValueAt, { run }: MapFrame, { strongest }: Recipe): Fiel
   strongest: strongest?.(run.build)
 });
 /** Where the map reads a field: the area, and the distance between two places in it, world units. */
-interface Places {
+export interface Places {
   readonly box: Box;
   readonly step: number;
 }
-export function fieldAt(maps: MapSource, id: MapField, ms: number, places: Places, choice: Choice): Reading<Field> {
+export function fieldAt(
+  maps: MapSource,
+  id: MapField,
+  ms: number,
+  places: Places,
+  choice: Choice,
+  immediate = false
+): Reading<Field> {
   const recipe = RECIPES[id];
   const seen = maps.viewAt(places.box, ms, choice, recipe.layer);
   if (seen.state !== 'ready') return seen;
@@ -114,6 +121,7 @@ export function fieldAt(maps: MapSource, id: MapField, ms: number, places: Place
   return maps.read<Field>({
     kind: 'field',
     blend: true,
+    immediate,
     ...mapView,
     what: id,
     load: async (signal, hold) => {

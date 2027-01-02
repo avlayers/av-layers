@@ -73,6 +73,8 @@ interface WindViewRequest {
   build: PinnedBuild; frame: string; bounds: GeographicBounds; core?: GeographicBounds;
   signal?: AbortSignal; finerThan?: number; height?: WindHeight; reference?: WindReference;
   overview?: boolean; detailGrids?: readonly WindSampleGrid[];
+  /** Inner bounds of a flat map. Only native wind columns use this smaller margin. */
+  windBounds?: GeographicBounds;
   /** A surface view also needs these AGL heights (m), terrain or published top-of-lift wind. */
   stack?: { readonly heights: readonly number[]; readonly withGround?: boolean; readonly withLift?: boolean };
   /** A foreground surface view can load just the rows over these latitudes and start a second read for the same bounds with the pan margin. */
@@ -387,6 +389,16 @@ export class WindSampler {
       if (core && !coreNarrowed && !build.fromDevice && height === 'surface' && native.grid.kind === 'regular-latlon'
         && !native.grid.wrapLongitude && bounds[0] < bounds[2] && bounds[0] > -180 && bounds[2] < 180) {
         winds = tilesForBounds(native.grid, bounds, descriptor.tileSize, 1, windMask) ?? winds;
+      }
+      const inner = request.stack?.withLift && request.windBounds;
+      if (inner && validExtent(inner) && bounds[0] <= inner[0] && inner[0] < inner[2] && inner[2] <= bounds[2]
+        && bounds[1] <= inner[1] && inner[3] <= bounds[3] && native.grid.kind === 'regular-latlon' && !native.grid.wrapLongitude) {
+        // The full extent still determines admission. Keep every bilinear donor within one cell of the inner bounds.
+        const columns = tilesForBounds(native.grid, inner, descriptor.tileSize, 1, windMask);
+        if (columns) {
+          winds = columns;
+          box = inner;
+        }
       }
       let detailTasks = [...winds.map(tile => ({ kind: 'wind', tile, bytes: windBytes })), ...fines.map(tile => ({ kind: 'fine', tile, bytes: fineBytes }))];
       const screen = request.screen;

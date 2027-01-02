@@ -198,23 +198,25 @@ describe('live Feed.layerLack', () => {
 
       /* Cache surface wind only: offline peek reports surface available (null) and msl3000 offline */
       const first = mapSourceWith({ wind: () => [5, 0] });
-      const loadedSurface = await answerOf(() => windAtHeight(first.maps, surface, 0, box, choice, 0));
+      const loadedSurface = await answerOf(() => windAtHeight(first.maps, surface, 0, { box, step: 0 }, choice));
       expect(loadedSurface.state).toBe('ready');
-      expect(first.requests.peek(() => lackOf(windAtHeight(first.maps, surface, 0, box, choice, 0)), false)).toBeNull();
-      expect(first.requests.peek(() => lackOf(windAtHeight(first.maps, msl3000, 0, box, choice, 0)), false)).toEqual(
-        blank('offline')
-      );
+      expect(
+        first.requests.peek(() => lackOf(windAtHeight(first.maps, surface, 0, { box, step: 0 }, choice)), false)
+      ).toBeNull();
+      expect(
+        first.requests.peek(() => lackOf(windAtHeight(first.maps, msl3000, 0, { box, step: 0 }, choice)), false)
+      ).toEqual(blank('offline'));
 
       /* Cache msl3000 wind only: offline peek reports msl3000 available (null) and surface offline */
       const second = mapSourceWith({ wind: () => [5, 0] });
-      const loadedAloft = await answerOf(() => windAtHeight(second.maps, msl3000, 0, box, choice, 0));
+      const loadedAloft = await answerOf(() => windAtHeight(second.maps, msl3000, 0, { box, step: 0 }, choice));
       expect(loadedAloft.state).toBe('ready');
       expect(
-        second.requests.peek(() => lackOf(windAtHeight(second.maps, msl3000, 0, box, choice, 0)), false)
+        second.requests.peek(() => lackOf(windAtHeight(second.maps, msl3000, 0, { box, step: 0 }, choice)), false)
       ).toBeNull();
-      expect(second.requests.peek(() => lackOf(windAtHeight(second.maps, surface, 0, box, choice, 0)), false)).toEqual(
-        blank('offline')
-      );
+      expect(
+        second.requests.peek(() => lackOf(windAtHeight(second.maps, surface, 0, { box, step: 0 }, choice)), false)
+      ).toEqual(blank('offline'));
     } finally {
       vi.useRealTimers();
     }

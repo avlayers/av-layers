@@ -9,6 +9,8 @@ import { mix } from '@av/air/math';
 import type { Choice, WindField, WindHeight } from '../../feed.ts';
 import { blank, isBlank, type Blank, type Reading } from '../../reading.ts';
 import { nativeGrid } from '../cells.ts';
+import { viewOf } from '../view.ts';
+import type { Places } from './fields.ts';
 import { mayAverage } from './level.ts';
 import { priorityOf } from './loaders.ts';
 import type { Hold } from './retained.ts';
@@ -201,23 +203,35 @@ export function windAtHeight(
   maps: MapSource,
   height: WindHeight,
   ms: number,
-  box: Box,
+  { box, step }: Places,
   choice: Choice,
-  step: number
+  immediate = false
 ): Reading<WindField> {
   const seen = maps.viewAt(box, ms, choice);
   if (seen.state !== 'ready') return seen;
   const { what, load } = loadOf(height);
-  const { frame, view } = seen.value;
+  const { frame, view: area } = seen.value;
   const grid = nativeGrid(frame.run.build);
-  const isAveraged = grid !== undefined && mayAverage(grid, view, step);
+  const isAveraged = grid !== undefined && mayAverage(grid, area, step);
+  /* Keep the original run, level and lift footprint. Wind columns dominate bytes, so round their margin
+     to a sixteenth of the extent for TOL, which samples points exactly. Other heights cache 220 m bins and need the margin. In Stubai this keeps six of sixteen tiles, including the interpolation halo. */
+  const local =
+    height.kind === 'top' &&
+    !isAveraged &&
+    !frame.run.isStored &&
+    grid?.kind === 'regular-latlon' &&
+    !grid.wrapLongitude
+      ? viewOf(box, 16)
+      : null;
+  const view = local ? { ...area, key: `${area.key}/${local.key}`, windBounds: local.bounds } : area;
   const read = async (signal: AbortSignal, hold: Hold, screen?: Screen) => {
-    const loaded = await load(maps, seen.value, isAveraged, [signal, hold], screen);
+    const loaded = await load(maps, { frame, view }, isAveraged, [signal, hold], screen);
     return isBlank(loaded) ? loaded : { ...loaded, from: frame.run, expiresAtMs: frame.run.build.expiresAtMs };
   };
   return maps.read<WindField>({
     kind: 'wind',
     blend: true,
+    immediate,
     frame,
     view,
     keepNeighbour: true,
@@ -229,6 +243,6 @@ export function windAtHeight(
             read(signal, hold, { south: latLon([0, box[3]]).lat, north: latLon([0, box[1]]).lat, fill })
         : undefined,
     max: MAX_CACHED,
-    repeat: () => windAtHeight(maps, height, ms, box, choice, step)
+    repeat: () => windAtHeight(maps, height, ms, { box, step }, choice)
   });
 }

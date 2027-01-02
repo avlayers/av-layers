@@ -14,7 +14,7 @@ import {
   type Stage
 } from '@av/map';
 import { xNear, type Pos } from '@av/pilot';
-import { format, isSavingData, isWide, paceHours, render, S, setView, shownLayer } from '@av/state';
+import { format, isSavingData, isWide, paceHours, S, setView, shownLayer } from '@av/state';
 import { mapStyle, markFonts, type MapStyle } from '@av/tokens';
 import { keepFocus } from '../parts/keepFocus.ts';
 import { barHeight } from '../parts/pane/index.ts';
@@ -25,7 +25,7 @@ import { drawSmallLaunches, placeLaunches } from './launchmarks.ts';
 import { updateLaunches, type Shown } from './launches.ts';
 import { Marks, type PlacedExtra } from './Marks.tsx';
 import { isFlatMapVisible, playWind, weatherOverlay } from './loading.ts';
-import { onDemand, overlay } from './overlay.ts';
+import { onDemand, optional, overlay } from './overlay.ts';
 import { isDarkMap, landNow } from '../paint/look.ts';
 import { drawShade, mask } from './shade.ts';
 import { standingMarks } from './standing.ts';
@@ -41,23 +41,7 @@ const square = (x: number, y: number, half: number): Rect => [x - half, y - half
 
 const xcOverlays = overlay(() => import('./xc.ts').then(m => m.XC_OVERLAYS));
 /* Track the opening view while it loads, so a quick comparison is already a change of day. */
-let ahead: (() => void) | undefined;
-let loadingAhead = false;
-function lookAhead(): void {
-  if (ahead) return ahead();
-  if (loadingAhead || isSavingData()) return;
-  loadingAhead = true;
-  import('./ahead.ts').then(
-    m => {
-      ahead = m.lookAhead;
-      render();
-    },
-    () =>
-      setTimeout(() => {
-        loadingAhead = false;
-      }, 60_000)
-  );
-}
+const ahead = optional(() => import('./ahead.ts').then(m => m.lookAhead), 60_000);
 const drawingsIf = (isWanted: boolean) => (isWanted ? onDemand.value : null);
 
 /** Styles for what is on the land, and for what is on the coloured layer. */
@@ -192,8 +176,9 @@ export function paint(stage: Stage, parts: Parts): void {
       parts,
       updateLaunches(at => isOn(stage, at))
     );
-    if (!paceHours(playWind)) lookAhead();
   }
+  const followTime = visible && !paceHours(playWind);
+  ahead(followTime && !isSavingData())?.(followTime);
   if (!visible) {
     xcOverlays.prepare(false);
     weatherOverlay(false);

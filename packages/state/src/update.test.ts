@@ -74,6 +74,9 @@ it.each([false, true])('flushes a same-step release and draws a new route quarte
   const stop = onBeat(move);
   try {
     startScrub();
+    drawNow();
+    expect(draw).toHaveBeenCalledOnce();
+    draw.mockClear();
     scrubTo(0, 12.05);
     drawNow();
     expect(move).toHaveBeenCalledOnce();
