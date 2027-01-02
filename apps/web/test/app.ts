@@ -41,7 +41,6 @@ import {
 } from '@av/state/testing';
 import { readLink } from '@av/state/link';
 import { start } from '../src/app.ts';
-import { resetAnnouncement } from '../src/glide/announce.ts';
 import { handOver } from '../src/map/camera.ts';
 import { follow } from '../src/places/follow.ts';
 import { warmUp } from '../src/register.ts';
@@ -322,7 +321,6 @@ export async function open(...acts: readonly string[]): Promise<void> {
   dispatchEvent(new PopStateEvent('popstate'));
   Object.assign(S.map, PLAIN);
   said.length = 0;
-  resetAnnouncement();
   await settle();
   await go(...acts);
 }

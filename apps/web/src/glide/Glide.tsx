@@ -1,8 +1,7 @@
 /** The glide pane: the path over the ground from the side, the needed and the available glide ratio, and the settings. */
 import { UNKNOWN } from '@av/air';
-import { signed, type Glide as Line } from '@av/pilot';
+import { signed, VERDICTS, type Glide as Line } from '@av/pilot';
 import { format, hasRouteBelow, isShort, isWide, S, type Command } from '@av/state/view';
-import { useEffect } from 'preact/hooks';
 import { IconButton, Loading, Svg } from '@av/ui';
 import { Head, judged } from '../parts/Head.tsx';
 import { useBeat } from '../parts/hooks.ts';
@@ -11,7 +10,6 @@ import type { PaneView } from '../parts/panes.ts';
 import { GOAL_HINT, TapHint } from '../parts/TapHint.tsx';
 import { deselect } from './commands.ts';
 import './days.ts';
-import { announced, resetAnnouncement } from './announce.ts';
 import { Dials, Face } from './dials.tsx';
 import { glideNow, type GlideNow } from './model.ts';
 import './onmap.ts';
@@ -126,19 +124,20 @@ function Glide({ w }: { readonly w: number }) {
   );
 }
 
-function Announcement() {
-  useEffect(() => resetAnnouncement, []);
+/** The verdict for screen readers, said when it changes. A focused dial says its own value. */
+function Verdict() {
+  const now = glideNow();
   return (
     <p class="sr-only" role="status">
-      {announced()}
+      {now && !now.waiting && VERDICTS[now.verdict]}
     </p>
   );
 }
-/** The announcement stays mounted while the pane swaps between waiting and the glide. */
+/** The verdict stays mounted while the pane swaps between waiting and the glide. */
 const Body = ({ w }: { readonly w: number }) => (
   <>
     <Glide w={w} />
-    <Announcement />
+    <Verdict />
   </>
 );
 export const glidePane: PaneView = { Body, folds: true, deselect };

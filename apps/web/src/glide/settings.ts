@@ -4,7 +4,6 @@ import { clamp, stepped } from '@av/air/math';
 import { update, define, format, glideWing, named, S, type GlideSettings } from '@av/state';
 import type { IconRef } from '@av/tokens/icons';
 import { DIAL_PX, inSteps, rollback, slider } from '../dom/touch.ts';
-import { announce, resetAnnouncement, type Say } from './announce.ts';
 import { glideStart } from './start.ts';
 import { paneIcons } from '@av/tokens/pane-icons';
 
@@ -108,32 +107,17 @@ export const DIALS: Readonly<Record<DialId, Dial>> = {
   }
 };
 
-/** The dial in words, for a screen reader. */
-const spoken = (id: DialId) => () => [DIALS[id].name, ...DIALS[id].say()].filter(Boolean).join(' ');
-/** A reader speaks the value of the slider that has the focus, so after its steps only the verdict follows. */
-const stepSay = (): Say => (document.activeElement?.matches('[role=slider]') ? 'verdict' : 'value');
-function turnDial(text: string, steps: number, say: Say): void {
-  const id = named(DIAL_IDS, text);
-  DIALS[id].turn(steps);
-  announce(say, spoken(id));
-}
-function undoDial(id: string): () => void {
-  if (id === 'startHeight') return rollback(S.glide, 'startHeight', 'from');
-  return S.glide.wing ? rollback(S.glide, 'wing') : rollback(S, 'wing');
-}
 slider('dial', {
-  /* the undo also forgets what was to be said, with a change just before the drag */
   snapshot(id) {
-    const undo = undoDial(id);
-    return () => {
-      undo();
-      resetAnnouncement();
-    };
+    if (id === 'startHeight') return rollback(S.glide, 'startHeight', 'from');
+    return S.glide.wing ? rollback(S.glide, 'wing') : rollback(S, 'wing');
   },
   sideways: true,
   pullOnly: true,
-  step: (by, id) => turnDial(id, by, stepSay()),
-  ...inSteps(DIAL_PX, (steps, id) => turnDial(id, steps, 'value'))
+  step: (by, id) => DIALS[named(DIAL_IDS, id)].turn(by),
+  ...inSteps(DIAL_PX, (steps, id) => {
+    DIALS[named(DIAL_IDS, id)].turn(steps);
+  })
 });
 /** The height moves faster than the finger by this factor. */
 const PULL = 1.5;
@@ -149,14 +133,11 @@ slider('glide-start', {
   move({ dy }) {
     startAt(from - dy * scale * PULL);
   },
-  step(by) {
-    climbSteps(by);
-    announce(stepSay(), spoken('startHeight'));
-  }
+  step: climbSteps
 });
 define({
   dial(text) {
     const [id = '', steps] = text.split(',');
-    turnDial(id, Number(steps), 'value');
+    DIALS[named(DIAL_IDS, id)].turn(Number(steps));
   }
 });
