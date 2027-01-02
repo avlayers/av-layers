@@ -30,8 +30,6 @@ export interface Slider {
   step?(by: 1 | -1, arg: string): void;
   /** Vertical movements scroll or move the pane instead. */
   readonly sideways?: boolean;
-  /** A deliberate horizontal movement can take over from a long press. */
-  readonly dragAfterHold?: boolean;
   /** Taps are ignored. */
   readonly pullOnly?: boolean;
 }

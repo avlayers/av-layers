@@ -1,6 +1,6 @@
 /** A long press, or the mouse at rest, shows the name of an element or the explanation of a position in a drawing. */
 import { HOLD_MS, TAP_PX } from '@av/map';
-import { explanationOf, sliderOf } from '../../dom/touch.ts';
+import { explanationOf } from '../../dom/touch.ts';
 import { hideTip, showTip } from './tip.ts';
 
 /** Time until the text is hidden after the release, and after a tap, ms. */
@@ -95,10 +95,11 @@ export function moveHold(event: PointerEvent): void {
   else {
     const at = from.target as Element;
     if (at.closest('[data-mark]')) hideTip();
-    const dx = Math.abs(event.clientX - from.clientX);
-    if (dx <= Math.max(2 * TAP_PX, Math.abs(event.clientY - from.clientY))) return;
-    const slide = at.closest<HTMLElement>('[data-slide]');
-    if (slide && sliderOf(slide)?.[0].dragAfterHold) cancelHold();
+    if (
+      at.closest('[data-scrub]') &&
+      Math.abs(event.clientX - from.clientX) > Math.max(2 * TAP_PX, Math.abs(event.clientY - from.clientY))
+    )
+      cancelHold();
   }
 }
 /** Whether the touch is a hold, which changes nothing. */

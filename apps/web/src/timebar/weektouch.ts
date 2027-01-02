@@ -30,7 +30,6 @@ const pull = (touch: Touch): void =>
   scrubAxis() === 'day' ? pickDay(touch.x) : scrubTo(...timeAt(touch.x, Number(touch.arg)));
 slider('weekline', {
   snapshot: () => rollback(S, 't'),
-  dragAfterHold: true,
   start(touch) {
     if (isName(touch.y)) holdDays(true);
     else startScrub();

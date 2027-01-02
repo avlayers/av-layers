@@ -33,7 +33,6 @@ explainOn('days', (_, share) => dayWords(firstBarDay() + Math.floor(clamp(share,
 
 slider('bar', {
   snapshot: () => rollback(S, 't'),
-  dragAfterHold: true,
   sideways: true,
   start(touch) {
     startScrub();
@@ -49,7 +48,6 @@ slider('bar', {
 
 slider('days', {
   snapshot: () => rollback(S, 't'),
-  dragAfterHold: true,
   start(touch) {
     holdDays(true);
     pickDay(touch.x);
