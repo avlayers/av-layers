@@ -1,10 +1,12 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { ESLint } from 'eslint';
+import tseslint from 'typescript-eslint';
 import { describe, expect, it } from 'vitest';
 import { isLook, LOOK_PACKAGES } from './lint-layers.ts';
 
-const eslint = new ESLint({ cwd: fileURLToPath(new URL('..', import.meta.url)) });
+/** The snippets belong to no TypeScript project. */
+const eslint = new ESLint({ overrideConfig: tseslint.configs.disableTypeChecked, cwd: fileURLToPath(new URL('..', import.meta.url)) });
 async function problems(filePath: string, code: string): Promise<string[]> {
   const [result] = await eslint.lintText(code, { filePath });
   return result!.messages.filter(({ ruleId }) => ruleId === 'av/layers').map(({ message }) => message);
