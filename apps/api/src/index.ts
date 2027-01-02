@@ -29,8 +29,8 @@ import { serveTransect } from './transect';
 import { paletteSvg } from './palette-svg';
 import { serveRidge } from './ridge';
 import { type RequestMetrics, boundResponse, mapBounded, r2WaitDuration, ResourceLimitError, StorageUnavailableError, waitFor, type WaitContext } from './resources';
-import { WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES, WIND_PACK_MAX_QUERY_CHARS, WIND_PACK_MAX_SPANS, validFrameSpan } from '@av/contracts/wind-data';
-import { frameLayout, windChunk, windFrame, windSpanBytes, windSpanRanges, windSpans } from './wind-data';
+import { FINE_TOP, WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES, WIND_PACK_MAX_QUERY_CHARS, WIND_PACK_MAX_SPANS, validFrameSpan } from '@av/contracts/wind-data';
+import { projectTops, frameLayout, windChunk, windFrame, windSpanBytes, windSpanRanges, windSpans } from './wind-data';
 import { historyTile, launchTile } from './launches';
 import { historyUntil, keptManifest, keptRuns } from './history';
 import { seriesChunks, seriesIndex } from './wind-series';
@@ -366,10 +366,12 @@ app.get(ROUTES.dataFrame.path, async c => {
 });
 
 /** A chunk span as its URL names it (`kind`, then `tile` or `first-last`), or a 400. */
-function chunkSpan(kind: string, tile: string): { kind: string; start: number; count: number } {
+function chunkSpan(name: string, tile: string) {
+  // A projection is charged and verified as the full source chunk.
+  const top = name === FINE_TOP, kind = top ? 'fine' : name;
   const span = /^(0|[1-9][0-9]{0,9})(?:-(0|[1-9][0-9]{0,9}))?$/.exec(tile), start = span ? Number(span[1]) : -1, end = span ? Number(span[2] ?? span[1]) : -1;
   if ((kind !== 'wind' && kind !== 'fine' && !/^(?:(?:overview|lift)-[1-9][0-9]{0,4}|field-[a-z][a-z0-9-]{0,62}[a-z0-9])$/.test(kind)) || !validFrameSpan(start, end)) fail(400, 'invalid-parameter', 'Invalid wind chunk');
-  return { kind, start, count: end - start + 1 };
+  return { kind, top, start, count: end - start + 1 };
 }
 /**
  * R2 reads one frame pack keeps in flight. A download settles at about six packs at once, measured, and a pack names about
@@ -403,17 +405,28 @@ app.get(ROUTES.dataPack.path, async c => {
     const body = new Uint8Array(bytes);
     await mapBounded(groups, PACK_READS, c.req.raw.signal, (group, reads) =>
       windSpans(c.env.BUCKET, m, entry, frame, group.kind, group.spans, c.executionCtx, reads, { body, at: group.at }));
-    return response(body, 'application/octet-stream', m.expiresAt, `pack-${frame}-${await sha256Hex(new TextEncoder().encode(`${named}|${variant}`))}`);
+    let from = 0, at = 0;
+    for (const [i, span] of spans.entries()) {
+      const size = chunkBytes[i]! * span.count;
+      if (span.top) at = projectTops(body, from, at, span.count);
+      else {
+        if (at !== from) body.copyWithin(at, from, from + size);
+        at += size;
+      }
+      from += size;
+    }
+    return response(body.subarray(0, at), 'application/octet-stream', m.expiresAt, `pack-${frame}-${await sha256Hex(new TextEncoder().encode(`${named}|${variant}`))}`);
   }, variant)));
 });
 
 app.get(ROUTES.dataChunk.path, async c => {
   query(new URL(c.req.url), []);
-  const frame = validateId(requiredParam(c, 'frame')), { kind, start, count } = chunkSpan(requiredParam(c, 'kind'), requiredParam(c, 'tile'));
+  const frame = validateId(requiredParam(c, 'frame')), { kind, top, start, count } = chunkSpan(requiredParam(c, 'kind'), requiredParam(c, 'tile'));
   const { entry, manifest: m } = await pinnedBuild(c);
   const mapData = requireMapData(m, entry);
   return gzipOnSend(edgeRevalidate(await cached(c.req.raw, m.expiresAt, c.executionCtx, async () => {
     const chunk = await windChunk(c.env.BUCKET, m, entry, frame, kind, start, c.executionCtx, c.req.raw.signal, count);
+    if (top) return response(chunk.subarray(0, projectTops(chunk, 0, 0, count)), 'application/octet-stream', m.expiresAt, `top-${chunk.etag}`);
     return response(chunk as Uint8Array<ArrayBuffer>, 'application/octet-stream', m.expiresAt, chunk.etag);
   }, mapCacheRepresentation(mapData))));
 });

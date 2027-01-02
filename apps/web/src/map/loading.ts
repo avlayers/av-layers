@@ -46,9 +46,10 @@ export function readMap(t?: number): readonly Reading<unknown>[] {
   if (isMapHidden()) return [];
   const at = t ?? mapHour();
   const layer = shownLayer();
+  // Request the colour field first so its tiles lead the packs of this frame.
+  const colour = layer && (layer !== 'xc' || t === undefined) ? layerAt(layer, layer === 'xc' ? xcHour() : at) : null;
   const overlays = drawnOverlays().flatMap(id => OVERLAY_INFO[id].from(at));
-  if (!layer || (layer === 'xc' && t !== undefined)) return overlays;
-  return [layerAt(layer, layer === 'xc' ? xcHour() : at), ...overlays];
+  return colour ? [colour, ...overlays] : overlays;
 }
 export const isLoading = (reading: Reading<unknown>): boolean => lackOf(reading)?.state === 'loading';
 /** The map, or the forecast of the place whose hours the time bar has. */

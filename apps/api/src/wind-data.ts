@@ -1,4 +1,5 @@
-import { fineTerrainSlots, sampleFineTerrain, validFineTerrain, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, WIND_SPAN_MAX_BYTES, assertWindFrameLayout, decodeTileMask, interleaveBytePlanesInPlace, parseFrameLayout, windFrameParts, windDataSchema, windLayout, parseWindFrame, type WindFrame } from '@av/contracts/wind-data';
+import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE } from '@av/contracts/layers';
+import { FINE_CELL, FINE_CELL_OUTPUT, FINE_TOP_BYTES, WIND_FINE_TILE_SIZE, validLiftFlags, fineTerrainSlots, sampleFineTerrain, validFineTerrain, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, WIND_SPAN_MAX_BYTES, assertWindFrameLayout, decodeTileMask, interleaveBytePlanesInPlace, parseFrameLayout, windFrameParts, windDataSchema, windLayout, parseWindFrame, type WindFrame } from '@av/contracts/wind-data';
 import { planPreparedSample } from '@av/contracts/sample-reduction';
 import { hexSlice, prepareGridGeometry, sha256Hex, type ManifestV5, type StoredModelPointer } from '@av/contracts';
 import { renderedFrames } from '@av/contracts/publication';
@@ -222,6 +223,26 @@ export function windSpanRanges<S extends WindSpan>(
     at += span.count * width;
   }
   return groups;
+}
+
+/**
+ * Compact an authenticated span in its private response buffer. Read all original flags before
+ * dropping the terrain and AGL planes. Neither the range cache nor the archive is projected.
+ */
+export function projectTops(body: Uint8Array, start: number, at: number, count: number): number {
+  const cells = WIND_FINE_TILE_SIZE ** 2;
+  for (let tile = 0; tile < count; tile++, start += cells * WIND_FINE_CELL_BYTES, at += FINE_TOP_BYTES) {
+    const msl = start + FINE_CELL.liftMsl * cells;
+    body.copyWithin(at, msl, msl + cells * 2);
+    for (let i = 0; i < cells; i++) {
+      const packed = body[start + FINE_CELL.packed * cells + i]!, flags = body[start + FINE_CELL.mslFlags * cells + i]!;
+      if ((packed & ~(STATUS_MASK | FINE_CELL_OUTPUT)) || (packed & STATUS_MASK) === STATUS_NO_LIFT || body[start + 9 * cells + i] !== 0
+        || !validLiftFlags(flags) || !validLiftFlags(body[start + FINE_CELL.aglFlags * cells + i]!))
+        fail(503, 'publication-invalid', 'Invalid fine cell');
+      body[at + 2 * cells + i] = packed & FINE_CELL_OUTPUT ? flags : STATUS_OUTSIDE;
+    }
+  }
+  return at;
 }
 
 export async function windChunk(bucket: R2Bucket, m: ManifestV5, entry: Entry, frame: string, kind: string, tile: number, ctx: WaitContext, signal: AbortSignal, count = 1): Promise<Uint8Array<ArrayBuffer> & { etag?: string }> {
