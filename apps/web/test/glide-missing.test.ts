@@ -79,14 +79,14 @@ it('draws no range and hides wind-dependent numbers without a wind forecast, unt
       'Glide profile',
       false
     ]);
-    S.folded = true;
+    S.isFolded = true;
     S.glide.along = 500;
     await settle();
     expect([textOf('.head .numbers small'), has('.glide-picture .wing-over .height-line')], `${name} folded`).toEqual([
       '–',
       false
     ]);
-    S.folded = false;
+    S.isFolded = false;
     S.glide.along = null;
     await go('glide-wind');
     expect(view(), `${name} still`).toEqual(known);

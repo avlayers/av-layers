@@ -74,7 +74,7 @@ function glideEnd(): End | null {
   return {
     at: now.goal,
     t: S.t + now.line.minutes / 60,
-    ...(S.glide.still ? NO_WIND : FORECAST),
+    ...(S.glide.isWindless ? NO_WIND : FORECAST),
     isWaiting: !!now.waiting || exportStatus() === 'pending'
   };
 }

@@ -8,7 +8,7 @@ define({
   back() {
     cancelRouteDrag();
     if (S.full) return act('shut');
-    if (S.naming) return act('name-undo');
+    if (S.nameDraft) return act('name-undo');
     if (S.isPicking) return act('layers');
     if (closeReliefMenu()) return;
     if (paneView(S.pane)?.deselect?.()) return;

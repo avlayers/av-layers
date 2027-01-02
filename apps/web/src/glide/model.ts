@@ -58,7 +58,7 @@ function startCall({ at, alt, ground, spot, isInAir }: Start, t: number): Settle
   return settle([
     ...(spot ? [assess(spot, t).call] : []),
     ...(isInAir ? [airCallAt(at, ground, [alt, alt], t)] : []),
-    ...(S.glide.still ? [openCall('still-air')] : [])
+    ...(S.glide.isWindless ? [openCall('still-air')] : [])
   ]);
 }
 /** The airspace over all the ground that is loaded. No path leaves it. */
@@ -115,12 +115,12 @@ export function glideAt(t: number): Judged | null {
 }
 /** What a glide depends on, apart from the time and the data. */
 export function glideKey(start = glideStart(), goal = glideGoal()): string {
-  const { still } = S.glide;
+  const { isWindless } = S.glide;
   const { ratio, speed, sink, goalHeight } = glideWing(S);
   const spot = start?.spot;
   const checks = spot && [spot.closed, spot.sectors, spot.faces, spot.flat, spot.guessed, spot.aloft];
   const ends = [start?.at, start?.alt, start?.isInAir, checks, goal, goalHeight];
-  return [...ends, still, ratio, speed, sink, limitsKey(), S.model].join('|');
+  return [...ends, isWindless, ratio, speed, sink, limitsKey(), S.model].join('|');
 }
 
 /** The wind on the path of a glide; null in still air, or if it is not known. */
@@ -128,7 +128,7 @@ export function windOnPath(
   { start, goal }: Pick<GlideNow, 'start' | 'goal'>,
   step: Glide['steps'][number]
 ): Wind | null {
-  const along = goal && !S.glide.still ? valueOf(airTo(start, goal)) : null;
+  const along = goal && !S.glide.isWindless ? valueOf(airTo(start, goal)) : null;
   const hour = along && hourOver(along, step.at, S.t + step.minutes / 60);
   return hour ? windAt(hour, step.z) : null;
 }
@@ -147,6 +147,6 @@ export function glideNow(): GlideNow | null {
   const glide = glideAt(S.t);
   if (!start || !map || !glide) return null;
   const hour = hourAt(latLon(start.at), S.t);
-  const wind = S.glide.still ? 0 : ((hour && windAt(hour, start.alt)?.speed) ?? null);
+  const wind = S.glide.isWindless ? 0 : ((hour && windAt(hour, start.alt)?.speed) ?? null);
   return { ...glide, ...zonesAround(start), start, map, wind };
 }

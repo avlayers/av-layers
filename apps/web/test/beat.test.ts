@@ -15,7 +15,7 @@ const flyTo = (along: number) => (): void => {
 };
 /** Less than a step from the open hour, so the hour itself stays. */
 function scrub(): void {
-  S.still = false;
+  S.hasNoMotion = false;
   startScrub();
   scrubTo(0, NOON + 0.4);
 }

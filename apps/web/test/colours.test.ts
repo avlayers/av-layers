@@ -57,7 +57,7 @@ it('reuses hourly wind, weather and coverage samples through a scrub and reads n
     cloud: true,
     launches: false
   });
-  S.still = false;
+  S.hasNoMotion = false;
   S.map.k *= 2;
   await settle();
   startScrub();
@@ -106,7 +106,7 @@ it('shows the selected hour and its wind while scrubbing until both hours can bl
   );
   await open();
   Object.assign(S.map, { layer: 'climb', wind: true, flow: true });
-  S.still = false;
+  S.hasNoMotion = false;
   startScrub();
   scrubTo(0, NOON + 0.8);
   await pass(500);

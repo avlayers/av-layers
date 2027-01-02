@@ -78,7 +78,7 @@ export function trendOf(day: number): Trend {
   if (lackOf(earlier)?.state === 'loading' || earlier.state === 'blank' || hasFailed(earlier)) return 0;
   if (!jobs.some(job => job.key === key)) {
     jobs.push({ key, spot, day, model: run.model });
-    if (jobs.length === 1) setTimeout(work, S.still ? 0 : FIRST_MS);
+    if (jobs.length === 1) setTimeout(work, S.hasNoMotion ? 0 : FIRST_MS);
   }
   return 0;
 }

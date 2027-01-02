@@ -80,7 +80,7 @@ function farther(
 const overStart = new Cache<'hour', AreaWind>(1);
 /** The wind of the open hour over the whole area, or the one over the start while that is loading or missing. */
 function windNow({ at, alt }: GlideStart): AreaWind | null {
-  if (S.glide.still) return null;
+  if (S.glide.isWindless) return null;
   const has = (w: AreaWind | null | undefined): w is AreaWind => !!w?.at(at[0], at[1], alt);
   const area = valueOf(feed().winds(fullHour(S.t), boxAround(at, radiusOf(at)), chosen()));
   if (has(area)) return area;
@@ -93,7 +93,7 @@ function calmNow(): GlideMap | null {
   return start && searched(start);
 }
 /** Whether the range has wind to compute with: either forecast wind or chosen still air. */
-export const hasRangeWind = (map: GlideMap | null): map is GlideMap => !!map && (S.glide.still || !!map.wind);
+export const hasRangeWind = (map: GlideMap | null): map is GlideMap => !!map && (S.glide.isWindless || !!map.wind);
 /** The range at the open time. Null while the ground is loading. The search is rough while the time is dragged. */
 export function reachNow(): GlideMap | null {
   const start = startNow();
@@ -115,7 +115,7 @@ export function lineTo(goal: Pos): Glide | null {
 }
 /** The wind along the line at a time; null in still air. */
 const windAlong = (air: Along, t: number): AreaWind | null =>
-  S.glide.still ? null : windFromColumns(at => hourOver(air, at, t));
+  S.glide.isWindless ? null : windFromColumns(at => hourOver(air, at, t));
 const paths = new Cache<string, Glide>(200);
 /** The best path to a goal at any time, in the forecast along the line to it. */
 export function lineAt(goal: Pos, t: number, air: Along): Glide | null {
@@ -129,7 +129,7 @@ export function lineAt(goal: Pos, t: number, air: Along): Glide | null {
     const search = (start: GlideStart): GlideMap | null => farther(glideMap(start), start, search);
     return bestGlide(calm, goal, wind, () => (isWorthwhile() ? search({ ...calm, wind, isRough }) : null));
   };
-  return paths.of([positionKey(goal), t, S.glide.still, isRough].join('|'), make, [calm, air]);
+  return paths.of([positionKey(goal), t, S.glide.isWindless, isRough].join('|'), make, [calm, air]);
 }
 
 /**

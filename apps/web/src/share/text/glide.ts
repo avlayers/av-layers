@@ -19,7 +19,7 @@ export function glideText(): string | null | undefined {
   if (!now) return glideGround()?.state === 'blank' ? null : undefined;
   const { wind, units } = format();
   const { ratio, speed } = glideWing(S);
-  const still = S.glide.still ? ', still air' : '';
+  const still = S.glide.isWindless ? ', still air' : '';
   return sentence({
     call: now,
     why: glideReason(now),

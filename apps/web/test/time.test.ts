@@ -97,7 +97,7 @@ it.each([
 it('keeps the weekline strip DOM across beat and scrub ticks while updating the marker overlay', async () => {
   resize(DESKTOP);
   await open('open:elfer');
-  S.still = false;
+  S.hasNoMotion = false;
   const strip = find('.weekline-days > svg.strip');
   const firstChild = strip.firstChild;
   const marksBefore = find('.weekline-days > svg.wing-over').innerHTML;

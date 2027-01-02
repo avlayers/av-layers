@@ -12,14 +12,20 @@ type Pair = `${number},${number}`;
 /** `null` stands for no argument. */
 interface Arguments {
   /* what is open */
+  /** The Back button or Escape: closes what opened last, such as a full page or the layer picker. */
   back: null;
+  /** Closes every pane, down to the map. */
   close: null;
+  /** Closes the layer picker, or else the open pane, and shows the one below. */
   leave: null;
+  /** The pane one size smaller, then `leave`. A pane that folds keeps its head, and the next call opens it again. */
   lower: null;
   step: null;
+  /** The pane stays at this stop, counted from below, after a drag. 0 is `leave`. */
   rest: number;
   layers: null;
   show: FullPage;
+  /** Closes the full page, and shows the one before it. `all` shows the map. */
   shut: null | 'all';
   charts: null;
   whole: null;

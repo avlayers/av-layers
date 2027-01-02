@@ -50,7 +50,7 @@ it("downloads a launch's area from its page before opening Offline", async () =>
 
 it('does not start a route at a replacement pin while both places are loading', async () => {
   connect(waitingFeed());
-  S.still = true;
+  S.hasNoMotion = true;
   expect(isCommand('route')).toBe(false);
   const load = lazyCommands().get('route')!;
   const part = load();
@@ -66,7 +66,7 @@ it('does not start a route at a replacement pin while both places are loading', 
 });
 
 it('drops a pending Glide when the departure, model or wing position changes', async () => {
-  reset({ still: true });
+  reset({ hasNoMotion: true });
   connect(createSampleFeed({ assets: sampleAssets() }));
   await lazyCommands().get('route')!();
   S.routes = ROUTES.map(({ id, name, pts }) => ({ id, name, points: pts.map(([lat, lon]) => xy(lat, lon)) }));
@@ -98,7 +98,7 @@ it('drops a pending Glide when the departure, model or wing position changes', a
 });
 
 it('accepts search and Escape before and after shortcuts load, except during composition', async () => {
-  reset({ still: true });
+  reset({ hasNoMotion: true });
   connect(waitingFeed());
   const root = document.body.appendChild(document.createElement('div'));
   const Search = await pages.search.load();

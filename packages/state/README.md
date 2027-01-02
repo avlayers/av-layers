@@ -43,6 +43,15 @@ act('words'); // the command of data-act="words"; draws in the next frame
 [main.ts](../../apps/web/src/main.ts) has the order of a start: `restore` the settings,
 `connect` a feed, set the time, then follow the link.
 
+## Short names
+
+- `S`: the state. Everything the app shows follows from it and the data of the feed.
+- `act`: runs a command, as the `data-act` of a button does.
+- `beat`: asks for a frame that moves only what follows a gesture or an animation, without
+  drawing the app. `onBeat` adds such a follower.
+- `words`: as a setting and a command, the icon labels. In a `Message`, its text for screen
+  readers. In `@av/sky/svg`, the function that draws text.
+
 ## Add a setting
 
 1. Add the field and its first value in [state.ts](src/state.ts): to `MapState` if it is

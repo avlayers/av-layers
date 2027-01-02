@@ -216,7 +216,7 @@ describe('the first look', () => {
     await settle();
     expect(launchesInView()).toEqual([]);
 
-    S.still = false;
+    S.hasNoMotion = false;
     use(changed({ field: () => LOADING, launchHours: () => LOADING }));
     const timers = watchFirstLookTimers();
     const isDone = look(true);

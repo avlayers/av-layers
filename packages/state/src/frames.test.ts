@@ -53,7 +53,7 @@ it('cancels a step, also one whose frame has begun, and runs the same step twice
 });
 it.each([false, true])('ends an animation whose step throws, still=%s', async still => {
   const [{ animate, isAnimating }, { S }] = await Promise.all([import('./motion.ts'), import('./state.ts')]);
-  S.still = still;
+  S.hasNoMotion = still;
   const done = vi.fn();
   const start = (): void => animate('camera', 300, thrower, done);
   if (still) expect(start).toThrow(boom);

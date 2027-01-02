@@ -40,7 +40,7 @@ describe('the focus', () => {
   it('returns from search to the pending rename on Escape', async () => {
     await open('here:195999,129510', 'save', 'show:search');
     await press('Escape');
-    expect([S.full, !!S.naming]).toEqual([null, true]);
+    expect([S.full, !!S.nameDraft]).toEqual([null, true]);
     expect(focused()).toBe(find('[data-type=name]'));
   });
   it('keeps Undo out of the tab order until the dialog closes', async () => {

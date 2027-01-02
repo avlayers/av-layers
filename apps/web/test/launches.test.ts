@@ -168,7 +168,7 @@ describe('launch assessment caching', () => {
       for (const id of startIds) if (!nowIds.includes(id)) left.add(id);
       /* launchesInView() order matches chosen first, then bestFirst on the currently visible launches */
       const inView = launchesInView();
-      const chosenId = S.lastSite?.id ?? S.standIn?.id;
+      const chosenId = S.lastSite?.id ?? S.standInSite?.id;
       const expected = [...inView]
         .sort((a, b) => Number(a.spot.id !== chosenId) - Number(b.spot.id !== chosenId) || state.bestFirst(a, b))
         .map(({ spot }) => spot.id);

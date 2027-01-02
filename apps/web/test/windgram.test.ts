@@ -215,7 +215,7 @@ describe('the windgram', () => {
     const line = (): number => Number(/^M([\d.]+)/.exec(find('.time-line').getAttribute('d')!)![1]);
     await open('day:3', 'open:elfer', 'page:windgram');
     const one = line();
-    S.still = false;
+    S.hasNoMotion = false;
     act('span:3');
     await pass(20);
     const days = find('.sky-days');

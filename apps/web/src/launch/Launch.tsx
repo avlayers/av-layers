@@ -87,9 +87,9 @@ function Story({ expanded, ...props }: PagesProps & { readonly expanded: boolean
   );
 }
 function Launch({ w }: { readonly w: number }) {
-  const { site: spot, naming, tall, lastPage } = S;
+  const { site: spot, nameDraft, tall, lastPage } = S;
   if (!spot) return <LoadingPlace />;
-  if (naming) return <Naming spot={spot} />;
+  if (nameDraft) return <Naming spot={spot} />;
   const page = launchPage(S);
   const open = page ?? FIRST;
   const collapse = isLandscape() ? page !== null : tall;

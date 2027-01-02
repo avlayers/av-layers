@@ -84,7 +84,7 @@ function followGlide({ from, to, still, polar }: NonNullable<Linked['glide']>, c
       goal: to && xy(to.lat, to.lon),
       startHeight: polar.startHeight,
       along: null,
-      still,
+      isWindless: still,
       tuned: false,
       wing: isOwnWing(wing) ? null : wing
     }

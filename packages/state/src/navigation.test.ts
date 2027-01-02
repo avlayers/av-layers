@@ -31,6 +31,14 @@ it('returns to the pane below as it was left', () => {
   closePane();
   expect([S.pane, S.paneHistory]).toEqual([null, []]);
 });
+it('opens a pane whole after a folded one', () => {
+  openPane('glide');
+  S.isFolded = true;
+  openPane('route');
+  expect(S.isFolded).toBe(false);
+  closePane();
+  expect(S.isFolded).toBe(true);
+});
 it('returns to a place that is still loading', () => {
   openPane('launch');
   const requested = { lat: 47, lon: 11 };
