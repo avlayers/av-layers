@@ -258,17 +258,21 @@ export class RequestCache {
     this.#remove(entries, key);
     this.notify();
   }
-  /** Makes room: removes the answers of some kinds that nobody needs, or if all are needed, those that the running draw has not read yet. */
-  clearHidden(names: readonly string[]): void {
+  /** Release hidden answers, or those unread so far if all were needed. True if only unvisited speculation was released. */
+  clearHidden(names: readonly string[], preferUnvisited = false): boolean {
     const groups = names.map(name => this.#entriesOf(name));
+    const unused = (entry: Entry) => !Number.isFinite(entry.lastRead) && wasAhead(entry) && !this.#isNeeded(entry);
+    const unvisitedOnly = preferUnvisited && groups.some(entries => [...entries.values()].some(unused));
     const hidden = groups.some(entries => [...entries.values()].some(entry => !this.#isNeeded(entry)));
     const since = hidden ? this.#completeAt : this.#drawnAt;
     for (const entries of groups)
       for (const [key, entry] of entries) {
         if (this.#isNeeded(entry, since)) continue;
+        if (unvisitedOnly && !unused(entry)) continue;
         if (wasAhead(entry)) this.#lost.room++;
         this.#remove(entries, key);
       }
+    return unvisitedOnly;
   }
   /** Repeats all failed requests at their next read. */
   retry(): void {

@@ -11,6 +11,7 @@ type Method = Exclude<
   | 'endDraw'
   | 'ahead'
   | 'aheadLost'
+  | 'canCompare'
   | 'retry'
   | 'online'
   | 'clock'
