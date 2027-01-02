@@ -71,9 +71,9 @@ export function samplePackedWindColumns(plan: SamplePlan, chunks: readonly (Pack
   if (!plan.contributors.length || chunks.length !== plan.contributors.length || offsets.length !== chunks.length) throw new RangeError('Column count does not match plan');
   let u = 0, v = 0, validWeight = 0, validCount = 0, missing = false, nearest = 0, nearestStatus = STATUS_OUTSIDE, nearestU = 0, nearestV = 0;
   for (let i = 0; i < chunks.length; i++) {
-    const chunk = chunks[i], c = plan.contributors[i], best = plan.contributors[nearest];
-    if (!chunk || offsets[i] < 0 || offsets[i] >= chunk.count) throw new RangeError('Column outside wind chunk');
-    const view = chunk.view, start = WIND_HEADER_BYTES + offsets[i] * windColumnBytes(chunk.levels), surfaceStatus = view.getUint8(start + VECTOR_STATUS);
+    const chunk = chunks[i], c = plan.contributors[i]!, best = plan.contributors[nearest]!;
+    if (!chunk || offsets[i]! < 0 || offsets[i]! >= chunk.count) throw new RangeError('Column outside wind chunk');
+    const view = chunk.view, start = WIND_HEADER_BYTES + offsets[i]! * windColumnBytes(chunk.levels), surfaceStatus = view.getUint8(start + VECTOR_STATUS);
     let status = surfaceStatus === STATUS_OUTSIDE ? STATUS_OUTSIDE : STATUS_UNAVAILABLE, cu = 0, cv = 0, underground = false;
     if (height === 'surface') {
       if ((status = surfaceStatus) === STATUS_VALID) { cu = view.getFloat32(start, true); cv = view.getFloat32(start + 4, true); }

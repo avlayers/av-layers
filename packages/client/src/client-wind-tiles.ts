@@ -33,7 +33,7 @@ export function tileCellsForBounds(grid: Grid, bounds: GeographicBounds, size: n
   if (!points.length) return [];
   const xs = points.map(p => p.x), ys = points.map(p => p.y), minX = Math.min(...xs), maxX = Math.max(...xs);
   const y0 = Math.max(0, Math.floor((Math.min(...ys) - padding) / size)), y1 = Math.min(h - 1, Math.floor((Math.max(...ys) + padding) / size));
-  const intervals = grid.wrapLongitude && maxX - minX > grid.width / 2
+  const intervals: [number, number][] = grid.wrapLongitude && maxX - minX > grid.width / 2
     ? [[0, Math.max(...xs.filter(x => x < grid.width / 2)) + padding], [Math.min(...xs.filter(x => x >= grid.width / 2)) - padding, grid.width - 1]]
     : [[minX - padding, maxX + padding]];
   if (grid.wrapLongitude) for (const [s, e] of [...intervals]) {

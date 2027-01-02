@@ -436,8 +436,8 @@ const cuCnt = new Int32Array(2), odCnt = new Int32Array(2), cuMiss = new Uint8Ar
 const cuSum = new Float64Array(2), cuC = new Float64Array(2), cuV = new Float64Array(2), cuClr = new Float64Array(2);
 
 function addLcl(g: number, v: number, pT: number, fl: number, pxC: number): void {
-  sCnt[g]++;
-  sSum[g] += v;
+  sCnt[g]!++;
+  sSum[g]! += v;
   if (v < sMin[g]!) sMin[g] = v;
   if (pT > sTier[g]!) sTier[g] = pT;
   if (fl & CLOUD_HILLS) sHills[g] = 1;
@@ -447,9 +447,9 @@ function addLcl(g: number, v: number, pT: number, fl: number, pxC: number): void
     if (pxC > sC[g]! || (pxC === sC[g]! && v < sV[g]!)) { sC[g] = pxC; sV[g] = v; }
   } else sMiss[g] = 1;
   if (pT >= CLOUD_CUMULUS) {
-    cuCnt[g]++;
-    cuSum[g] += v;
-    if (pT === CLOUD_SPREADS) odCnt[g]++;
+    cuCnt[g]!++;
+    cuSum[g]! += v;
+    if (pT === CLOUD_SPREADS) odCnt[g]!++;
     if (Number.isFinite(pxC)) {
       const clr = v - pxC;
       if (clr < cuClr[g]!) cuClr[g] = clr;

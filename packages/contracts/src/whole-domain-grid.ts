@@ -55,7 +55,7 @@ export function wholeDomainDonorSupport(plan: WholeDomainGrid, activeFineIndices
 
 function mark(required: Uint8Array, index: number, cells: number): void {
   if (index < 0 || index >= cells) throw new RangeError('Whole-domain donor index outside the native grid');
-  required[index >> 3] |= 1 << (index & 7);
+  required[index >> 3]! |= 1 << (index & 7);
 }
 
 export function assertWholeDomainDonorsActive(plan: WholeDomainGrid, required: Uint8Array, activeIndices: Uint32Array): void {
@@ -63,16 +63,16 @@ export function assertWholeDomainDonorsActive(plan: WholeDomainGrid, required: U
   if (!(required instanceof Uint8Array) || required.length !== Math.ceil(cells / 8)) throw new RangeError('Whole-domain donor support size differs from the native grid');
   if (!(activeIndices instanceof Uint32Array) || !activeIndices.length) throw new RangeError('Whole-domain donor support requires active native indices');
   for (let i = 0; i < activeIndices.length; i++) {
-    const index = activeIndices[i];
-    if (index >= cells || (i > 0 && index <= activeIndices[i - 1])) throw new RangeError('Whole-domain donor support requires sorted unique active native indices');
+    const index = activeIndices[i]!;
+    if (index >= cells || (i > 0 && index <= activeIndices[i - 1]!)) throw new RangeError('Whole-domain donor support requires sorted unique active native indices');
   }
   for (let byte = 0; byte < required.length; byte++) {
-    let bits = required[byte];
+    let bits = required[byte]!;
     if (byte === required.length - 1 && cells % 8) bits &= (1 << (cells % 8)) - 1;
     while (bits) {
       const index = byte * 8 + 31 - Math.clz32(bits & -bits);
       let low = 0, high = activeIndices.length;
-      while (low < high) { const middle = (low + high) >>> 1; if (activeIndices[middle] < index) low = middle + 1; else high = middle; }
+      while (low < high) { const middle = (low + high) >>> 1; if (activeIndices[middle]! < index) low = middle + 1; else high = middle; }
       if (activeIndices[low] !== index) throw new RangeError(`Whole-domain donor ${index} is not an active native index`);
       bits &= bits - 1;
     }

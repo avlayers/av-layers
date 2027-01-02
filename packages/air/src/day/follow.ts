@@ -40,7 +40,7 @@ export function follow<K extends Kind>(
   let open: readonly OpenFeature<K>[] = [];
   airs.forEach((air, i) => {
     const { hour } = air.hour;
-    const before = i > 0 && hour - airs[i - 1].hour.hour > MAX_GAP_H ? [] : open;
+    const before = i > 0 && hour - airs[i - 1]!.hour.hour > MAX_GAP_H ? [] : open;
     const taken = new Set<OpenFeature<K>>();
     for (const layer of layers(air)) {
       let fit = areOne ? -Infinity : -reach;

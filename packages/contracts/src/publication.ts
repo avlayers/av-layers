@@ -348,7 +348,7 @@ function assertPackedLayoutBindingV5(
     if (!Number.isSafeInteger(shard.firstBlock) || shard.firstBlock !== nextBlock || !Number.isSafeInteger(shard.blockCount) || shard.blockCount <= 0
       || !Number.isSafeInteger(end) || end > binding.blockIds.length) throw new Error('Sample block range mismatch');
     for (let i = shard.firstBlock; i < end; i++) {
-      const id = binding.blockIds[i];
+      const id = binding.blockIds[i]!;
       if (!Number.isSafeInteger(id) || id <= previous || id >= columns * rows) throw new Error('Invalid sample block order');
       previous = id;
       const row = Math.floor(id / columns) * SAMPLE_BLOCK_SIZE, column = (id % columns) * SAMPLE_BLOCK_SIZE;

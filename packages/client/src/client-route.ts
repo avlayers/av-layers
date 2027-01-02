@@ -226,7 +226,7 @@ function packValues(build: PinnedBuild, read: RoutePackRead, packs: ReadonlyMap<
         if (cell < 0 || l < 0) continue;
         const i = (l * pack.frames.length + frame) * native.cells.length + cell, raw = native.values[i]!;
         let sample;
-        try { sample = sampleCellsWithSpec({ contributors: [{ index: cell, row: 0, column: 0, weight: 1 }] }, [{ value: raw === ROUTE_PACK_NULL ? NaN : raw / native.scales[l]!, flags: native.flags[i]! }], publishedReduction(layer, build.manifest.descriptors.layers[layer])); }
+        try { sample = sampleCellsWithSpec({ contributors: [{ index: cell, row: 0, column: 0, weight: 1 }] }, [{ value: raw === ROUTE_PACK_NULL ? NaN : raw / native.scales[l]!, flags: native.flags[i]! }], publishedReduction(layer, build.manifest.descriptors.layers[layer]!)); }
         catch { continue; }
         layers[layer] = { ...sample, status: sampleStatusName(sample.status, layer) } as FrameSampleLayer;
         break;
@@ -241,7 +241,7 @@ function packValues(build: PinnedBuild, read: RoutePackRead, packs: ReadonlyMap<
     });
     if (cells.some(cell => !cell)) continue;
     let sample;
-    try { sample = sampleCellsWithSpec({ contributors: read.neighbours }, cells as Cell[], publishedReduction(layer, build.manifest.descriptors.layers[layer])); }
+    try { sample = sampleCellsWithSpec({ contributors: read.neighbours }, cells as Cell[], publishedReduction(layer, build.manifest.descriptors.layers[layer]!)); }
     catch { continue; }
     layers[layer] = { ...sample, status: sampleStatusName(sample.status, layer) } as FrameSampleLayer;
   }

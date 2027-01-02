@@ -150,7 +150,7 @@ const productConfigSchema = z.strictObject({
     hours: z.readonly(z.array(z.number().check(z.int(), z.positive())).check(
       z.minLength(1),
       z.maxLength(MAX_SAMPLE_VALUES),
-      z.refine(hours => hours.every((hour, i) => i === 0 || hour > hours[i - 1]), 'Product requires strictly ascending frame hours')
+      z.refine(hours => hours.every((hour, i) => i === 0 || hour > hours[i - 1]!), 'Product requires strictly ascending frame hours')
     )),
     intervalHours: z.number().check(z.positive()),
     intervalChange: z.optional(z.strictObject({ fromHour: z.number().check(z.int(), z.positive()), hours: z.number().check(z.int(), z.positive()) })),
@@ -160,7 +160,7 @@ const productConfigSchema = z.strictObject({
     statisticsResetHours: z.nullable(z.number().check(z.positive())),
     expectedRunsPerDay: z.number().check(z.int(), z.positive(), z.lte(24))
   }).check(
-    z.refine(forecast => forecast.intervalHours <= forecast.hours[0], 'Interval exceeds first forecast hour'),
+    z.refine(forecast => forecast.intervalHours <= forecast.hours[0]!, 'Interval exceeds first forecast hour'),
     z.refine(forecast => forecast.mapEndHour === undefined || forecast.hours.some(hour => hour <= forecast.mapEndHour!), 'Map window requires a forecast prefix'),
     z.refine(forecast => forecast.tailFramesPerShard === undefined || forecast.mapEndHour !== undefined, 'Tail shards require mapEndHour'),
     z.refine(forecast => !forecast.intervalChange || forecast.intervalChange.hours <= forecast.intervalChange.fromHour, 'Source interval exceeds transition hour')

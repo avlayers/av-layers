@@ -168,7 +168,9 @@ export function flightMs(
   if (!legSpeedMps) return dwell + atM / speedMps * 1000;
   let ms = dwell;
   for (let leg = 0; leg + 1 < cumulative.length && cumulative[leg]! < atM; leg++) {
-    const speed = legSpeedMps[leg] === undefined ? speedMps : legSpeedMps[leg];
+    /* null: no progress on this leg */
+    const own = legSpeedMps[leg];
+    const speed = own === undefined ? speedMps : own;
     if (speed === null) return Infinity;
     ms += (Math.min(atM, cumulative[leg + 1]!) - cumulative[leg]!) / speed * 1000;
   }

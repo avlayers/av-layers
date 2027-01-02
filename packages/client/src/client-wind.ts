@@ -187,8 +187,8 @@ export class WindSampler {
         const iy = Math.round((lat + 90) * 500), ix = Math.round((wrapped + 180) * 500);
         const tag = iy * 180_002 + ix, slot = ((Math.imul(iy, 2654435761) ^ Math.imul(ix, 2246822519)) >>> 0) & (FIELD_SLOTS - 1);
         if (keys[slot] === tag) {
-          const st = statuses[slot];
-          out.status = st; out.u = st === STATUS_VALID ? uv[slot * 2] : null; out.v = st === STATUS_VALID ? uv[slot * 2 + 1] : null;
+          const st = statuses[slot]!;
+          out.status = st; out.u = st === STATUS_VALID ? uv[slot * 2]! : null; out.v = st === STATUS_VALID ? uv[slot * 2 + 1]! : null;
           return out;
         }
         const s = this.sampleRender(lat, wrapped, height, reference), st = statusCode(s.status);
@@ -478,7 +478,7 @@ export class WindSampler {
     if (!finePlan) return null;
     let nearest = 0, nearestOutput = 0;
     for (let i = 0; i < finePlan.contributors.length; i++) {
-      const item = finePlan.contributors[i], best = finePlan.contributors[nearest], size = current.fineTileSize;
+      const item = finePlan.contributors[i]!, best = finePlan.contributors[nearest]!, size = current.fineTileSize;
       const slot = windSlot(current.fineGrid, size, current.fineMask, item);
       let packed = STATUS_OUTSIDE, val = 0;
       if (slot >= 0) {
@@ -505,7 +505,7 @@ export class WindSampler {
     if (!windPlan || !finePlan) return empty('outside');
     let nearest = 0, nearestOutput = 0;
     for (let i = 0; i < finePlan.contributors.length; i++) {
-      const item = finePlan.contributors[i], best = finePlan.contributors[nearest], size = current.fineTileSize;
+      const item = finePlan.contributors[i]!, best = finePlan.contributors[nearest]!, size = current.fineTileSize;
       const slot = windSlot(current.fineGrid, size, current.fineMask, item);
       let packed = STATUS_OUTSIDE, liftFlags = STATUS_OUTSIDE, val = 0;
       if (slot >= 0) {
@@ -529,7 +529,7 @@ export class WindSampler {
     }
     chunks.length = windPlan.contributors.length;
     for (let i = 0; i < windPlan.contributors.length; i++) {
-      const item = windPlan.contributors[i], size = current.tileSize;
+      const item = windPlan.contributors[i]!, size = current.tileSize;
       const slot = windSlot(current.native, size, current.windMask, item);
       if (slot < 0) { chunks[i] = OUTSIDE_WIND; offsets[i] = 0; continue; }
       chunks[i] = current.wind.get(slot);
@@ -968,10 +968,10 @@ export class WindDataSource extends WindSampler {
     }, grid.height);
     return (row, out) => {
       if (!lines.ok[row]) return;
-      const oy = lines.owner[row], fy = lines.fraction[row];
+      const oy = lines.owner[row]!, fy = lines.fraction[row]!;
       for (let x = 0; x < lattice; x++) {
         if (!columns.ok[x]) continue;
-        const ox = columns.owner[x], own = cell(oy, ox);
+        const ox = columns.owner[x]!, own = cell(oy, ox);
         let tiles = data, owner = tile(tiles, oy, ox);
         if (!owner) continue;
         let status = overviewStatus(owner, own);
@@ -981,12 +981,12 @@ export class WindDataSource extends WindSampler {
           status = overviewStatus(owner, own);
         }
         if (status !== STATUS_VALID) continue;
-        const fx = columns.fraction[x];
+        const fx = columns.fraction[x]!;
         let u = 0, v = 0;
         blend: for (let dy = 0; dy <= 1; dy++) for (let dx = 0; dx <= 1; dx++) {
           const weight = (dx ? fx : 1 - fx) * (dy ? fy : 1 - fy);
           if (!weight) continue;
-          const r = dy ? lines.upper[row] : lines.lower[row], c = dx ? columns.upper[x] : columns.lower[x], donor = tile(tiles, r, c), pos = cell(r, c);
+          const r = dy ? lines.upper[row]! : lines.lower[row]!, c = dx ? columns.upper[x]! : columns.lower[x]!, donor = tile(tiles, r, c), pos = cell(r, c);
           if (!donor || overviewStatus(donor, pos) !== STATUS_VALID) { u = overviewU(owner, own); v = overviewV(owner, own); break blend; }
           u += overviewU(donor, pos) * weight; v += overviewV(donor, pos) * weight;
         }
