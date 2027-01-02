@@ -136,9 +136,7 @@ const AXE_KNOWN: readonly { readonly rule: string; readonly where: string; reado
     rule: 'label-content-name-mismatch',
     where: '.wind-ref',
     why: 'it shows both words, the chosen one first in its name'
-  },
-  { rule: 'label-content-name-mismatch', where: '.board-row', why: '#2727' },
-  { rule: 'label-content-name-mismatch', where: '.title[data-act^="route-page:"]', why: '#2728' }
+  }
 ];
 /** `AXE_PLANT=1` adds a button without a name to every screen, so the smoke must fail. */
 const isPlanted = process.env['AXE_PLANT'] === '1';

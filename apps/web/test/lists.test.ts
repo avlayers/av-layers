@@ -1,7 +1,7 @@
 /** Lists of launches, of saved routes and of search results: their order, and which forecasts they load. */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { blank, LOADING, ready, unserved, type Feed, type Found } from '@av/feed';
-import { bareSpot, xy, type Spot } from '@av/pilot';
+import { bareSpot, IMPERIAL, xy, type Spot } from '@av/pilot';
 import type { Hour } from '@av/air';
 import { HOUR_MS } from '@av/air/math';
 import { act, S } from '@av/state/testing';
@@ -14,6 +14,7 @@ import {
   findAll,
   go,
   has,
+  nameOf,
   NOON,
   open,
   settle,
@@ -141,6 +142,26 @@ describe('the launches', () => {
     await go('list:view', 'board', 'day:4');
     expect(findAll('.board-row').length).toBeGreaterThan(8);
     expect(has('.board-row .mark[data-verdict=unknown]')).toBe(false);
+  });
+  it('say the lift that they show, and none without it', async () => {
+    const still = (at: readonly number[]): boolean => at[1] === elfer.at[1];
+    use(withHours((hour, { at }) => hour && (still(at) ? { ...hour, lift: { ...hour.lift, climb: 0 } } : hour)));
+    await go('board');
+    const said = findAll('.board-row').map(row => [
+      !!row.querySelector('.climb-tag'),
+      /, climbs [\d.]+ m\/s$/.test(row.getAttribute('aria-label')!)
+    ]);
+    expect(said.filter(([shows, says]) => shows !== says)).toEqual([]);
+    expect(new Set(said.map(([shows]) => shows))).toEqual(new Set([true, false]));
+  });
+  it('say the lift from the launch in AGL, and in feet', async () => {
+    await go('above', 'board');
+    expect(nameOf('.board-row')).toMatch(/, top of lift \+\d+ m AGL, climbs [\d.]+ m\/s$/);
+    const metric = S.units;
+    S.units = IMPERIAL;
+    await go('above');
+    expect(nameOf('.board-row')).toMatch(/, top of lift \d+ ft MSL, climbs \d+ ft\/min$/);
+    S.units = metric;
   });
   it('on the map are as many as fit, with the number of the others', async () => {
     use(changed({ launches: () => ready(copies(30)) }));

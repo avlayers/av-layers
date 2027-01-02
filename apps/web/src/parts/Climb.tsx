@@ -15,9 +15,12 @@ interface ClimbProps {
   /** Null without a forecast. */
   readonly facts: Facts | null;
 }
+/** Facts with lift that somebody can use. */
+export const usable = (facts: Facts | null): facts is Facts & { readonly climb: number } =>
+  !!facts && rises(facts.climb) && !isGrounded(facts);
 /** The top of the lift and the climb rate at a launch. Empty while nobody can use the lift. */
 export function Climb({ spot, facts }: ClimbProps) {
-  if (!facts || !rises(facts.climb) || isGrounded(facts)) return null;
+  if (!usable(facts)) return null;
   const { climb, top } = facts;
   return (
     <span class="climb-tag">
