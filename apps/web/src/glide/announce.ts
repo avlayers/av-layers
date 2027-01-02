@@ -11,7 +11,7 @@ import { glideReason } from './texts.ts';
 export type Say = 'value' | 'verdict';
 /** The change is over after this pause, ms. */
 const SETTLE_MS = 700;
-/** While the verdict is loading, ask again after this, and give up on it after `PATIENCE_MS`. */
+/** While the verdict is loading, ask again after this, and give up on it `PATIENCE_MS` after the changes stopped. */
 const AGAIN_MS = 300;
 const PATIENCE_MS = 3000;
 /** The words stay this long, so that a swipe later does not find them. */

@@ -117,10 +117,14 @@ function turnDial(text: string, steps: number, say: Say): void {
   DIALS[id].turn(steps);
   announce(say, spoken(id));
 }
+function undoDial(id: string): () => void {
+  if (id === 'startHeight') return rollback(S.glide, 'startHeight', 'from');
+  return S.glide.wing ? rollback(S.glide, 'wing') : rollback(S, 'wing');
+}
 slider('dial', {
+  /* the undo also forgets what was to be said, with a change just before the drag */
   snapshot(id) {
-    const undo =
-      id === 'startHeight' ? rollback(S.glide, 'startHeight', 'from') : rollback(S.glide.wing ? S.glide : S, 'wing');
+    const undo = undoDial(id);
     return () => {
       undo();
       resetAnnouncement();
