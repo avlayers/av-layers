@@ -39,6 +39,7 @@ export const MAX_TIMER_MS = 2_147_483_647;
 /** Next route cap, last forecast hour or expiry across `packs` after `now`, or null when none remain. */
 export function nextExpiry(packs: readonly Pack[], now: number): number | null {
   let next = Infinity;
+  const consider = (at = Infinity) => { if (at > now && at < next) next = at; };
   for (const pack of packs) {
     let maxHeldThrough = -Infinity;
     for (const build of pack.builds) {
@@ -46,15 +47,11 @@ export function nextExpiry(packs: readonly Pack[], now: number): number | null {
         const expireAt = keptUntil(build);
         if (expireAt <= now) continue;
         if (build.throughMs > maxHeldThrough) maxHeldThrough = build.throughMs;
-        if (expireAt < next) next = expireAt;
-        const routeEnd = build.routeDays?.throughMs;
-        if (routeEnd !== undefined && routeEnd > now && routeEnd < next) next = routeEnd;
-      } else if (build.throughMs > now && build.throughMs < next) {
-        next = build.throughMs;
-      }
+        consider(expireAt);
+        consider(build.routeDays?.throughMs);
+      } else consider(build.throughMs);
     }
-    const pastAt = maxHeldThrough + 1;
-    if (pastAt > now && pastAt < next) next = pastAt;
+    consider(maxHeldThrough + 1);
   }
   return Number.isFinite(next) ? next : null;
 }

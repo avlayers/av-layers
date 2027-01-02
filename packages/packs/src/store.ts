@@ -155,6 +155,9 @@ export const assetKey = (url: string): string => url.replace(/(\/planet\/)\d{8}_
 export const REVALIDATE_HEADER = 'x-av-revalidate';
 /** The API's answer to a download, or a failure when the worker answered for it (a browser may not tell the worker a request was `no-store`). */
 export const fromApi = (response: Response): Response => { if (response.headers.has(MISS_HEADER)) throw new TypeError('Failed to fetch'); return response; };
+/** Geometry a download must still match when it writes the pack. */
+export const areaKey = ({ bounds, detail, line }: Pick<Pack, 'bounds' | 'detail' | 'line'>): string => JSON.stringify([bounds, detail, line]);
+
 /** Whether any held run on the pack was retained because its model was unavailable in the catalog. */
 export const packRetained = (pack: Pick<Pack, 'builds'>): boolean =>
   pack.builds.some(build => build.held && Boolean(build.retained));

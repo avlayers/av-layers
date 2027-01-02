@@ -11,7 +11,6 @@ import { batchFrameSpans, PACK_SPANS, packModels, packSpan, packSpans, packTiles
 import { retryDelayMs, waitForRetry } from '@av/client/retry';
 import { pool } from './pool';
 import { downloadPoints } from './points';
-import { areaKey } from './ids';
 import { boxRoutePackUrls, PAST_FRAME_MS, drop, hasValidRoutePack, routeKey, routePackUrls, routePackWork, type RoutePackPlanner, type RoutePackRead } from './route';
 import { syncBuildXc } from './xc';
 import { syncBuildLaunches } from './launches';
@@ -21,7 +20,7 @@ import { validateTerrarium } from '@av/client/terrain';
 import { SITE_TILES } from '@av/client/site-version';
 import { airspaceIndexUrl, packAssets, packAssetUrls, parseAirspaceIndex, terrainUrls, verifyTerrain, vectorMaxZoom, type PackAsset, type PackSite } from './assets';
 import { DEVICE_HEADER, PACK_CHANNEL } from './reply';
-import { ASSET_CACHE, assetKey, buildCache, buildMissing, fromApi, keptUntil, packAssetsCurrent, packBasemap, PackQuotaError, pointKey, quota, readPacks, REVALIDATE_HEADER, storedTiles, sweepPackStore, tileKey, trimPacks, withdrawn, writeFrame, type Pack, type PackBuild, type PackBuildMissing, type PackOptionalPending, type PackStore } from './store';
+import { ASSET_CACHE, areaKey, assetKey, buildCache, buildMissing, fromApi, keptUntil, packAssetsCurrent, packBasemap, PackQuotaError, pointKey, quota, readPacks, REVALIDATE_HEADER, storedTiles, sweepPackStore, tileKey, trimPacks, withdrawn, writeFrame, type Pack, type PackBuild, type PackBuildMissing, type PackOptionalPending, type PackStore } from './store';
 
 /**
  * Parallel requests to the API, beside the map's own: as many as the connection turns into throughput. It starts where
