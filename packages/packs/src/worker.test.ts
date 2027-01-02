@@ -18,7 +18,7 @@ import { DEVICE_HEADER, MISS_HEADER, PACK_CHANNEL } from './reply';
 
 const API = 'https://api.test', RUN = `${API}/v1/models/gfs/runs/build-a`;
 const EXPIRES = Date.now() + 3_600_000;
-const build = (patch: Partial<PackBuild> = {}): PackBuild => ({ model: 'gfs', buildId: 'build-a', cycle: '2026-12-03T12:00:00.000Z', throughMs: EXPIRES, held: true, ...patch });
+const build = (patch: Partial<PackBuild> = {}): PackBuild => ({ model: 'gfs', buildId: 'build-a', cycle: '2026-12-03T12:00:00.000Z', throughMs: EXPIRES, held: true, verified: true, ...patch });
 const pack = (builds: PackBuild[], id = 'pack'): Pack => ({ id, name: id, bounds: [0, 0, 1, 1], detail: [], airspaceTag: '', siteVersion: SITE_TILES.version, createdAt: 0, builds });
 /** Chunk `tile` of 64 bytes, each byte the tile number. */
 const chunk = (tile: number) => new Uint8Array(64).fill(tile);
@@ -645,6 +645,23 @@ it('serves the run most packs hold, so a refresh that reached one pack leaves th
   expect((await db.getAll('packs')).map(item => item.builds.map(held => held.buildId))).toEqual([['build-b'], ['build-b'], ['build-b']]);
 });
 
+it('keeps the original geometry through a sweep while only other areas serve the selected model', async () => {
+  const now = Date.now(), covered: Pack['bounds'] = [2, 2, 3, 3];
+  const prior = { ...pack([build({ previous: true })]), covered, whole: true };
+  await db.put('packs', prior);
+  for (const id of ['one', 'two']) await db.put('packs', pack([build({ buildId: 'other' })], id));
+  await sweepPackStore(db, cacheStorage(), now);
+  expect((await heldBuilds(db, now)).latest.get('gfs')?.buildId).toBe('other');
+  for (const id of ['one', 'two']) await db.delete('packs', id);
+  const [route] = await sweepPackStore(db, cacheStorage(), now);
+  const served = servedBuilds([route!], now);
+  expect(packCoverage(route!, served, now)).toEqual(covered);
+  expect(packWhole(route!, '', now, served)).toBe(false);
+  const lost = { ...route!, covered: undefined };
+  expect(packCoverage(lost, served, now)).toBeNull();
+  expect(packWhole(lost, '', now, served)).toBe(false);
+});
+
 it('checks and covers an area only once it holds the run the device serves', () => {
   const now = Date.now(), newer = build({ buildId: 'build-b', cycle: '2026-12-03T18:00:00.000Z' });
   // Two areas hold the older run; a third, framed since, only the newer one: the device serves the older one meanwhile.
@@ -671,6 +688,15 @@ it('checks and covers an area only once it holds the run the device serves', () 
   const lagging = pack([build()], 'site');
   expect(packCoverage(caughtUp, servedBuilds([caughtUp, lagging], now), now)).toEqual([0, 0, 1, 1]);
   expect(packCoverage(caughtUp, servedBuilds([caughtUp], now), now)).toEqual(caughtUp.bounds);
+  // A withdrawal of the replacement must not relabel the remaining forecast with the new box.
+  const withdrawn = { ...caughtUp, builds: [build({ previous: true })], whole: true };
+  expect(packCoverage(withdrawn, served, now)).toEqual(caughtUp.covered);
+  expect(packWhole(withdrawn, '', now, served)).toBe(false);
+  const partialMove = { ...moved, builds: [build({ previous: true }), build({ model: 'hrrr', buildId: 'regional', previous: false })] };
+  const servedMixed = servedBuilds([partialMove], now);
+  expect(packCoverage(partialMove, servedMixed, now, 'gfs')).toEqual(moved.covered);
+  expect(packCoverage(partialMove, servedMixed, now, 'hrrr')).toEqual(moved.bounds);
+  expect(packWhole(partialMove, '', now, servedMixed)).toBe(false);
   // Same-cycle correction: a pack holding only 12Z-b is excluded while 12Z-a is served; a moved pack holding both keeps covered.
   const runA = build({ buildId: 'build-12z-a', cycle: '2026-12-03T12:00:00.000Z', heldAt: 1 });
   const runB = build({ buildId: 'build-12z-b', cycle: '2026-12-03T12:00:00.000Z', heldAt: 2 });

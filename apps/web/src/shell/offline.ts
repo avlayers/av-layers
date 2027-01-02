@@ -17,8 +17,39 @@ import { PACKS_KEY, RECENT_SITES_KEY, SHELL_CACHE } from '@av/versions';
 import { holdReloads } from './reload.ts';
 import { container } from './worker.ts';
 
-/** Whether a worker serves the page, which offline areas need. */
-const serving = (): boolean => !!container()?.controller;
+/** A worker serving v1 may still be missing v2. Each download gives it another chance to store the shell. */
+let onServing: (() => void) | null = null;
+let pending: MessagePort | undefined;
+let ready = false;
+function checkShell(download: boolean): void {
+  pending?.close();
+  if (ready) {
+    ready = false;
+    onServing?.();
+  }
+  const worker = container()?.controller;
+  if (!worker || !onServing) return;
+  const { port1, port2 } = new MessageChannel();
+  pending = port1;
+  port1.onmessage = ({ data }) => {
+    port1.close();
+    if (pending !== port1 || worker !== container()?.controller || !data) return;
+    ready = true;
+    onServing?.();
+  };
+  try {
+    worker.postMessage(download ? 'v2-save' : 'v2-shell', [port2]);
+  } catch {
+    /* a redundant worker has already been replaced */
+    port1.close();
+  }
+}
+const check = (): void => checkShell(false);
+function watchServing(listen: (() => void) | null): void {
+  onServing = listen;
+  container()?.[listen ? 'addEventListener' : 'removeEventListener']('controllerchange', check);
+  check();
+}
 /**
  * For offline areas: registers the worker, which claims the page, even on a metered link. Switched off, the page forgets its areas and
  * removes the worker and the app it stored.
@@ -29,20 +60,12 @@ async function keepAreas(wanted: boolean): Promise<void> {
   /* the engine asks only after the site's switch said yes */
   if (wanted) {
     await serviceWorker.register('/sw.js', { scope: '/' });
+    checkShell(true);
     return;
   }
   write(localStore(), PACKS_KEY, null);
   for (const registration of await serviceWorker.getRegistrations()) await registration.unregister();
   await caches.delete(SHELL_CACHE);
-}
-
-let onServing: (() => void) | null = null;
-let isWatching = false;
-function watchServing(listen: (() => void) | null): void {
-  onServing = listen;
-  if (isWatching) return;
-  isWatching = true;
-  container()?.addEventListener('controllerchange', () => onServing?.());
 }
 
 const settings: OfflineHost['settings'] = {
@@ -105,7 +128,7 @@ export const stopAreas = (): Promise<void> => stop();
 
 export const host: OfflineHost = {
   worker: keepAreas,
-  serving,
+  serving: () => ready,
   watchServing,
   settings,
   knowsWifi: knowsWifi(),

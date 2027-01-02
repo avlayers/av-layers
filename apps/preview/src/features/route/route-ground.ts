@@ -1,4 +1,4 @@
-import { DEM_PACK_ZOOM, DEM_TILES } from '@av/packs/sources';
+import { DEM_PACK_ZOOM, DEM_TILES, SEA_HEADER, seaQuarter } from '@av/packs/sources';
 import { TERRAIN_TILE_SIZE as SIZE, decodeTerrarium } from '@av/client/terrain';
 import { lruGet, lruSet } from '../../platform/lru';
 import { lonNear } from '../map/mercator';
@@ -172,6 +172,11 @@ function loadTile(key: string) {
   const load = fetch(url, { mode: 'cors', priority: 'low', signal: owner.signal } as RequestInit).then(async response => {
     if (response.status === 404 && tiles.get(key)?.owner === owner) {
       lruSet(missingAttempts, key, (missingAttempts.get(key) ?? 0) + 1, MAX_MISSING_KEYS);
+    }
+    if (response.status === 204) {
+      if (response.headers.get(SEA_HEADER) !== '1' || Number(z) <= 2) return null;
+      const parent = await groundTile(`${Number(z) - 1}/${Number(x) >> 1}/${Number(y) >> 1}`, owner.signal);
+      return seaQuarter(parent, Number(x), Number(y)) ? new Int16Array(SIZE * SIZE) : null;
     }
     return response.ok ? decodeTerrarium(await response.blob()) : null;
   }).catch(() => null).then(data => {

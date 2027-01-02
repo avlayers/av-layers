@@ -69,9 +69,9 @@ describe('terrain from height tiles', () => {
         return new Response(status === 200 ? String(url) : null, { status, headers: { 'content-length': '0' } });
       }
     );
-  it('is sea where only a coarse tile without land exists', async () => {
+  it.each([404, 204])('is sea where finer tiles return %i and a coarse tile confirms open water', async status => {
     const sea = some(
-      z => (z > 3 ? 404 : 200),
+      z => (z > 3 ? status : 200),
       () => new Int16Array(TILE * TILE)
     );
     await until(() => expect(valueOf(sea(around(20), 100))?.at(...at)).toBe(0));

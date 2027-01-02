@@ -6,6 +6,7 @@ import * as parent from '@av/packs/parent';
 import type { Packs, PacksState } from '@av/packs/session';
 import { POLICY_KEY } from '@av/versions';
 import { latLon, WORLD, xy } from '@av/pilot';
+import { heldAt, reaches } from '../../areas.ts';
 import { valueOf } from '../../reading.ts';
 import { createLiveFeed } from '../index.ts';
 import { hostOf, idle, NOW, session, V1 } from '../../../test/areas.ts';
@@ -42,6 +43,33 @@ describe('offline areas from @av/packs', () => {
       ['47.00', '11.30']
     ]);
     expect([list[1]!.heldFor('gfs'), list[1]!.windgrams, list[2]!.routeDays]).toEqual([null, 1, { held: 2, total: 3 }]);
+  });
+  it('shades the route the active model serves while the list shows the edited route', () => {
+    const route = V1[1]!;
+    const run = route.builds[0]!;
+    const coveredLine = [
+      { lat: 45, lon: 6 },
+      { lat: 45.5, lon: 6.5 }
+    ];
+    const moved = {
+      ...route,
+      moved: true,
+      covered: [5.9, 44.9, 6.6, 45.6],
+      coveredLine,
+      builds: [
+        { ...run, previous: true },
+        { ...V1[3]!.builds[0]!, previous: false }
+      ]
+    } as const;
+    const { packs } = session({ ...idle, packs: [moved] });
+    const area = areasOf(packs, hostOf().host).read().list[0]!;
+    expect(area.status).toBe('stopped');
+    expect(area.extent).toEqual({ line: [xy(47.1, 11.1), xy(47.4, 11.4)] });
+    expect(heldAt(area, 'icon-d2', NOW)?.extent).toEqual({ line: [xy(45, 6), xy(45.5, 6.5)] });
+    expect(heldAt(area, 'gfs', NOW)?.extent).toEqual(area.extent);
+    expect(reaches(area, 'icon-d2', xy(45, 6), NOW)).toBe(true);
+    expect(reaches(area, 'icon-d2', xy(45.5, 6), NOW)).toBe(false);
+    expect(reaches(area, 'gfs', xy(47.1, 11.1), NOW)).toBe(true);
   });
   it('finds the area of the nearest starred launch where two overlap', () => {
     const near = { ...V1[2]!, id: 'site:near', name: 'Near', bounds: [11.32, 47.12, 11.42, 47.22] } as const;

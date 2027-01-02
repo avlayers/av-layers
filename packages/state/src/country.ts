@@ -17,7 +17,7 @@ export function countryOf(relief: Relief, air: Along) {
     groundAt: at => relief.at(...at),
     airAt(at, t) {
       const ms = msOf(t);
-      const hour = air.at(at, ms);
+      const hour = air.at(at, ms, relief);
       isLoading ||= hour === undefined;
       return hour ? airOver(hour, latLon(at), ms) : null;
     },

@@ -1,5 +1,6 @@
 /** GFS longitude-wrap route pack fixtures for comparing feed, client, and contract donor selection. */
-import type { PinnedBuild } from '@av/client';
+import { expect } from 'vitest';
+import { routeSampleValues, type routePackValues, type PinnedBuild, type PointFrame } from '@av/client';
 import type { Grid } from '@av/contracts/geometry';
 import {
   LAYERS,
@@ -29,7 +30,7 @@ export const GFS_WRAP_GRID: Grid = {
   ...{ earthRadiusM: 6_371_229, wrapLongitude: true }
 };
 
-export type WrapDonor = Partial<Record<LayerId, number | null>> & { readonly velFlag?: number };
+type WrapDonor = Partial<Record<LayerId, number | null>> & { readonly velFlag?: number };
 
 const reason = (flags: number): number =>
   starReasonCode({ status: 'valid', stars: 3, factor: 'climb', flags, checks: 0 })!;
@@ -152,4 +153,26 @@ export function contractWrapSample(
     return { value: value ?? Number.NaN, flags: flag };
   });
   return sampleCells(plan, cells, publishedReduction(layer, build.manifest.descriptors.layers[layer]));
+}
+
+export function expectWrapAgreement(
+  build: PinnedBuild,
+  frame: PointFrame,
+  client: ReturnType<typeof routePackValues>,
+  point: LatLon,
+  donorFor: (column: number) => WrapDonor
+) {
+  const feed = routeSampleValues(frame, build);
+  expect(frame.layers['star-rating']?.value ?? null).toBe(
+    contractWrapSample(build, 'star-rating', point, donorFor).value
+  );
+  expect(frame.layers['storm-level']?.value ?? null).toBe(
+    contractWrapSample(build, 'storm-level', point, donorFor).value
+  );
+  expect([feed.hazard, feed.advisories, Boolean(feed.hazardChecksIncomplete)]).toEqual([
+    client!.hazard,
+    client!.advisories,
+    Boolean(client!.hazardChecksIncomplete)
+  ]);
+  return feed;
 }

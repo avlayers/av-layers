@@ -56,7 +56,7 @@ describe('fallbackCycle', () => {
 
 describe('status', () => {
   const now = Date.parse('2026-12-03T14:00:00.000Z'), tag = 'air-1';
-  const held: PackBuild = { model: 'gfs', buildId: 'gfs-00z', cycle: '2026-12-03T00:00:00.000Z', throughMs: now + 86_400_000, held: true };
+  const held: PackBuild = { model: 'gfs', buildId: 'gfs-00z', cycle: '2026-12-03T00:00:00.000Z', throughMs: now + 86_400_000, held: true, verified: true };
   const whole = (id: string, bounds: Pack['bounds'], createdAt = 0): Pack =>
     ({ id, name: id, bounds, detail: [], createdAt, builds: [held], whole: true, airspaceTag: tag, siteVersion: SITE_TILES.version });
   const empty = (id: string, bounds: Pack['bounds'], createdAt = 0): Pack => ({ id, name: id, bounds, detail: [], createdAt, builds: [] });
