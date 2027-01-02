@@ -11,7 +11,13 @@ import type { Site } from '../sites/site-catalog';
 
 const mocks = vi.hoisted(() => ({ launchPacks: vi.fn(), point: vi.fn<() => Promise<boolean>>() }));
 vi.mock('./browser-packs', () => ({ launchPacks: mocks.launchPacks }));
-vi.mock(import('@av/packs/store'), async original => ({ ...await original(), withPackStore: () => mocks.point() as never }));
+// The hold is whole and the launch's point is stored unless a test says otherwise.
+vi.mock(import('@av/packs/store'), async original => ({
+  ...await original(),
+  packWhole: () => true,
+  withPackStore: (read => read({} as never)) as typeof import('@av/packs/store').withPackStore,
+  hasPoint: () => mocks.point()
+}));
 
 const SITE: Site = { name: 'Interlaken', lat: 46.686, lon: 7.863, country: 'CH', region: 'Bern', wind: 0 };
 const ASSETS = '/assets/launches.js';
