@@ -3,7 +3,8 @@ import reactHooks from 'eslint-plugin-react-hooks';
 import tseslint from 'typescript-eslint';
 import { layers, V2_PACKAGES } from './scripts/lint-layers.ts';
 
-// ESLint replaces a rule's options block by block, so each ban has a rule name of its own and one block that configures it.
+// ESLint replaces a rule's options block by block, so each syntax ban has a rule name of its own and one block that configures it.
+// Core rules have no supported export.
 const syntax = builtinRules.get('no-restricted-syntax');
 const AV = {
   rules: {
@@ -110,7 +111,7 @@ export default tseslint.config(
     ignores: [
       '**/*.test.{ts,tsx}',
       'packages/ui/src/svg.tsx',
-      'packages/windgram/src/{charts,guide,point-panel-dom,point-windgram,launch-deck,route-section}.{ts,tsx}',
+      'packages/windgram/src/{guide,point-panel-dom,point-windgram,launch-deck,route-section}.{ts,tsx}',
       'apps/preview/src/features/{lift-map/map-reticle,lift-map/map-readout,route/route-editor}.ts'
     ],
     rules: { 'av/no-html-sinks': ['error', HTML_SINKS] }
@@ -132,8 +133,9 @@ export default tseslint.config(
     rules: { 'av/style-values': ['error', ...STYLE_RULES] }
   },
   {
+    // Views reject every `Object.assign` below.
     files: ['{apps/web,packages/{ui,map,charts,state}}/src/**/*.{ts,tsx}'],
-    ignores: ['**/*.test.{ts,tsx}'],
+    ignores: ['**/*.test.{ts,tsx}', 'apps/web/src/**/*.tsx'],
     rules: { 'av/state-writes': ['error', STATE_WRITES] }
   },
   {

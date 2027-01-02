@@ -109,28 +109,29 @@ it('reserves the mutable state fixture for tests', async () => {
 const BANNED = {
   'av/no-html-sinks': "el.innerHTML = '<b>';",
   'av/state-writes': 'Object.assign(S.map, { layer: null });',
+  'av/style-props': 'export const Art = () => <i style="top:0" />;',
   'av/style-values': "export const art = 'fill=\"red\"';",
   'av/ui-copy': "export const note = 'Guidance only';",
+  'av/view-imports': "void import('@av/state');",
   'av/zod-namespace': "import { z } from '@av/contracts/zod'; void z;"
 };
 const SHARED = ['av/no-html-sinks', 'av/zod-namespace'];
-/** Each ban reaches a file by its own block, so a later block cannot drop it. */
+const DRAWN = [...SHARED, 'av/state-writes', 'av/style-values', 'av/ui-copy'];
+const inPackages = (names: string, file: string, rules: readonly string[]) => names.split(' ').map(name => ({ file: `packages/${name}/src/${file}`, rules }));
 it.each([
-  ['apps/web/src/launch/commands.ts', Object.keys(BANNED)],
-  ['packages/state/src/run.ts', Object.keys(BANNED)],
-  ['packages/map/src/stage.ts', Object.keys(BANNED)],
-  ['packages/sky/src/svg.ts', [...SHARED, 'av/style-values']],
-  ['packages/feed/src/reading.ts', [...SHARED, 'av/style-values']],
-  ['packages/client/src/client-view.ts', [...SHARED, 'av/ui-copy']],
-  ['packages/packs/src/session.ts', [...SHARED, 'av/ui-copy']],
-  ['packages/windgram/src/sky.ts', [...SHARED, 'av/ui-copy']],
-  ['packages/windgram/src/guide.ts', ['av/ui-copy', 'av/zod-namespace']],
-  ['packages/route3d/src/viewer.ts', SHARED],
-  ['packages/tokens/src/theme.ts', SHARED],
-  ['apps/preview/src/app/context.ts', [...SHARED, 'av/ui-copy']]
-])('bans what belongs elsewhere in %s', async (file, rules) => {
-  const found = await problems(Object.values(BANNED).join('\n'), file);
-  expect([...new Set(found.filter(id => id?.startsWith('av/')))].sort()).toEqual([...rules].sort());
+  { file: 'apps/web/src/launch/new.tsx', rules: [...SHARED, 'av/style-props', 'av/style-values', 'av/ui-copy', 'av/view-imports'] },
+  { file: 'apps/web/src/launch/new.ts', rules: DRAWN },
+  { file: 'apps/preview/src/features/point/new.tsx', rules: [...SHARED, 'av/style-props', 'av/ui-copy'] },
+  ...inPackages('charts map ui', 'new.tsx', [...DRAWN, 'av/style-props']),
+  ...inPackages('state', 'new.ts', DRAWN),
+  ...inPackages('air feed pilot sample sky', 'new.ts', [...SHARED, 'av/style-values']),
+  ...inPackages('client packs windgram', 'new.ts', [...SHARED, 'av/ui-copy']),
+  ...inPackages('windgram', 'guide.ts', ['av/ui-copy', 'av/zod-namespace']),
+  ...inPackages('contracts forecast records route3d soaring solar thermodynamics tokens versions xc', 'new.ts', SHARED)
+])('bans what belongs elsewhere in $file', async ({ file, rules }) => {
+  const lines = { ...BANNED, ...(file.endsWith('.ts') && { 'av/style-props': '' }) };
+  const found = await problems(Object.values(lines).join('\n'), file);
+  expect([...new Set(found.filter(id => id! in BANNED))].sort()).toEqual([...rules].sort());
 });
 
 it('disables one ban and keeps the others on the same line', async () => {
