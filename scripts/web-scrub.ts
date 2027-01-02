@@ -1,7 +1,8 @@
 /**
  * `pnpm scrub:web --axis day --device phone --height lift` on the built site, or pass a v2 address with --url.
  * The layer, height, model and time take link values. The default is tomorrow at Stubai with wind at top of lift.
- * Each leg gives sends since the driver started, events and samples since pointerdown, and the selected slot in local hours.
+ * Each leg gives sends since the leg started, events and samples since pointerdown, and the selected slot in local hours.
+ * before/after index weather requests started during each leg. Network timestamps are CDP monotonic seconds.
  * Canvas samples are null when hidden, "empty" for a transparent thumbnail and a pixel hash otherwise. Extra sheets can cover the primary ones.
  * Reading pixels can slow a frame. A held wind field can animate. Forecast time and display latency require separate checks.
  */
@@ -17,6 +18,8 @@ const { values } = parseArgs({
     device: { type: 'string', default: 'phone' },
     axis: { type: 'string', default: 'hour' },
     rate: { type: 'string' },
+    repeat: { type: 'boolean' },
+    'pause-ms': { type: 'string' },
     zoom: { type: 'string', default: '10.6' },
     height: { type: 'string', default: 'lift' },
     layer: { type: 'string', default: 'thermal-top-msl' },
@@ -31,7 +34,9 @@ if (device !== 'phone' && device !== 'desktop') throw new Error('Use --device ph
 const phone = device === 'phone';
 const days = axis === 'day';
 const rate = Number(values.rate ?? (days ? 4 : 5));
-if (!(rate >= 1 && rate <= 30)) throw new Error('Use --rate 1 to 30 slots per second');
+if (!(rate >= 0.25 && rate <= 30)) throw new Error('Use --rate 0.25 to 30 slots per second');
+const pause = Number(values['pause-ms'] ?? 1100);
+if (!(pause >= 0 && pause <= 60000)) throw new Error('Use --pause-ms 0 to 60000');
 const profile = BROWSER_DEVICES[device];
 
 /** Independent of page rendering. Skip missed moves instead of replaying a backlog. */
@@ -167,6 +172,45 @@ async function measure(page: Page, tools: CDPSession, day: number, reverse: bool
   };
 }
 
+/** A started request may be cancelled, coalesced, or served locally. Retain the path to compare spans across packs. */
+function watchWeather(tools: CDPSession) {
+  interface Read {
+    path: string;
+    start: number;
+    end?: number;
+    bytes?: number;
+    status?: number;
+    cache?: boolean;
+    failed?: string;
+  }
+  const reads = new Map<string, Read>();
+  tools.on('Network.requestWillBeSent', ({ requestId, request, timestamp }) => {
+    const url = new URL(request.url);
+    if (url.pathname.includes('/runs/') && url.pathname.includes('/data/'))
+      reads.set(requestId, { path: url.pathname + url.search, start: timestamp });
+  });
+  tools.on('Network.requestServedFromCache', ({ requestId }) => {
+    const read = reads.get(requestId);
+    if (read) read.cache = true;
+  });
+  tools.on('Network.responseReceived', ({ requestId, response }) => {
+    const read = reads.get(requestId);
+    if (read) {
+      read.status = response.status;
+      if (response.fromDiskCache) read.cache = true;
+    }
+  });
+  tools.on('Network.loadingFinished', ({ requestId, timestamp, encodedDataLength }) => {
+    const read = reads.get(requestId);
+    if (read) Object.assign(read, { end: timestamp, bytes: encodedDataLength });
+  });
+  tools.on('Network.loadingFailed', ({ requestId, timestamp, errorText }) => {
+    const read = reads.get(requestId);
+    if (read) Object.assign(read, { end: timestamp, failed: errorText });
+  });
+  return reads;
+}
+
 const site = await openSite(values.url);
 const browser = await openBrowser(SOFTWARE_3D);
 try {
@@ -197,23 +241,40 @@ try {
     Object.defineProperty(navigator, 'deviceMemory', { value: matchMedia('(pointer: coarse)').matches ? 4 : 8 });
   }, link);
   const tools = await page.context().newCDPSession(page);
+  const weather = watchWeather(tools);
   await emulateDevice(tools, profile);
   await page.goto(url.href, { waitUntil: 'commit' });
   for (const sheet of ['colours', 'flow'])
     await page.locator(`.map-stage [data-sheet=${sheet}]:not([hidden])`).first().waitFor({ timeout: 60000 });
-  await sleep(1100);
   const day = phone
     ? await page
         .locator('.days[data-slide] [role=tab]')
         .evaluateAll(tabs => tabs.findIndex(tab => tab.getAttribute('aria-selected') === 'true'))
     : Math.floor(Number(await page.locator('.weekline-days').getAttribute('aria-valuenow')) / 24);
-  const forward = await measure(page, tools, day, false);
-  await sleep(1100);
-  const back = await measure(page, tools, day, true);
+  const legs = [];
+  for (const reverse of values.repeat ? [false, true, false, true] : [false, true]) {
+    await sleep(pause);
+    const before = weather.size;
+    const leg = await measure(page, tools, day, reverse);
+    legs.push({ ...leg, before, after: weather.size });
+    if (leg.selected.length < 2) process.exitCode = 1;
+  }
+  const [forward, back, ...repeat] = legs;
   console.log(
-    JSON.stringify({ url: url.href, version: browser.version(), device, profile, link, axis, forward, back })
+    JSON.stringify({
+      url: url.href,
+      version: browser.version(),
+      device,
+      profile,
+      link,
+      axis,
+      pause,
+      forward,
+      back,
+      repeat,
+      weather: [...weather.values()]
+    })
   );
-  if (forward.selected.length < 2 || back.selected.length < 2) process.exitCode = 1;
 } finally {
   await browser.close();
   await site.close();

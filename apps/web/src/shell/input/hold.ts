@@ -1,6 +1,6 @@
 /** A long press, or the mouse at rest, shows the name of an element or the explanation of a position in a drawing. */
 import { HOLD_MS, TAP_PX } from '@av/map';
-import { explanationOf } from '../../dom/touch.ts';
+import { explanationOf, sliderOf } from '../../dom/touch.ts';
 import { hideTip, showTip } from './tip.ts';
 
 /** Time until the text is hidden after the release, and after a tap, ms. */
@@ -86,13 +86,20 @@ export function cancelHold(): void {
 export function leaveHold(event: PointerEvent): void {
   if (isMouse(event)) cancelHold();
 }
-/** A movement cancels the hold of a finger. A visible text stays, except over a mark that is dragged now. The mouse has to rest again. */
+/** After the tip appears, allow twice the usual slip before a horizontal drag takes over. */
 export function moveHold(event: PointerEvent): void {
   if (from?.pointerId !== event.pointerId) return;
   if (isSteady(from, event)) return;
   if (isMouse(event)) hover(event);
   else if (!isPressed) cancelHold();
-  else if ((from.target as Element).closest('[data-mark]')) hideTip();
+  else {
+    const at = from.target as Element;
+    if (at.closest('[data-mark]')) hideTip();
+    const dx = Math.abs(event.clientX - from.clientX);
+    if (dx <= Math.max(2 * TAP_PX, Math.abs(event.clientY - from.clientY))) return;
+    const slide = at.closest<HTMLElement>('[data-slide]');
+    if (slide && sliderOf(slide)?.[0].dragAfterHold) cancelHold();
+  }
 }
 /** Whether the touch is a hold, which changes nothing. */
 export const isHeld = (): boolean => isPressed;

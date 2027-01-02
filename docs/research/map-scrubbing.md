@@ -41,6 +41,36 @@ At 5 Mbit/s a 200 ms slot allows at most 125,000 bytes **for everything** before
 
 **Wide zoom.** At Stubai the opening pair on Auto used ICON-CH1 at z4 and z6. With explicit GFS, candidate opening was 3.07 → 2.63 s at z4 and 7.25 → 4.68 s at z6. Each still missed all six cold 5 hours/s visits. The recorded fields include missing regional coverage at wide zoom. [GFS coverage and cadence](../reference.md#gfs-gfs-soaring) also have limits. A future Auto overview should require coverage of the requested products and time, identify the model, and coordinate the map, point forecast, launch and legend. Keep explicit model choices. This PR leaves source selection unchanged.
 
+## Surface wind and revisiting a time
+
+A second phone pass used the same camera, link and archive. Each session started with a fresh browser profile. After the first pair and 1.1 s of dwell, drag forward at the rate below, reverse fast, repeat fast and return at the original speed. Wait for the destination (up to 6.5 s) plus 400 ms between gestures. Fast means 5 hours/s or 4 days/s. Cells show visited intermediate slots, share of contact with the selected pair and longest miss. All 12 sessions had zero archive misses.
+
+| First pass | Surface | TOL |
+| --- | ---: | ---: |
+| 0.33 hours/s | 6/6 · 89% · 1,258 ms | 6/6 · 99% · 103 ms |
+| 1 hour/s | 0/6 · 4% · 6,720 ms | 6/6 · 47% · 662 ms |
+| 5 hours/s | 0/6 · 7% · 1,304 ms | 0/6 · 6% · 1,322 ms |
+| 0.33 days/s | 2/2 · 79% · 1,304 ms | 2/2 · 98% · 77 ms |
+| 1 day/s | 0/2 · 17% · 2,487 ms | 2/2 · 55% · 706 ms |
+| 4 days/s | 0/2 · 15% · 650 ms | 0/2 · 21% · 619 ms |
+
+At 0.33 slots/s the original gesture handler never left the initial time on any of the four forward drags. The explanation appeared before the finger cleared tap distance. After a hold, the time bars now accept deliberate horizontal travel past twice that distance. A stationary hold, small slip or vertical movement keeps its meaning. The slow rows above use this fix. The other rows predate it. First recognition on the slow hour drag took 1.6 s, near half an hour of travel. Contact can count the initial frame during that time. Reject any frozen selector before interpreting contact.
+
+**What downloaded again?** Over 48 legs the local replay server received 700 map data GETs. None included a previously completed tile or descriptor. Compare build, frame, kind and tile number after expanding spans, including packed responses. During contact on the 12 fast revisits following fast first passes, 135 of 139 GETs repeated a URL after a cancelled request. Of those, 109 followed a partial transfer. Neither height showed a single intermediate pair on any of those 12 legs. The app keeps completed work over these short traces. Cancellation prevents much of the rest from ever finishing. The count excludes other endpoints and says nothing about long sessions, memory pressure or new builds.
+
+**Reversal without lifting.** Four more cold sessions swept the same path four times in one touch. Only one of 64 intermediate opportunities showed both layers. In four separately primed sessions all 64 appeared, with at least 90% matching contact on every leg. Priming visited the time slots on an unthrottled link before restoring the phone link. It establishes what the renderer can do with available inputs. It is an optimistic control. Repeating that experiment with 35 s idle before first contact again reached 64 of 64. The largest gap across both prepared groups was 20 ms. This does not test eviction under pressure.
+
+### What to change next
+
+1. **Publish the exact native surface records separately.** A native surface user needs the first vector and status plus the applicable masks. At this view it still receives 16 full wind tiles per hour. Extracting these nine bytes per column from eight ICON-CH1 hours reduced the wind bodies from 10,620,348 to 172,915 gzip bytes in comparable groups, before new envelope costs. All 32,768 records matched. A local transfer simulation expanded them for the existing surface decoder, with unused upper levels unavailable. At 1 hour/s, visits improved from 0/6 to 6/6 and contact from 4% to 97%. At 5 hours/s only 1/6 appeared and at 4 days/s neither day appeared. Never feed this representation to a height or TOL reader. Overviews already have separate modes.
+2. **Give a small window of visible weather time to finish.** Start with the current pair, the visible hours and the same local hour on nearby days. Resolve each time to its own run and model first. Order by estimated time to touch, keep the reverse path, and share outstanding work with the foreground. During a sweep, cancel queued distant work first. Retain nearby incomplete objects only within the existing byte and concurrency limits. Never pin a whole week of columns, block the current pair, or change Save-Data behavior. Keep completed objects in the existing bounded caches.
+3. **Make requests shareable.** Key immutable responses by format, build, product, resolution, fixed spatial tile and fixed time interval. Compare hourly objects with short aligned time groups. Keep mutable discovery separate. Use full compressed responses for small groups. Test ranges only for independently decodable indexed blocks, checking actual edge hits, origin reads, partial cancellations and total bytes. Arbitrary viewport packs and a large transfer needed before the first frame both have costs. Keep rendering and interpolation independent of HTTP policy.
+4. **Require correctness for TOL.** Preserve the original donor brackets, cloud caps, terrain, surface fallback and missing flags. A single vector evaluated at a cell centre is insufficient for a height varying across a cell. Compare against the full reader before changing pilots' values.
+
+**Optimistic transfer test.** A replay-only experiment sent the exact surface records and map inputs for a known route in one extra response at the first frame request. It still used the app's ordinary map reader. With 1.1 s dwell, two runs of the 401 KB hour package showed 6/6 at 5 hours/s and 86% matching contact. Two runs of the 303 KB day package showed only 1/2 at 4 days/s, with 32–35% contact. With no added dwell both missed every intermediate slot. This experiment knew the future paths, used extra in-memory storage, and paid the transfer on the throttled link. It tests whether collapsing round trips can help. It cannot establish a viable production cache key or predict a hit rate.
+
+For release, run both heights at every rate above, with immediate contact, normal dwell, uninterrupted reversals, a slow pass then a flick, and a repeat after 35 s and under memory pressure. Cross midnight and model boundaries. Alternate the hour and day bars, change colour and height and return, pan away and back, and cross both sides of each detail threshold. Cover the full time range and both phone and desktop layouts. Track selected versus requested times, joint draws, fractional lag, worst gap, first paint, input latency, interrupted bytes, redundant completed reads and evictions separately. A destination appearing on release earns no intermediate credit. Check repeated runs and real devices before rollout.
+
 ## How to check
 
 Run the [driver](../../scripts/web-scrub.ts) from the repository root. Use the same supported time, build and model on both revisions.
@@ -49,10 +79,12 @@ Run the [driver](../../scripts/web-scrub.ts) from the repository root. Use the s
 pnpm build:site
 pnpm scrub:web --device phone --height lift --rate 5
 pnpm scrub:web --axis day --device desktop --rate 4
+pnpm scrub:web --device phone --axis day --height surface --rate 0.33 --repeat
+pnpm scrub:web --device phone --height lift --rate 5 --repeat --pause-ms 0
 pnpm scrub:web --url "$V2_URL" --time "$VALID_TIME" --zoom 6 --model gfs --wifi
 ```
 
-The driver reports pointer events, selected slots, sheet counts and thumbnail hashes. It checks traversal. It cannot identify which forecast produced a pixel. For the table, temporary build probes also recorded the source times, build IDs and read states at colour draw and nonempty wind stroke. A separate pass read 56 × 60 thumbnails on both canvases. A callback is a sample before display composition. An alpha hit does not prove full coverage, and a transparent no-lift forecast may be correct.
+The driver reports pointer events, selected slots, sheet counts, thumbnail hashes and weather request outcomes. `--repeat` adds a second round trip. `--pause-ms` sets the dwell before each leg. The `before` and `after` indexes delimit request starts in `weather`. An unfinished request has no confirmed outcome. It checks traversal. It cannot identify which forecast produced a pixel. For the table, temporary build probes also recorded the source times, build IDs and read states at colour draw and nonempty wind stroke. A separate pass read 56 × 60 thumbnails on both canvases. A callback is a sample before display composition. An alpha hit does not prove full coverage, and a transparent no-lift forecast may be correct.
 
 - Drag from 09:00 to 16:00 or from noon on day +1 to noon on day +4 after 1.1 s of dwell. Send moves about every 16.7 ms independently of the app. Wait up to 6.5 s for the destination and another 400 ms, then reverse. Each workload starts in a new browser context.
 - Use 390 × 844 at DPR 2, 4 GB hint, 4× CPU throttle, 5 Mbit/s, 100 ms latency. Change the network type for Wi-Fi. Use 360 × 740 at DPR 2, 2 GB hint, 6×, 1.6 Mbit/s, 220 ms and Save-Data for the slow phone. Desktop is 1440 × 900 at DPR 1, 8 GB hint, 1×, 50 Mbit/s and 30 ms.
