@@ -7,7 +7,7 @@ import type { Rough } from '@av/air';
 import { by, clamp, minBy } from '@av/air/math';
 import { placed, words } from '@av/sky/svg';
 import type { Camera, Shot } from './camera.ts';
-import { CHIP, climbChip, climbRow, coverRow, GROUND_ROW, groundNumber, warmthRow } from './edges.ts';
+import { CHIP, climbChip, climbRow, clockRow, coverRow, GROUND_ROW, groundNumber } from './edges.ts';
 import { isInLift } from './ladder.ts';
 import { momentOf } from './moment.ts';
 import { hourStep, windHeights, type Paper } from './paper.ts';
@@ -54,10 +54,10 @@ export function dayWinds(paper: Paper, camera: Camera, { day, hour }: Pick<Shot,
     }
   );
 }
-/** Clouds and climb rates above the hours of a day, and temperatures below them. */
-export function dayRows({ view, spot, h }: Paper, { xOf }: Camera, { day, hour }: Pick<Shot, 'day' | 'hour'>): string {
+/** Clouds and climb rates above the hours of a day, and the hours below them. */
+export function dayRows({ view, h }: Paper, { xOf }: Camera, { day, hour }: Pick<Shot, 'day' | 'hour'>): string {
   const about = { airs: view.airOn(day).airs, x: xOf(day), now: hour };
-  return coverRow(about) + warmthRow(view.format, h, spot.alt, about) + climbRow(view.format, about);
+  return coverRow(about) + clockRow(h, about) + climbRow(view.format, about);
 }
 
 interface Best {
