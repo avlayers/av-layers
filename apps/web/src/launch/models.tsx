@@ -15,7 +15,7 @@ import {
   verdictAtLaunch,
   type Assessment
 } from '@av/state/view';
-import { Blank, Svg } from '@av/ui';
+import { Svg } from '@av/ui';
 import { EDGE, GUTTER, scaleOf } from '@av/charts';
 import { viewOf } from '../paint/view.ts';
 import { NOTHING } from '../map/layers.ts';
@@ -33,6 +33,7 @@ import {
 } from '../paint/chart.ts';
 import { familyOf } from '../parts/ModelName.tsx';
 import { ModelRows } from '../parts/ModelRows.tsx';
+import { Nothing } from '../parts/Nothing.tsx';
 import { meteoblue, windy } from '../places/elsewhere.ts';
 import { comparedModels, type ModelRow } from './compared.ts';
 import { Tile } from './Tile.tsx';
@@ -159,8 +160,8 @@ function gustChart(w: number, told: readonly ModelRow[]): string {
 
 export function ModelsPage({ spot, w }: { readonly spot: Spot; readonly w: number }) {
   const compared = comparedModels(spot);
-  if (!compared) return <Blank icon="models" label="No model data" size="tile" />;
-  const { runs, day, used, told } = compared;
+  if (compared.state !== 'ready') return <Nothing of={compared} />;
+  const { runs, day, used, told } = compared.value;
   return (
     <>
       <ModelRows runs={runs} best={used} day={day} barsFor={choice => readBars(spot, day, choice)} w={w} signs />

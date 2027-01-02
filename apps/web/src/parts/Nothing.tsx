@@ -5,6 +5,8 @@ import { Blank, Loading } from '@av/ui';
 
 interface NothingProps {
   readonly of: Reading<unknown> | null;
+  /** A row in a list, rather than in place of a picture. */
+  readonly isRow?: boolean;
 }
 const { icon, name: label } = REASONS.offline;
 const MISSING = {
@@ -20,16 +22,19 @@ export const NoPicture = (props: NothingProps) => (
     <Nothing {...props} />
   </>
 );
-export function Nothing({ of }: NothingProps) {
+export function Nothing({ of, isRow }: NothingProps) {
   if (of?.state !== 'blank')
-    return (
+    return isRow ? (
+      <div role="status">
+        <Blank label="Loading" />
+      </div>
+    ) : (
       <div class="picture-wait">
         <Loading label="Loading" />
       </div>
     );
-  return (
-    <div class="nothing">
-      <Blank {...MISSING[of.why]} size="tile" retry={of.why === 'unserved' ? undefined : 'retry'} />
-    </div>
+  const blank = (
+    <Blank {...MISSING[of.why]} size={isRow ? 'row' : 'tile'} retry={of.why === 'unserved' ? undefined : 'retry'} />
   );
+  return isRow ? blank : <div class="nothing">{blank}</div>;
 }
