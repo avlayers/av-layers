@@ -320,7 +320,8 @@ async function handRows({ browser, device, apps }: Test, query: string): Promise
   const launch = await timed(device.opens, () => click(page, LAUNCH, '[data-pane-page="launch"] .sky svg'));
   await page.waitForTimeout(3000);
   const [hour, day] = [await perPress(slow, 'ArrowRight', 12), await perPress(slow, 'PageDown', 4)];
-  await click(page, '[data-act="glide"]', '.dials .dial');
+  /* The placeholder also has dials. Wait for the final controls before tracking their steps. */
+  await click(page, '[data-act="glide"]', '[data-act="glide-wind"]');
   await page.waitForTimeout(3000);
   const dial = await perMove(slow, '.dials .dial', DIAL_MOVES, 12, 'steps');
   await page.keyboard.press('Escape');
