@@ -1,12 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CLOUD_SUPPORT_MASK, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS,
+  CLOUD_SUPPORT_MASK, LAYER_IDS, LAYERS, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS,
   SUPPORT_OVERDEVELOPED, SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP, type RegularLatLonGrid
 } from './index.js';
-import { planPreparedSample, planSample, sampleCells, sampleScratch } from './sample-reduction.js';
+import { planPreparedSample, planSample, publishedReduction, sampleCells, sampleCellsWithSpec, sampleScratch } from './sample-reduction.js';
 
 const regularGrid = (overrides: Partial<RegularLatLonGrid> = {}): RegularLatLonGrid => ({
   kind: 'regular-latlon', earthRadiusM: 6371229, width: 2, height: 2, lon0: 0, lat0: 1, dx: 1, dy: -1, wrapLongitude: false, ...overrides
+});
+
+it('matches registry sampling with published descriptors for every layer', () => {
+  const plan = planSample(regularGrid(), 1, 0.25)!;
+  for (const layer of LAYER_IDS) {
+    const spec = LAYERS[layer];
+    const reduction = publishedReduction(layer, spec);
+    for (const flags of spec.supportsNoLift ? [STATUS_VALID, STATUS_NO_LIFT] : [STATUS_VALID]) {
+      const cells = [{ value: 2, flags: STATUS_VALID }, { value: 6, flags }];
+      expect(sampleCellsWithSpec(plan, cells, reduction), layer).toEqual(sampleCells(plan, cells, layer));
+    }
+  }
 });
 
 it('retains owned plans across one-, two- and four-donor scratch reads at the seam', () => {

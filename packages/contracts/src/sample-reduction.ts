@@ -151,8 +151,15 @@ export function planPreparedSample(grid: Grid, geometry: GridGeometry | null, la
 /** `sampleCells` reduces in one synchronous step, so samples of up to four cells share this buffer. */
 const quadScratch = /* @__PURE__ */ reductionBuffer(4);
 
-/** The sample `plan` reads from `cells`; `retainNoLiftValue` keeps a no-lift sample's own value. */
-export function sampleCells(plan: { readonly contributors: readonly Contributor[] }, cells: readonly Cell[], layer: LayerId | ReductionSpec, retainNoLiftValue = false): Sample {
+type CellPlan = { readonly contributors: readonly Contributor[] };
+
+/** Resolve a layer against the default registry when no published descriptor is supplied. */
+export function sampleCells(plan: CellPlan, cells: readonly Cell[], layer: LayerId | ReductionSpec, retainNoLiftValue = false): Sample {
+  return sampleCellsWithSpec(plan, cells, reductionSpec(layer), retainNoLiftValue);
+}
+
+/** Sample with the build's reduction rules without bundling the default layer registry. */
+export function sampleCellsWithSpec(plan: CellPlan, cells: readonly Cell[], spec: ReductionSpec, retainNoLiftValue = false): Sample {
   if (!plan.contributors.length || cells.length !== plan.contributors.length) throw new RangeError('cell count does not match sample plan');
   const scratch = cells.length <= 4 ? quadScratch : reductionBuffer(cells.length);
   for (let i = 0; i < cells.length; i++) {
@@ -162,6 +169,6 @@ export function sampleCells(plan: { readonly contributors: readonly Contributor[
     scratch.weights[i] = contributor.weight; scratch.rows[i] = contributor.row; scratch.columns[i] = contributor.column;
   }
   const result: Sample = { value: null, status: STATUS_OUTSIDE, support: 0, interpolated: false };
-  reduceCells(scratch, cells.length, reductionSpec(layer), result, retainNoLiftValue);
+  reduceCells(scratch, cells.length, spec, result, retainNoLiftValue);
   return result;
 }
