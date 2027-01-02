@@ -224,11 +224,11 @@ async function perMove(
     undefined,
     { timeout: TIMEOUT_MS }
   );
-  /* counted in the page, so that reading the value is not part of the time */
+  /* counted in the page, so that reading the value is not part of the time; a dial keeps it on its face */
   await target.evaluate(slid => {
     const counted = globalThis as { changes?: number };
     counted.changes = 0;
-    new MutationObserver(() => counted.changes!++).observe(slid, { attributeFilter: ['aria-valuenow'] });
+    new MutationObserver(() => counted.changes!++).observe(slid, { attributeFilter: ['aria-valuenow'], subtree: true });
   });
   const before = await busy(tools);
   await drag(i => from + px * i);
