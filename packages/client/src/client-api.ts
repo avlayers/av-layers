@@ -517,8 +517,8 @@ export function readLaunchHours(value: unknown, build: PinnedBuild, frame: strin
   validateFrames(build, layers, parsed.data.rows.map(({ point }) => point));
   const native = profile.layers.filter(layer => !sample.layers.includes(layer));
   for (const { point } of parsed.data.rows) {
-    if (native.some(layer => point.layers[layer].interpolated || point.layers[layer].status === 'outside-domain') ||
-        sample.layers.every(layer => point.layers[layer].status === 'outside-domain')) {
+    if (native.some(layer => point.layers[layer]!.interpolated || point.layers[layer]!.status === 'outside-domain') ||
+        sample.layers.every(layer => point.layers[layer]!.status === 'outside-domain')) {
       throw new InvalidApiResponseError('Launch coverage differs from point selection');
     }
   }
