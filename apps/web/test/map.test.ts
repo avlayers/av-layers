@@ -21,6 +21,7 @@ import { drawnColours } from '../src/map/colours.ts';
 import { valueReader, windNow } from '../src/map/fields.ts';
 import { launchesInView } from '../src/map/launches.ts';
 import { mapStage } from '../src/map/stage.ts';
+import { STEADY_MS } from '../src/map/values.tsx';
 import { drawBarbs } from '../src/map/windmarks.ts';
 import { spotById } from '../src/places/known.ts';
 import {
@@ -83,8 +84,8 @@ it('has its values at the mouse in the wide layout, through presses, drags and w
   expect(textOf('.pointed')).toBeUndefined();
   expect(await valuesAfter('pointermove')).toBe('2.4 m/s'); /* a thrown map draws other ground under a still mouse */
   climb = 3.1;
-  mapStage()!.draw(); /* a glide step, with no render of the app */
-  await pass(50);
+  mapStage()!.draw(); /* a glide step, with no render of the app: the values of a moving point steady */
+  await pass(STEADY_MS);
   expect(textOf('.pointed > span')).toBe('3.1 m/s');
   /* a drag holds the pointer past the map's edge: nothing is read there */
   pointer(mapStage()!.el, 'pointermove', DESKTOP.w + 40, 300, { pointerType: 'mouse', buttons: 1 });
