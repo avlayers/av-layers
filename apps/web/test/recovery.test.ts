@@ -50,7 +50,11 @@ it('leaves no pending save or storage listener on the next page', async () => {
 it('saves a page hidden before any command, and leaves its address without the link writer', async () => {
   await open('open:elfer');
   const setItem = vi.fn();
-  onTestFinished(writeBack(root, { getItem: () => null, setItem, removeItem: vi.fn() }));
+  const store = { getItem: () => null, setItem, removeItem: vi.fn() };
+  /* the storage module keeps the wipe marker that an earlier test in this worker restored */
+  restore(store, { language: 'de-AT', zone: 'Europe/Vienna', now: 0 });
+  setItem.mockClear();
+  onTestFinished(writeBack(root, store));
   const address = location.search;
   S.map.x += 500;
   const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
