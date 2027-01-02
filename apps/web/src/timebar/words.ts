@@ -17,15 +17,16 @@ import {
 } from '@av/state';
 import { LAYERS } from '../map/layers.ts';
 
-function nameOf(day: number): string {
-  const { long, number } = dayLabel(day);
-  return `${long} ${number}`;
+/** `Thursday 13`; on a tab `Thu 13, Thursday`, so the name starts with the words on it. */
+function nameOf(day: number, isTab = false): string {
+  const { short, long, number } = dayLabel(day);
+  return isTab ? `${short} ${number}, ${long}` : `${long} ${number}`;
 }
 const TREND = { [-1]: '. Worse than in the last run', 0: '', 1: '. Better than in the last run' } as const;
 /** A day with its verdict and its trend. */
-export function dayWords(day: number, turn = trendOf(day)): string {
+export function dayWords(day: number, turn = trendOf(day), isTab = false): string {
   const reading = dayBars(day);
-  return `${nameOf(day)}: ${whyMissing(reading)?.name ?? dayVerdictText(barsOf(reading))}${TREND[turn]}`;
+  return `${nameOf(day, isTab)}: ${whyMissing(reading)?.name ?? dayVerdictText(barsOf(reading))}${TREND[turn]}`;
 }
 /** An hour of a day with its verdict and its lift, or why it has none. */
 export function hourWords(day: number, hour: number): string {

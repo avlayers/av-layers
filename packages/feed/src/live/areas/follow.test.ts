@@ -34,6 +34,17 @@ beforeEach(() => vi.useFakeTimers({ now: NOW }));
 afterEach(() => vi.useRealTimers());
 
 describe('the areas of stars and new runs', () => {
+  it('updates an open route as its last saved day ends within the same minute', async () => {
+    const { areas, change, later } = start({ tracked: false });
+    const route = idle.packs[1]!;
+    const routeDays = { held: 1, total: 3, throughMs: NOW + 500 };
+    change({ ...idle, packs: [{ ...route, builds: [{ ...route.builds[0]!, routeDays }] }] });
+    const days = () => areas.read().list[0]!.routeDays?.held;
+    expect(days()).toBe(1);
+    await later(500);
+    expect(days()).toBe(0);
+    areas.dispose();
+  });
   it('checks 4 s after the first forecast on a device that keeps areas', async () => {
     const { calls, later } = start();
     await later(3999);

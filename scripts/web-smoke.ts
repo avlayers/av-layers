@@ -7,6 +7,9 @@ import { cp, readFile, rename, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { BrowserContext, BrowserContextOptions, ConsoleMessage, Page } from 'playwright';
+import { encodeRoute } from '@av/client/route/model';
+import { profileResponseSchema } from '@av/contracts';
+import { DEVICE_HEADER } from '@av/packs/reply';
 import { buildWorker } from '../apps/preview/vite.config.js';
 import { ANALYTICS_ENV, ANALYTICS_INTEGRITY, ANALYTICS_SCRIPT_SRC } from './analytics.js';
 import { LAUNCH, openBrowser } from './built-site.js';
@@ -293,6 +296,60 @@ async function checkSwap(context: BrowserContext, page: Page): Promise<void> {
   check(!home.errors.length, `v2 at /v2/ opens without a signal after the swap ${home.errors.join(' | ')}`);
   await home.page.close();
 }
+/** With v2 in front, a route saved by v1 still supplies v2's midpoint after the replacement fails. */
+async function checkKeptRoute(): Promise<void> {
+  const { context } = await newDevice({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+  const line = (lat: number): string =>
+    encodeURIComponent(
+      encodeRoute([
+        { lat, lon: 11.2 },
+        { lat, lon: 11.46 }
+      ])
+    );
+  const original = `?${PLACE}&route=${line(47.12)}`;
+  const { page } = await openTab(context, `/v1/${original}`, '[data-route]');
+  await page.locator('summary[aria-label="Download or share"]').click();
+  await page.locator('#route-offline').click();
+  await page.locator('.route-offline-state[data-status="whole"]').waitFor();
+
+  const share = page.locator('[data-act="route-page:send"]').first();
+  await page.goto(`${baseUrl}/${original}`);
+  await share.click();
+  await page.getByRole('switch', { name: 'Keep offline, downloaded', exact: true }).waitFor();
+  check(true, 'v2 shows the full route saved by v1 as downloaded without a zero-day cap');
+
+  await page.goto(`${baseUrl}/?${PLACE}&route=${line(47.4)}`);
+  await share.click();
+  const catalog = '**/v1/catalog*';
+  await context.route(catalog, route =>
+    route.fulfill({
+      headers: { 'access-control-allow-origin': '*' },
+      json: { models: [{ model: data.model, available: false }] }
+    })
+  );
+  await page.locator('[data-act="route-offline"]').click();
+  await page.locator('[data-act="area-refresh:route"]').waitFor();
+  await context.unroute(catalog);
+
+  await context.setOffline(true);
+  await page.goto(`${baseUrl}/${original}`);
+  await page.locator('[data-id="turn-1"]').first().waitFor();
+  const frame = data.frames[5]!.id;
+  const midpoint = `${apiUrl}/v1/models/${data.model}/runs/${data.buildId}/profile?lat=47.12&lon=11.33&frame=${frame}&layers=storm-level`;
+  const body = await page.evaluate(
+    async ([url, header]) => {
+      const response = await fetch(url);
+      return response.ok && response.headers.get(header) === '1' ? response.json() : null;
+    },
+    [midpoint, DEVICE_HEADER] as const
+  );
+  const held = profileResponseSchema.parse(body);
+  check(
+    held.buildId === data.buildId && held.frames.some(f => f.id === frame && f.profile.status === 'valid'),
+    'v2 reopens offline with the original midpoint profile after an unavailable run stopped the move'
+  );
+  await context.close();
+}
 /** v2 installs its own worker, and an open v2 becomes v1 again if the swap is undone. */
 async function checkWayBack(name: string, renew: (page: Page) => Promise<unknown>): Promise<void> {
   const { context } = await newDevice();
@@ -435,6 +492,7 @@ try {
   const [page] = await Promise.all([checkSideBySide(context, received), checkWideRoute(), checkV2Offline()]);
   await checkSwap(context, page);
   await context.close();
+  await checkKeptRoute();
   await checkWayBack('a pause', leaveAndReturn);
   await checkWayBack('a reload', page => reloadUntil(page, V1));
   await checkAreas({

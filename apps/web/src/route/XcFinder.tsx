@@ -172,11 +172,11 @@ function finderBody(
         aria-pressed={pressed}
         aria-label={labelOf(
           name,
-          heading(task),
-          dist,
-          pts,
           sub,
           controlled && CLEARANCE,
+          dist,
+          pts,
+          heading(task),
           ...notes.map(([, text]) => text),
           callText(call),
           fromName

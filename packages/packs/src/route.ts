@@ -55,13 +55,15 @@ export function summarizeRouteDays(builds: Iterable<Pick<PackBuild, 'routeDays'>
   return tightest;
 }
 
-/** Capped route-pack day horizon across a pack's live held runs, or undefined when full horizon is held. */
-export function packRouteDays(pack: Pick<Pack, 'builds'>, now: number, served?: ReadonlyMap<string, string>): RouteDays | undefined {
-  const byModel = new Map<string, PackBuild>();
+/** Capped days of the requested route across its live runs. An elapsed cap leaves no days in that model. */
+export function packRouteDays(pack: Pick<Pack, 'builds' | 'moved'>, now: number, served?: ReadonlyMap<string, string>): RouteDays | undefined {
+  const byModel = new Map<string, Pick<PackBuild, 'routeDays'>>();
   for (const b of pack.builds) {
-    if (!b.held || keptUntil(b) <= now) continue;
-    const prev = byModel.get(b.model), want = served?.get(b.model);
-    if (!prev || b.buildId === want || prev.buildId !== want) byModel.set(b.model, b);
+    if (!b.held || keptUntil(b) <= now || b.previous || (pack.moved && b.previous !== false)) continue;
+    const want = served?.get(b.model);
+    if (want && b.buildId !== want) continue;
+    const days = b.routeDays;
+    byModel.set(b.model, days?.throughMs !== undefined && days.throughMs <= now ? { routeDays: { held: 0, total: days.total } } : b);
   }
   return summarizeRouteDays(byModel.values());
 }

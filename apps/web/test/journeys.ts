@@ -54,16 +54,16 @@ export const JOURNEYS: Readonly<Record<string, Gate>> = {
     'Which day is good here?': [
       look(
         'Seven curves: height of the lift, colour of the climb, red line for wind over the limit',
-        /^Saturday 15: In limits/
+        /^Sat 15, Saturday: In limits/
       ),
-      press('Saturday 15', 'The map and the launches at the same hour of that day', /^Seegrube, In limits, /)
+      press('Sat 15', 'The map and the launches at the same hour of that day', /^Seegrube, In limits, /)
     ],
     'Which launch on which day?': [
       press('Launches', 'Launches in view, the best first', /^Seegrube, In limits/),
       press('7 days', 'Seven days of every launch', /^Seegrube, Saturday: /)
     ],
     'Where is it good on that day?': [
-      press('Saturday 15'),
+      press('Sat 15'),
       press('Launches', 'Launches in view, the best first, with the hours of that day', /^Seegrube, In limits/),
       press('Seegrube', 'Verdict, wind and gusts at the launch, lift, cloud', /^Seegrube: /)
     ],
@@ -90,7 +90,7 @@ export const JOURNEYS: Readonly<Record<string, Gate>> = {
   'Viable and safe': {
     'Can I launch now?': [ELFER],
     'Why not?': [
-      press('Friday 14'),
+      press('Fri 14'),
       move('Elfer on the map', 'pin:elfer', 'The reason beside the verdict', /^Elfer, No-go, Wind over limit/)
     ],
     'What does this sign mean?': [
@@ -98,7 +98,7 @@ export const JOURNEYS: Readonly<Record<string, Gate>> = {
       press('Charts'),
       press('Symbols', 'Every line and sign of the windgram, with examples', /^Strongest climb$/)
     ],
-    'From when until when?': [ELFER, look('Hours in limits of every day', /^Thursday 13: In limits 10–19/)],
+    'From when until when?': [ELFER, look('Hours in limits of every day', /^Thu 13, Thursday: In limits 10–19/)],
     'How strong is the wind higher up?': [
       move('Altitude column to 3,000 m', () => void Object.assign(S.map, { height: { kind: 'sea', metres: 3000 } })),
       press('Layers'),

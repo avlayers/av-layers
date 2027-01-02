@@ -1,13 +1,13 @@
 /** A launch in the list by day: its hours in a strip. */
 import type { Reading } from '@av/feed';
-import { callText, REASONS, type Spot } from '@av/pilot';
+import { callText, REASONS, type Facts, type Spot } from '@av/pilot';
 import { HOUR_MS } from '@av/air/math';
 import { widthOf } from '@av/sky/svg';
-import { dayHours, hoursThere, markOf, msOf, S, type Bars } from '@av/state/view';
+import { dayHours, format, heightText, hoursThere, isAbove, markOf, msOf, S, type Bars } from '@av/state/view';
 import { Mark, Svg } from '@av/ui';
 import { textScale } from '../dom/measure.ts';
 import { dayStrip } from '../paint/strip.ts';
-import { Climb } from '../parts/Climb.tsx';
+import { Climb, usable } from '../parts/Climb.tsx';
 import { chosenRow, type Row } from './rows.ts';
 
 /** Width of the mark and of the lift, px. */
@@ -20,6 +20,11 @@ function shareOf(spot: Spot, day: number): number | null {
   const share = ((msOf(S.t) - first!) / HOUR_MS + 0.5) / dayHours().length;
   return share >= 0 && share <= 1 ? share : null;
 }
+/** `Climb` in words after a comma, for a name that hides it. */
+const climbWords = (spot: Spot, facts: Facts | null): string =>
+  usable(facts)
+    ? `${facts.top === null ? '' : `, top of lift ${heightText(facts.top, spot)} ${format().units.height} ${isAbove(spot) ? 'AGL' : 'MSL'}`}, climbs ${format().climbRate(facts.climb)}`
+    : '';
 interface DayRowProps extends Row {
   readonly bars: Reading<Bars>;
   readonly w: number;
@@ -43,7 +48,7 @@ export function DayRow({ spot, assessment, bars, w, day, isFirst }: DayRowProps)
       class="board-row"
       data-open={id === chosenRow() ? '' : undefined}
       data-act={`open:${id}`}
-      aria-label={`${name}, ${callText(call)}`}
+      aria-label={`${name}, ${callText(call)}${climbWords(spot, facts)}`}
     >
       <Mark kind={markOf(call)} soft={call.soft} />
       <span class="board-hours" style={{ '--at': `${((share ?? 0) * 100).toFixed(2)}%` }}>

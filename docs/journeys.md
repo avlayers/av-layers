@@ -167,7 +167,7 @@ flowchart LR
 | Tap | Screen | Answer | Changes |
 |---|---|---|---|
 | – | Map | Seven curves: height of the lift, colour of the climb, red line for wind over the limit |  |
-| Saturday 15 | Map | The map and the launches at the same hour of that day | time Sat 13:00 |
+| Sat 15 | Map | The map and the launches at the same hour of that day | time Sat 13:00 |
 
 1 tap, 0 taps back.
 
@@ -184,7 +184,7 @@ flowchart LR
 
 | Tap | Screen | Answer | Changes |
 |---|---|---|---|
-| Saturday 15 | Map |  | time Sat 13:00 |
+| Sat 15 | Map |  | time Sat 13:00 |
 | Launches | Map › Launches | Launches in view, the best first, with the hours of that day |  |
 | Seegrube | Map › Launches › Launch | Verdict, wind and gusts at the launch, lift, cloud | place Seegrube |
 
@@ -243,7 +243,7 @@ flowchart LR
 
 | Tap | Screen | Answer | Changes |
 |---|---|---|---|
-| Friday 14 | Map |  | time Fri 13:00 |
+| Fri 14 | Map |  | time Fri 13:00 |
 | Elfer on the map | Map › Launch | The reason beside the verdict | place Elfer |
 
 2 taps, 1 tap back: Map.
