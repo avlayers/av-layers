@@ -13,7 +13,7 @@ import {
   type WindBadgeEntry
 } from './badges.ts';
 import type { Route3DFormat, Route3DSample, Route3DTurnpoint } from './contract.ts';
-import { interpolateSample, sampleWindAtAltitude } from './track.ts';
+import { interpolateSample, sampleWindAtAltitude, type ThermalColumnSpec } from './track.ts';
 
 export type ToLocalFn = (lat: number, lon: number, altM: number) => THREE.Vector3;
 
@@ -339,19 +339,14 @@ export function buildWindSilkSystem(format: Route3DFormat): WindSilkSystem {
 
           const w = baseW * (0.35 + 0.65 * Math.sin(f * Math.PI));
           const vl = vb + k * 2;
-          const vr = vl + 1;
-
-          posArr[vl * 3] = ptX[k]!; posArr[vl * 3 + 1] = ptY[k]!; posArr[vl * 3 + 2] = ptZ[k]!;
-          tanArr[vl * 3] = ntx; tanArr[vl * 3 + 1] = nty; tanArr[vl * 3 + 2] = ntz;
           sideArr[vl] = -w;
-          colArr[vl * 3] = tmpCol.r; colArr[vl * 3 + 1] = tmpCol.g; colArr[vl * 3 + 2] = tmpCol.b;
-          flowArr[vl * 4] = f; flowArr[vl * 4 + 1] = ws.phase; flowArr[vl * 4 + 2] = speedCycles; flowArr[vl * 4 + 3] = baseAlpha;
-
-          posArr[vr * 3] = ptX[k]!; posArr[vr * 3 + 1] = ptY[k]!; posArr[vr * 3 + 2] = ptZ[k]!;
-          tanArr[vr * 3] = ntx; tanArr[vr * 3 + 1] = nty; tanArr[vr * 3 + 2] = ntz;
-          sideArr[vr] = w;
-          colArr[vr * 3] = tmpCol.r; colArr[vr * 3 + 1] = tmpCol.g; colArr[vr * 3 + 2] = tmpCol.b;
-          flowArr[vr * 4] = f; flowArr[vr * 4 + 1] = ws.phase; flowArr[vr * 4 + 2] = speedCycles; flowArr[vr * 4 + 3] = baseAlpha;
+          sideArr[vl + 1] = w;
+          for (let v = vl; v <= vl + 1; v++) {
+            posArr[v * 3] = ptX[k]!; posArr[v * 3 + 1] = ptY[k]!; posArr[v * 3 + 2] = ptZ[k]!;
+            tanArr[v * 3] = ntx; tanArr[v * 3 + 1] = nty; tanArr[v * 3 + 2] = ntz;
+            tmpCol.toArray(colArr, v * 3);
+            flowArr[v * 4] = f; flowArr[v * 4 + 1] = ws.phase; flowArr[v * 4 + 2] = speedCycles; flowArr[v * 4 + 3] = baseAlpha;
+          }
         }
       }
 
@@ -442,7 +437,6 @@ export function pushWindArrowQuads(
   const len = (240 + Math.min(680, kmh * 15)) * scaleFactor;
   const headLen = Math.min(180 * scaleFactor, len * 0.34);
   const shaftW = (14 + Math.min(16, kmh * 0.38)) * scaleFactor;
-  const headW = shaftW * 2.55;
   const finH = shaftW * 0.85;
 
   const xNeck = cx + dx * (len - headLen);
@@ -450,22 +444,24 @@ export function pushWindArrowQuads(
   const xTip = cx + dx * len;
   const zTip = cz + dz * len;
 
-  const pushTri3 = (
-    ax: number, ay: number, az: number,
-    bx: number, by: number, bz: number,
-    cx2: number, cy2: number, cz2: number
-  ) => {
-    pos.push(ax, ay, az, bx, by, bz, cx2, cy2, cz2);
-    col.push(color.r, color.g, color.b, color.r, color.g, color.b, color.r, color.g, color.b);
+  // Both vanes share a tapered shaft and triangular head.
+  const vane = (x: number, y: number, z: number, head: number) => {
+    const vertex = (atX: number, atZ: number, side: number) => {
+      pos.push(atX + x * side, cy + y * side, atZ + z * side);
+      col.push(color.r, color.g, color.b);
+    };
+    vertex(cx, cz, -0.65);
+    vertex(cx, cz, 0.65);
+    vertex(xNeck, zNeck, 1);
+    vertex(cx, cz, -0.65);
+    vertex(xNeck, zNeck, 1);
+    vertex(xNeck, zNeck, -1);
+    vertex(xNeck, zNeck, -head);
+    vertex(xNeck, zNeck, head);
+    vertex(xTip, zTip, 0);
   };
-
-  pushTri3(cx - px * shaftW * 0.65, cy, cz - pz * shaftW * 0.65, cx + px * shaftW * 0.65, cy, cz + pz * shaftW * 0.65, xNeck + px * shaftW, cy, zNeck + pz * shaftW);
-  pushTri3(cx - px * shaftW * 0.65, cy, cz - pz * shaftW * 0.65, xNeck + px * shaftW, cy, zNeck + pz * shaftW, xNeck - px * shaftW, cy, zNeck - pz * shaftW);
-  pushTri3(xNeck - px * headW, cy, zNeck - pz * headW, xNeck + px * headW, cy, zNeck + pz * headW, xTip, cy, zTip);
-
-  pushTri3(cx, cy - finH * 0.65, cz, cx, cy + finH * 0.65, cz, xNeck, cy + finH, zNeck);
-  pushTri3(cx, cy - finH * 0.65, cz, xNeck, cy + finH, zNeck, xNeck, cy - finH, zNeck);
-  pushTri3(xNeck, cy - finH * 2.1, zNeck, xNeck, cy + finH * 2.1, zNeck, xTip, cy, zTip);
+  vane(px * shaftW, 0, pz * shaftW, 2.55);
+  vane(0, finH, 0, 2.1);
 
   return {
     midX: cx + dx * (len * 0.44),
@@ -480,77 +476,82 @@ export interface WindArrowsVisual {
   updateForCamera(camera: THREE.PerspectiveCamera): void;
 }
 
-/** Stacked multi-altitude 3D Wind Shear Masts along the route & turnpoints with embedded speed readouts. */
+/** Separate climbs by about one chase-camera length. Spread the budget across the whole route. */
+const CLIMB_SPACING_M = 2500;
+const MAX_CLIMB_INTERVALS = 64;
+/** About one climb ahead in chase view, before stacks crowd the turnpoint labels. */
+const CLIMB_LABEL_RANGE_M = 9000;
+
+/** Wind at turnpoints, in climbs and across long glides. */
 export function buildRouteWindArrows(
   samples: readonly Route3DSample[],
   turnpoints: readonly Route3DTurnpoint[],
   totalMetres: number,
   toLocal: ToLocalFn,
-  format: Route3DFormat
+  format: Route3DFormat,
+  thermals: readonly ThermalColumnSpec[]
 ): WindArrowsVisual {
   const group = new THREE.Group();
   const badges: WindBadgeEntry[] = [];
+  const climbBadges: WindBadgeEntry[] = [];
   if (samples.length < 2) return { group, updateForCamera() {} };
 
-  const stations: number[] = [];
-  const minGap = Math.max(4500, totalMetres / 8);
-  for (const tp of turnpoints) {
-    if (stations.every(m => Math.abs(m - tp.metres) >= minGap * 0.55)) stations.push(tp.metres);
-  }
-  const fillSteps = Math.max(3, Math.min(7, Math.round(totalMetres / 10_000)));
-  for (let i = 1; i < fillSteps; i++) {
-    const m = (i / fillSteps) * totalMetres;
-    if (stations.every(ex => Math.abs(ex - m) >= minGap * 0.65)) stations.push(m);
-  }
-  stations.sort((a, b) => a - b);
-
+  const stations: { metres: number; draw(): void }[] = [];
   const arrowPos: number[] = [];
   const arrowCol: number[] = [];
   const masts: THREE.Vector3[] = [];
 
-  for (const m of stations) {
-    const s = interpolateSample(samples, m);
+  const place = (metres: number, gapM: number, labels: WindBadgeEntry[]) => {
+    if (stations.some(s => Math.abs(s.metres - metres) < gapM)) return;
+    const s = interpolateSample(samples, metres);
     const footM = s.groundM + 80;
     const ceilingM = Math.max(footM + 1100, Math.max(s.topM ?? s.altM, s.altM) + 320);
     const stepM = ceilingM - footM > 2200 ? 550 : 420;
-    const pFoot = toLocal(s.lat, s.lon, s.groundM);
-    const pTop = toLocal(s.lat, s.lon, ceilingM);
-    // A route that comes back past a place keeps the winds of the first time.
-    if (masts.length > 16 || masts.some(p => p.distanceTo(pFoot) < 1000)) continue;
-    masts.push(pFoot, pTop);
-
-    let levelIdx = 0;
-    // The lowest arrow is the wind and gust at the ground.
+    const levels: { z: number; wind: readonly [number, number] }[] = [];
     for (let z = s.groundWind ? footM : footM + 140; z <= ceilingM; z += stepM) {
-      const ground = levelIdx === 0 ? s.groundWind : null;
-      const wind = ground ?? sampleWindAtAltitude(s, z);
-      const p = toLocal(s.lat, s.lon, z);
-      const placed = wind && pushWindArrowQuads(arrowPos, arrowCol, p.x, p.y, p.z, wind[0], wind[1], 1.0, format.windColour);
-      if (placed) {
-        const tex = getWindSpeedTexture(format, placed.spdMps, ground ? s.gustMps : null);
-        if (tex) {
-          const sprite = buildWindBadge(tex);
-          sprite.position.set(placed.midX, placed.midY, placed.midZ);
-          sprite.userData['active'] = true;
-          group.add(sprite);
-          badges.push({ sprite, levelIndex: levelIdx, stepM });
-        }
-      }
-      levelIdx++;
+      const wind = z === footM ? s.groundWind : sampleWindAtAltitude(s, z);
+      if (wind && (wind[0] || wind[1])) levels.push({ z, wind });
     }
-  }
+    // A calm or missing profile leaves space for the next station.
+    if (!levels.length) return;
+    const local = (z: number) => toLocal(s.lat, s.lon, z);
+    const draw = () => {
+      const foot = local(s.groundM);
+      if (masts.some(p => p.distanceTo(foot) < 1000)) return;
+      masts.push(foot, local(ceilingM));
+      for (const { z, wind } of levels) {
+        const p = local(z);
+        const placed = pushWindArrowQuads(arrowPos, arrowCol, p.x, p.y, p.z, wind[0], wind[1], 1, format.windColour);
+        if (!placed) continue;
+        const tex = getWindSpeedTexture(format, placed.spdMps, z === footM ? s.gustMps : null);
+        if (!tex) continue;
+        const sprite = buildWindBadge(tex);
+        sprite.position.set(placed.midX, placed.midY, placed.midZ);
+        sprite.userData['active'] = true;
+        group.add(sprite);
+        labels.push({ sprite, levelIndex: Math.round((z - footM) / stepM), stepM });
+      }
+    };
+    stations.push({ metres, draw });
+  };
+  const minGap = Math.max(4500, totalMetres / 8);
+  for (const tp of turnpoints) place(tp.metres, minGap * 0.55, badges);
+  const climbGapM = Math.max(CLIMB_SPACING_M, totalMetres / MAX_CLIMB_INTERVALS);
+  for (const th of thermals) place(th.metres, climbGapM, climbBadges);
+  const fillSteps = Math.max(3, Math.min(7, Math.round(totalMetres / 10_000)));
+  for (let i = 1; i < fillSteps; i++) place((i / fillSteps) * totalMetres, minGap * 0.65, badges);
+  // A route that returns to a place keeps the winds of the first visit.
+  for (const station of stations.sort((a, b) => a.metres - b.metres)) station.draw();
 
-  group.add(
-    new THREE.LineSegments(
-      new THREE.BufferGeometry().setFromPoints(masts),
-      new THREE.LineBasicMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.28, depthWrite: false })
-    )
-  );
   if (arrowPos.length > 0) {
     const aGeo = new THREE.BufferGeometry();
     aGeo.setAttribute('position', new THREE.Float32BufferAttribute(arrowPos, 3));
     aGeo.setAttribute('color', new THREE.Float32BufferAttribute(arrowCol, 3));
     group.add(
+      new THREE.LineSegments(
+        new THREE.BufferGeometry().setFromPoints(masts),
+        new THREE.LineBasicMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.28, depthWrite: false })
+      ),
       new THREE.Mesh(
         aGeo,
         new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.84, depthWrite: false, side: THREE.DoubleSide })
@@ -562,6 +563,7 @@ export function buildRouteWindArrows(
     updateForCamera(camera) {
       if (!group.visible) return;
       updateWindBadgesForCamera(badges, camera, 28_000);
+      updateWindBadgesForCamera(climbBadges, camera, CLIMB_LABEL_RANGE_M);
     }
   };
 }

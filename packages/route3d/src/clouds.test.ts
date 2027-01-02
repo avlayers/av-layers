@@ -58,6 +58,23 @@ it('composes all buffers from the first frame even without parallel linking', ()
   expect(settled).toEqual(final);
 });
 
+it('softens nearby cloud in the view pass and keeps layer and shadow densities through a climb', () => {
+  const { camera, clouds, draw } = firstDraw('medium');
+  const view = clouds.cloudsPass.currentMaterial;
+  const shadow = clouds.shadowPass.currentMaterial;
+  // Guard the insertion point in Takram's shader on dependency upgrades.
+  expect(view.fragmentShader).toMatch(/densityScales\.w == 0\.0 .+ maxLayerHeights\.w\)\s+color \*= mix\(.+frontDepth\)/);
+  expect(shadow.fragmentShader).not.toContain('color *= mix(');
+  const low = clouds.cloudLayers[0]!;
+  const forecast = clouds.cloudLayers.map(layer => layer.densityScale);
+  for (const aboveBaseM of [-300, -50, 0, low.height / 2, low.height, 0, -300]) {
+    camera.position.x = 6_378_137 + low.altitude + aboveBaseM;
+    draw();
+    expect(view.uniforms.densityScales.value.toArray()).toEqual(forecast);
+    expect(shadow.uniforms.densityScales.value.toArray()).toEqual(forecast);
+  }
+});
+
 it('releases the temporary geometry and can retry on a restored context', () => {
   const camera = new THREE.PerspectiveCamera();
   const scene = new THREE.Scene();
