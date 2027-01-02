@@ -1,6 +1,16 @@
 /** What the map draws at an hour, and what of the screen is still loading. */
 import { lackOf, LOADING, whole, type Reading } from '@av/feed';
-import { forecastPlace, isMapCovered, isMapMoving, isSavingData, S, shownLayer, viewBox, weekOf } from '@av/state';
+import {
+  forecastPlace,
+  isMapCovered,
+  isMapMoving,
+  isMeteredLink,
+  isSavingData,
+  S,
+  shownLayer,
+  viewBox,
+  weekOf
+} from '@av/state';
 import { overlay } from './overlay.ts';
 import { isMapHidden } from '../parts/pane/index.ts';
 import { heightKey, layerAt, windReading, xcHour, xcKey } from './fields.ts';
@@ -16,9 +26,19 @@ const weather = overlay(() => import('./weather.ts').then(m => m.WEATHER));
 export const weatherOverlay = (visible: boolean) => weather.prepare(visible && needsWeather());
 
 /** The inputs shared by all hours of a map read. Changing one retires speculative loads. */
-export function mapKey(metered: boolean): string {
+export function mapInputs() {
+  const metered = isMeteredLink();
   const layer = shownLayer();
-  return [...viewBox(), S.model, metered, layer, layer === 'xc' ? xcKey() : '', heightKey(), ...drawnOverlays()].join();
+  const key = [
+    ...viewBox(),
+    S.model,
+    metered,
+    layer,
+    layer === 'xc' ? xcKey() : '',
+    heightKey(),
+    ...drawnOverlays()
+  ].join();
+  return { key, metered };
 }
 
 /** The data of the layer and of the overlays. Reading them loads them. */

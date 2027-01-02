@@ -5,19 +5,8 @@
  */
 import { hasFailed, valueOf } from '@av/feed';
 import { zoomOf } from '@av/pilot';
-import {
-  barHour,
-  dayOf,
-  isMapMoving,
-  isMeteredLink,
-  isSavingData,
-  nextHour,
-  render,
-  S,
-  viewFeed,
-  weekDays
-} from '@av/state';
-import { isLoading, isScreenLoading, mapKey, readMap } from './loading.ts';
+import { barHour, dayOf, isMapMoving, isSavingData, nextHour, render, S, viewFeed, weekDays } from '@av/state';
+import { isLoading, isScreenLoading, mapInputs, readMap } from './loading.ts';
 import { mapHour } from './tools.ts';
 
 type Step = 1 | -1;
@@ -102,8 +91,7 @@ const sameValues = (a: readonly unknown[], b: readonly unknown[]): boolean =>
 export function lookAhead(): void {
   const t = mapHour();
   if (isSavingData() || isMapMoving()) return stop();
-  const metered = isMeteredLink();
-  const wanted = mapKey(metered);
+  const { key: wanted, metered } = mapInputs();
   const screen = readMap();
   /* Leave pending neighbours available to the drag without starting more work until release. */
   if (S.scrub) {
