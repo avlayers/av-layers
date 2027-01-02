@@ -25,13 +25,13 @@ export {
   type Entry,
   type SoundingRow
 } from './key.ts';
-export { climbRow, clockRow, coverRow } from './edges.ts';
+export { climbRow, clockRow, coverRow, GROUND_ROW } from './edges.ts';
 export { sounding } from './sounding.ts';
 export { explainedAt } from './finding.ts';
 export { AirValues } from './values.tsx';
 export { limitsAround, limitText, zoneChip, zoneWords } from './zones.ts';
 export { skySheet, timeLine } from './parts.ts';
-export { EDGE, GUTTER, hourNumber, PICTURE_H, SCALE_H } from './sheet.ts';
+export { EDGE, GUTTER, hourNumber, PICTURE_H } from './sheet.ts';
 export { climbText, spread } from './texts.ts';
 export { ticksOn } from './ticks.ts';
 export { windChip } from './windchip.ts';

@@ -3,7 +3,7 @@
 import { render } from 'preact';
 import { perObject } from '@av/air/cache';
 import { clamp } from '@av/air/math';
-import { AirValues, cameraAt, climbText, EDGE, GUTTER, heightText, scaleOf, sky, sounding, touchedAt, type Shown } from '@av/charts';
+import { AirValues, cameraAt, climbText, EDGE, GROUND_ROW, GUTTER, heightText, scaleOf, sky, sounding, touchedAt, type Shown } from '@av/charts';
 import { dayOf, heldTo, hourOf, isInDay, nearestHour, noonOf } from '@av/feed';
 import type { Hits } from '@av/sky/svg';
 import { heights } from '@av/tokens';
@@ -149,7 +149,8 @@ export function mountChart(kind: Kind, host: HTMLElement, statusNow: () => HTMLE
     if (!frame || !drawing) return null;
     const { view, shown, w } = frame, h = drawnHeight(frame), box = drawing.getBoundingClientRect();
     const scale = box.width > 0 ? w / box.width : 1, x = (event.clientX - box.left) * scale, y = (event.clientY - box.top) * scale;
-    const z = y <= h ? touchedAt(view, clamp(y, 0, h), h) : null;
+    // The hours on the Windgram's ground pick only the time.
+    const z = y < h - (isWindgram ? GROUND_ROW : 0) ? touchedAt(view, clamp(y, 0, h), h) : null;
     if (!isWindgram) return { t: timeIn(frame), z };
     const { day, hour } = cameraOf(frame).whenAt(clamp(x, GUTTER, w - EDGE));
     return { t: view.snap(clamp(day, shown.from, shown.from + shown.span - 1) * 24 + heldTo(view.hours, nearestHour(hour))), z };
