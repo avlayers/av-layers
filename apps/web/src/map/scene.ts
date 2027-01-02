@@ -24,7 +24,7 @@ import { layerAt, sampleStep, xcHour } from './fields.ts';
 import { drawSmallLaunches, placeLaunches } from './launchmarks.ts';
 import { updateLaunches, type Shown } from './launches.ts';
 import { Marks, type PlacedExtra } from './Marks.tsx';
-import { isFlatMapVisible, isScreenLoading, playWind, weatherOverlay } from './loading.ts';
+import { isFlatMapVisible, playWind, weatherOverlay } from './loading.ts';
 import { onDemand, overlay } from './overlay.ts';
 import { isDarkMap, landNow } from '../paint/look.ts';
 import { drawShade, mask } from './shade.ts';
@@ -40,12 +40,12 @@ const RIM = 10;
 const square = (x: number, y: number, half: number): Rect => [x - half, y - half, x + half, y + half];
 
 const xcOverlays = overlay(() => import('./xc.ts').then(m => m.XC_OVERLAYS));
-/* nothing loads ahead before the screen has, so the start does not wait for it; a failure is tried again a minute later */
+/* Track the opening view while it loads, so a quick comparison is already a change of day. */
 let ahead: (() => void) | undefined;
 let loadingAhead = false;
 function lookAhead(): void {
   if (ahead) return ahead();
-  if (loadingAhead || isSavingData() || isScreenLoading()) return;
+  if (loadingAhead || isSavingData()) return;
   loadingAhead = true;
   import('./ahead.ts').then(
     m => {

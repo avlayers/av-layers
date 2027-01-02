@@ -151,6 +151,21 @@ it('checks an unsupported route once a minute and caches a missing tile across h
   expect(fetchImpl).toHaveBeenCalledTimes(3);
 });
 
+it('allows a mobile comparison only with room for both neighbours and the foreground', () => {
+  const server = connectServer({ baseUrl: API, now: Date.now, memory: 2, fetchImpl: vi.fn() });
+  const { budget, cache } = server.tiles;
+  const wide = 4 * 1024 * 1024;
+  const used = budget.reserve('map', budget.limit - 3 * wide)!;
+  expect(server.canCompare).toBe(true);
+  expect(used.resize(used.bytes + 1)).toBe(true);
+  expect(server.canCompare).toBe(false);
+  used.release();
+  const large = cache.take('large', wide + 1, Infinity);
+  expect(server.canCompare).toBe(false);
+  cache.release(large);
+  server.dispose();
+});
+
 const PARTS = 60;
 it.each(['foreground', 'background'] as const)(
   'loads all parts of the map at %s priority without failures',

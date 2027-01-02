@@ -62,6 +62,33 @@ describe('the hours ahead', () => {
     await settle();
     expect(hours()).toEqual([NOON + 1, NOON + 24]);
   });
+  it('counts time waiting for the map as still and lets the week finish independently', async () => {
+    await open('layer:climb');
+    const hours = new Set<number>();
+    let waiting = true;
+    use(
+      changed({
+        week: () => LOADING,
+        field(id, ms, ...how) {
+          const t = clockNow().t(ms);
+          if (t !== NOON) hours.add(t);
+          return waiting || t !== NOON ? LOADING : feed.field(id, ms, ...how);
+        }
+      })
+    );
+    S.map.k = scaleOf(8.14);
+    await settle();
+    await pass(SETTLE_MS);
+    expect([...hours]).toEqual([]);
+    waiting = false;
+    await settle();
+    expect([...hours]).toEqual([NOON + 1, NOON + 24]);
+    hours.clear();
+    S.t += 24;
+    await settle();
+    await pass(SETTLE_MS);
+    expect([...hours]).toEqual([NOON + 24]);
+  });
   it.each(['pan', 'scrub'])('stop starting new reads while holding a %s without a page update', async gesture => {
     resize(DESKTOP);
     const reads = vi.fn(() => true);

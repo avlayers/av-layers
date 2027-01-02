@@ -114,9 +114,9 @@ export function connectServer({ baseUrl, fetchImpl: outside, now, memory }: Serv
   const cache = new WindDataCache(room.tiles, undefined, budget);
   return {
     api: new ForecastClient({ baseUrl, fetchImpl, budget, now, requestTimeoutMs: MAX_REQUEST_MS }),
-    /** The opening map and its neighbour together should cost at most two wide hours. */
+    /** Leave room for both neighbours before starting the mobile comparison. */
     get canCompare() {
-      return cache.allocatedBytes <= 2 * wide && budget.canReserve(wide, 'background');
+      return cache.allocatedBytes <= wide && budget.canReserve(2 * wide, 'background');
     },
     /** For single requests. */
     source: { baseUrl, fetchImpl, now },
