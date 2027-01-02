@@ -1,9 +1,11 @@
 // Import-free: whether an iOS browser tab keeps what it stores. Safari may clear a tab's storage; the Home Screen app keeps its own.
 
+/** An iPhone, iPod or iPad: iPadOS reports a Mac user agent, told apart by its touch points. */
+export const iosDevice = (ua: string, touchPoints: number): boolean => /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && touchPoints > 1);
+
 /** iPhone and iPad browsers that have Add to Home Screen; in-app browsers (Facebook, Instagram, Google app) do not. */
 export function homeScreenBrowser(ua: string, touchPoints: number): boolean {
-  const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && touchPoints > 1);
-  return ios && /Safari\/|CriOS\/|FxiOS\//.test(ua) && !/FBAN|FBAV|Instagram|Line\/|GSA\//.test(ua);
+  return iosDevice(ua, touchPoints) && /Safari\/|CriOS\/|FxiOS\//.test(ua) && !/FBAN|FBAV|Instagram|Line\/|GSA\//.test(ua);
 }
 
 /** True in an iOS browser tab (not an installed standalone PWA or non-iOS browser). */

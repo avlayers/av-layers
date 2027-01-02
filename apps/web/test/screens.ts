@@ -32,6 +32,7 @@ export const SCREENS: Readonly<Record<string, readonly string[]>> = {
   'xc layers': ['layer:xc', 'layers'],
   'forecast models': ['layers', 'more:models'],
   glide: [ELFER, 'glide'],
+  'glide tuned': [ELFER, 'glide', 'tap:195912,129480', 'glide-tune'],
   route: ['route', 'route-load:stubai'],
   'route xc': ['route', 'route-page:xc'],
   legs: ['route', 'route-load:stubai', 'route-page:legs'],
