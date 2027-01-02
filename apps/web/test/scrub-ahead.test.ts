@@ -4,7 +4,7 @@ import { LOADING, mapReading, type Feed } from '@av/feed';
 import { scaleOf } from '@av/pilot';
 import { clockNow, endScrub, firstHour, holdDays, lastHour, pickDay, S, scrubTo, startScrub } from '@av/state/testing';
 import { scrubHours } from '../src/map/ahead.ts';
-import { changed, feed, NOON, open, pass, settle, use } from './app.ts';
+import { changed, DESKTOP, feed, NOON, open, pass, resize, settle, use } from './app.ts';
 
 /** Inspect only work issued through the background pass, including the overlay ids. */
 function predictions(options: Partial<Feed> = {}, includeRetained = true) {
@@ -66,6 +66,23 @@ describe('preparing the next part of a drag', () => {
       expect(take()).toEqual(['top/14', `wind-${kind}/14`, 'top/37', `wind-${kind}/37`]);
     }
   );
+  it.each([
+    ['phone', { w: 390, h: 844 }, 4],
+    ['desktop', DESKTOP, 0]
+  ] as const)('on Wi-Fi starts neighbours before the selected hour only on a %s', async (_, size, count) => {
+    Object.assign(navigator, { connection: { type: 'wifi' } });
+    resize(size);
+    await open('layer:top', 'over:wind');
+    S.map.k = scaleOf(11);
+    S.map.height = { kind: 'top' };
+    const take = predictions({
+      canCompare: true,
+      wind: () => ({ state: 'loading', compact: true }),
+      field: () => LOADING
+    });
+    await settle();
+    expect(take()).toHaveLength(count);
+  });
   it.each([true, false])('bounds mobile compact reads to comparison room (%s)', async canCompare => {
     Object.assign(navigator, { connection: { type: 'cellular' } });
     await open('layer:top', 'over:wind', 'over:rain');

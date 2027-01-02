@@ -163,34 +163,21 @@ const loadAt =
  * is at the surface.
  */
 const loadAtTop: Load = async (maps, mapView, isAveraged, [signal, hold]) => {
-  const read = (compact: boolean, until = signal) =>
+  const read = (compact: boolean) =>
     maps.surfaceWinds(
       mapView,
       { heights: WIND_HEIGHTS, withGround: true, withLift: true, isAveraged, compact },
-      until,
+      signal,
       hold
     );
-  const early = new AbortController();
-  const stop = () => early.abort(signal.reason);
-  if (signal.aborted) stop();
-  signal.addEventListener('abort', stop, { once: true });
-  const mayBeCompact = !isAveraged && mayProject(maps, mapView.frame, { kind: 'top' });
-  /* A coarsened lift mosaic can select a height outside the compact donor range. Then stop that read at once. */
-  let isRefused = false;
   const [first, { at: liftAt, native }] = await Promise.all([
-    read(true, early.signal).catch((error: unknown) => {
-      if (isRefused && !signal.aborted) return null;
-      throw error;
-    }),
-    loadLift(maps, mapView, signal, hold, { topOnly: isAveraged }).then(lift => {
-      isRefused = !!mayBeCompact && !lift.native;
-      if (isRefused) early.abort();
-      return lift;
-    })
-  ]).finally(() => signal.removeEventListener('abort', stop));
+    read(true),
+    loadLift(maps, mapView, signal, hold, { topOnly: isAveraged })
+  ]);
+  /* A coarsened lift mosaic can select a height outside the compact donor range. */
   let source = first;
-  if (source ? source.compact && !native : isRefused) {
-    source?.dispose();
+  if (source?.compact && !native) {
+    source.dispose();
     source = await read(false);
   }
   if (!source) return blank('failed');

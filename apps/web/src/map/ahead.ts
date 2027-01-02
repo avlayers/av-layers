@@ -15,6 +15,7 @@ import {
   isMapMoving,
   isSavingData,
   isMeteredLink,
+  isWide,
   isWindShown,
   shownLayer,
   viewBox,
@@ -233,11 +234,11 @@ function activeMap(t: number, pair: boolean) {
   return { screen, complete: !isMapLoading(screen) && !screen.some(hasFailed) };
 }
 /**
- * On a mobile link the first neighbours start before the selected pair is whole, or a drag right after opening outruns them. Elsewhere they
+ * On a phone or a mobile link the first neighbours start before the selected pair is whole, or a drag right after opening outruns them. Elsewhere they
  * wait: sharing the link delays the selected hour.
  */
 const startsEarly = (screen: readonly Reading<unknown>[], metered: boolean): boolean =>
-  compact && metered && !screen.some(hasFailed);
+  compact && (metered || !isWide()) && !screen.some(hasFailed);
 /** A compact pair counts as complete before launch verdicts and other overlays arrive. */
 export function lookAhead(enabled = true): void {
   const feed = viewFeed();
