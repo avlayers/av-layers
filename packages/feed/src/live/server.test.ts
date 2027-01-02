@@ -25,7 +25,7 @@ it('distinguishes a pending launch file from a missing tile and rejects an overs
     );
   const client = new ForecastClient({ baseUrl: API, fetchImpl });
   const build = buildOf({ model: 'gfs', id: 'a/b', cycle: CYCLE, hours: [1] });
-  const tile = () => client.launchTile(build, 3, 5, new AbortController().signal);
+  const tile = () => client.launchTile(build, 3, 5, new AbortController().signal, { priority: 'foreground' });
   expect(await tile()).toBeUndefined();
   expect(await tile()).toBeNull();
   expect(await tile()).toBeNull();

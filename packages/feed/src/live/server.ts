@@ -84,11 +84,12 @@ export class ForecastClient extends ApiClient {
     { manifest }: PinnedBuild,
     x: number,
     y: number,
-    signal: AbortSignal
+    signal: AbortSignal,
+    priority: RequestDemand
   ): Promise<LaunchTile | null | undefined> {
     const path = launchTilePath(runPath(manifest), x, y);
     try {
-      return await this.get('launches', path, signal, 'application/octet-stream', readLaunchTile, 'foreground');
+      return await this.get('launches', path, signal, 'application/octet-stream', readLaunchTile, priority);
     } catch (error) {
       if (error instanceof ApiError && error.status === 404)
         return error.code === 'launches-not-ready' ? undefined : null;

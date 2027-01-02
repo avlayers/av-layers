@@ -5,7 +5,18 @@
  */
 import { hasFailed, valueOf } from '@av/feed';
 import { zoomOf } from '@av/pilot';
-import { barHour, dayOf, isMapMoving, isSavingData, nextHour, render, S, viewFeed, weekDays } from '@av/state';
+import {
+  barHour,
+  clockNow,
+  dayOf,
+  isMapMoving,
+  isSavingData,
+  nextHour,
+  render,
+  S,
+  viewFeed,
+  weekDays
+} from '@av/state';
 import { isLoading, isMapLoading, mapInputs, readMap } from './loading.ts';
 import { mapHour } from './tools.ts';
 
@@ -92,8 +103,9 @@ const sameValues = (a: readonly unknown[], b: readonly unknown[]): boolean =>
 
 /** Follow selections from the first frame. Only a complete map starts new reads. */
 export function lookAhead(): void {
+  /* A linked instant can be on a different day once the local clock arrives. */
+  if (isSavingData() || isMapMoving() || clockNow().lack?.state === 'loading') return stop();
   const t = mapHour();
-  if (isSavingData() || isMapMoving()) return stop();
   const { key: wanted, metered } = mapInputs();
   const screen = readMap();
   /* Leave pending neighbours available to the drag without starting more work until release. */
