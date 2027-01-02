@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { ESLint } from 'eslint';
 import tseslint from 'typescript-eslint';
@@ -123,7 +124,7 @@ const inPackages = (names: string, file: string, rules: readonly string[]) => na
 it.each([
   { file: 'apps/web/src/launch/new.tsx', rules: [...SHARED, 'av/style-props', 'av/style-values', 'av/ui-copy', 'av/view-imports'] },
   { file: 'apps/web/src/launch/new.ts', rules: DRAWN },
-  { file: 'apps/preview/src/features/point/new.tsx', rules: [...SHARED, 'av/style-props', 'av/ui-copy'] },
+  { file: 'apps/preview/src/features/point/new.tsx', rules: [...SHARED, 'av/style-props', 'av/style-values', 'av/ui-copy'] },
   ...inPackages('charts map ui', 'new.tsx', [...DRAWN, 'av/style-props']),
   ...inPackages('state', 'new.ts', DRAWN),
   ...inPackages('air feed pilot sample sky', 'new.ts', [...SHARED, 'av/style-values']),
@@ -139,4 +140,14 @@ it.each([
 it('disables one ban and keeps the others on the same line', async () => {
   const code = "// eslint-disable-next-line av/no-html-sinks -- test\nel.innerHTML = 'Guidance only';";
   expect(await problems(code, 'apps/web/src/launch/commands.ts')).toEqual(['av/ui-copy']);
+});
+
+it('lets v1 keep its size and no more', async () => {
+  const cwd = fileURLToPath(new URL('..', import.meta.url));
+  const baselined = new ESLint({ applySuppressions: true, cwd });
+  const filePath = 'apps/preview/src/app/create-preview-app.ts';
+  const code = readFileSync(new URL(`../${filePath}`, import.meta.url), 'utf8');
+  const reports = async (text: string) => (await baselined.lintText(text, { filePath }))[0]!.messages.map(({ ruleId }) => ruleId);
+  expect(await reports(code)).toEqual([]);
+  expect(await reports(`${code}\nexport function planted() {${'\n  void 0;'.repeat(80)}\n}`)).toContain('max-lines-per-function');
 });
