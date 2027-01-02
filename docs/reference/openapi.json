@@ -3941,6 +3941,471 @@
         }
       }
     },
+    "/v1/models/{model}/runs/{buildId}/launch-hours/{sites}/{frame}/{x}/{y}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "model",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "buildId",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "sites",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9]{1,64}$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "frame",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "x",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "y",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "buildId": {
+                      "type": "string"
+                    },
+                    "frame": {
+                      "type": "string"
+                    },
+                    "model": {
+                      "pattern": "^[a-z][a-z0-9-]{0,63}$",
+                      "type": "string"
+                    },
+                    "pge": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "rows": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "lat": {
+                            "maximum": 90,
+                            "minimum": -90,
+                            "type": "number"
+                          },
+                          "lon": {
+                            "maximum": 180,
+                            "minimum": -180,
+                            "type": "number"
+                          },
+                          "point": {
+                            "properties": {
+                              "derived": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "belowGroundBridgeExceeded": {
+                                    "type": "boolean"
+                                  },
+                                  "blMeanWindDirDeg": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "blMeanWindSpeedMps": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "blTopWindDirDeg": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "blTopWindSpeedMps": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "blWindShearMps": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "buoyancyShearRatio": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "cloudCapped": {
+                                    "type": [
+                                      "boolean",
+                                      "null"
+                                    ]
+                                  },
+                                  "cuPotentialM": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "cumulus": {
+                                    "type": [
+                                      "boolean",
+                                      "null"
+                                    ]
+                                  },
+                                  "dryHcritM": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "effectiveCloudLimitM": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "hcritWxtoflyM": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "mixedLayerLclM": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "odPotentialM": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "overdeveloped": {
+                                    "type": [
+                                      "boolean",
+                                      "null"
+                                    ]
+                                  },
+                                  "usableLiftTopV2M": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "wind10mDirDeg": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "wind10mSpeedMps": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "usableLiftTopV2M",
+                                  "hcritWxtoflyM",
+                                  "dryHcritM",
+                                  "cuPotentialM",
+                                  "odPotentialM",
+                                  "wind10mSpeedMps",
+                                  "wind10mDirDeg",
+                                  "blMeanWindSpeedMps",
+                                  "blMeanWindDirDeg",
+                                  "blTopWindSpeedMps",
+                                  "blTopWindDirDeg",
+                                  "blWindShearMps",
+                                  "buoyancyShearRatio",
+                                  "cumulus",
+                                  "overdeveloped",
+                                  "cloudCapped",
+                                  "mixedLayerLclM",
+                                  "effectiveCloudLimitM"
+                                ],
+                                "type": "object"
+                              },
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "intervalEnd": {
+                                "$ref": "#/components/schemas/Timestamp"
+                              },
+                              "intervalStart": {
+                                "$ref": "#/components/schemas/Timestamp"
+                              },
+                              "layers": {
+                                "additionalProperties": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "interpolated": {
+                                      "type": "boolean"
+                                    },
+                                    "status": {
+                                      "enum": [
+                                        "valid",
+                                        "no-usable-lift",
+                                        "unavailable",
+                                        "outside-domain",
+                                        "not-evaluated",
+                                        "hazard"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    "support": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": -9007199254740991,
+                                      "type": "integer"
+                                    },
+                                    "surfaceId": {
+                                      "pattern": "^[a-z][a-z0-9-]{0,63}$",
+                                      "type": "string"
+                                    },
+                                    "value": {
+                                      "type": [
+                                        "number",
+                                        "null"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "value",
+                                    "status",
+                                    "support",
+                                    "interpolated",
+                                    "surfaceId"
+                                  ],
+                                  "type": "object"
+                                },
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "type": "object"
+                              },
+                              "profile": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "levels": {
+                                    "items": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "dewPointC": {
+                                          "type": [
+                                            "number",
+                                            "null"
+                                          ]
+                                        },
+                                        "heightM": {
+                                          "type": [
+                                            "number",
+                                            "null"
+                                          ]
+                                        },
+                                        "omegaPaS": {
+                                          "type": [
+                                            "number",
+                                            "null"
+                                          ]
+                                        },
+                                        "pressureHpa": {
+                                          "anyOf": [
+                                            {
+                                              "exclusiveMinimum": 0,
+                                              "type": "number"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "temperatureC": {
+                                          "type": [
+                                            "number",
+                                            "null"
+                                          ]
+                                        },
+                                        "uWindMps": {
+                                          "type": [
+                                            "number",
+                                            "null"
+                                          ]
+                                        },
+                                        "vWindMps": {
+                                          "type": [
+                                            "number",
+                                            "null"
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "pressureHpa",
+                                        "heightM",
+                                        "temperatureC",
+                                        "dewPointC",
+                                        "uWindMps",
+                                        "vWindMps",
+                                        "omegaPaS"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "maxItems": 256,
+                                    "type": "array"
+                                  },
+                                  "modelTerrainM": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "status": {
+                                    "enum": [
+                                      "valid",
+                                      "unavailable",
+                                      "outside-domain"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "surfacePressureHpa": {
+                                    "anyOf": [
+                                      {
+                                        "exclusiveMinimum": 0,
+                                        "type": "number"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "modelTerrainM",
+                                  "surfacePressureHpa",
+                                  "status",
+                                  "levels"
+                                ],
+                                "type": "object"
+                              },
+                              "validTime": {
+                                "$ref": "#/components/schemas/Timestamp"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "validTime",
+                              "intervalStart",
+                              "intervalEnd",
+                              "layers",
+                              "profile",
+                              "derived"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "lat",
+                          "lon",
+                          "point"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 64,
+                      "minItems": 1,
+                      "type": "array"
+                    },
+                    "sites": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "model",
+                    "buildId",
+                    "sites",
+                    "frame",
+                    "pge",
+                    "rows"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "One map frame of exact launch profiles and samples for a z8 tile. 404 until available or where a tile exceeds one profile page. Read individual points for missing rows."
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/400"
+          },
+          "404": {
+            "$ref": "#/components/responses/404"
+          },
+          "429": {
+            "$ref": "#/components/responses/429"
+          },
+          "500": {
+            "$ref": "#/components/responses/500"
+          },
+          "503": {
+            "$ref": "#/components/responses/503"
+          }
+        }
+      }
+    },
     "/v1/models/{model}/runs/{buildId}/launches/{z}/{x}/{y}": {
       "get": {
         "parameters": [

@@ -50,7 +50,9 @@ The [replay](research/worker-memory.md) measured a small working set.
   because no timer fires during computation. `limits.cpu_ms` in the Worker settings backs it
   for every route.
 - **Large answers:** JSON stops at 1 MiB. Profiles come in pages; `maxProfileFrames` gives
-  their size.
+  their size. A launch map hour fits one such page. The writer skips the hourly copy
+  above 1 GiB of working rows. With 14,627 sites and 103 GFS map frames even 640 bytes
+  per site and frame take 920 MiB before excluding dense tiles and uncovered sites.
 - **Suggested tasks** read the [compact XC inputs](operations.md#xc-file), then the
   [hourly copy](operations.md#series-copy) for the models in `AV_ROUTE_SERIES`, then
   frames. A missing copy or a full pool moves on to the next. A wrong checksum fails the

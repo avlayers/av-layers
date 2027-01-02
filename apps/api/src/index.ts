@@ -24,14 +24,14 @@ import { serveSample, serveSamples } from './sample';
 import { serveRoutePack, serveRoutePacks } from './route-pack';
 import { serveRouteEstimate } from './xc-estimate';
 import { xcTile } from './xc';
-import { serveProfile } from './profile';
+import { PROFILE_DIAGNOSTIC_VERSION, serveProfile } from './profile';
 import { serveTransect } from './transect';
 import { paletteSvg } from './palette-svg';
 import { serveRidge } from './ridge';
 import { type RequestMetrics, boundResponse, mapBounded, r2WaitDuration, ResourceLimitError, StorageUnavailableError, waitFor, type WaitContext } from './resources';
 import { WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES, WIND_PACK_MAX_QUERY_CHARS, WIND_PACK_MAX_SPANS, validFrameSpan } from '@av/contracts/wind-data';
 import { frameLayout, windChunk, windFrame, windSpanBytes, windSpanRanges, windSpans } from './wind-data';
-import { historyTile, launchTile } from './launches';
+import { historyTile, launchHours, launchTile } from './launches';
 import { historyUntil, keptManifest, keptRuns } from './history';
 import { seriesChunks, seriesIndex } from './wind-series';
 import { pointer, pointerCacheState, admit, manifest, provenanceReference, publicManifest, readProvenance, readProvenanceFrame, requireMapData } from './publication';
@@ -467,6 +467,12 @@ async function liveTile(c: Context<Env>, read: typeof launchTile, version: strin
     return response(bytes, 'application/octet-stream', m.expiresAt, sha256);
   }, version));
 }
+get(ROUTES.launchHours, async c => {
+  const { manifest: m } = await pinnedBuild(c);
+  const frame = validateId(requiredParam(c, 'frame')), x = requiredParam(c, 'x'), y = requiredParam(c, 'y');
+  return edgeRevalidate(await cached(c.req.raw, m.expiresAt, c.executionCtx,
+    () => launchHours(c.env.BUCKET, m, requiredParam(c, 'sites'), frame, x, y, c.executionCtx, c.req.raw.signal), `launch-hours-v1-${PROFILE_DIAGNOSTIC_VERSION}`));
+});
 get(ROUTES.launches, c => liveTile(c, launchTile, 'launches-v1'));
 get(ROUTES.xc, c => liveTile(c, xcTile, 'xc-v1'));
 

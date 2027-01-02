@@ -10,6 +10,7 @@ import {
   isDropped,
   isDue,
   kindOf,
+  trimFor,
   mapScrub,
   refreshAt,
   recordRead,
@@ -158,11 +159,15 @@ export class RequestCache {
     this.#scrub.released = false;
     this.#completeAt = this.#drawnAt;
     const now = this.#clock();
-    for (const { entries, max } of this.#kinds.values())
-      for (const [key, entry] of [...entries]) {
-        const trim = entries.size > max && entry.besideAt !== this.#drawnAt;
-        if (!this.#isNeeded(entry) && isDropped(entry, trim, this.#pass, now)) this.#remove(entries, key);
+    for (const kind of this.#kinds.values()) {
+      const limit = trimFor(kind);
+      for (const [key, entry] of [...kind.entries]) {
+        const trim = limit.over() && entry.besideAt !== this.#drawnAt;
+        if (this.#isNeeded(entry) || !isDropped(entry, trim, this.#pass, now)) continue;
+        limit.remove?.(entry);
+        this.#remove(kind.entries, key);
       }
+    }
     this.#after?.forEach(check => check());
     this.#after = undefined;
   }

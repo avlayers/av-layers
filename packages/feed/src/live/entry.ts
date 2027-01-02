@@ -18,6 +18,8 @@ export type Load<T> = (
 export interface ReadOptions<T> {
   /** Greatest number of cached answers of this kind. Visible ones are always kept. */
   readonly max?: number;
+  /** For variable-size answers, charge in these units instead of counting each as one. */
+  readonly weight?: (value: T) => number;
   /** Greatest number of simultaneous requests of this kind. */
   readonly atOnce?: number;
   /** A successful `undefined` means still pending. Recheck after this many ms, only on the next online read. */
@@ -83,15 +85,17 @@ export interface Kind {
   /** Ordered by the last read. */
   readonly entries: Map<string, Entry>;
   readonly max: number;
+  readonly weight: ReadOptions<unknown>['weight'];
   readonly limiter: Limiter | null;
   /** The last draw with new requests that can wait: its time, ms, and whether it came soon after the one before. */
   lastAsked: { readonly at: number; readonly isSoon: boolean };
 }
 
 const MAX = 40;
-export const kindOf = ({ max = MAX, atOnce }: ReadOptions<unknown>): Kind => ({
+export const kindOf = ({ max = MAX, atOnce, weight }: ReadOptions<unknown>): Kind => ({
   entries: new Map<string, Entry>(),
   max,
+  weight,
   limiter: atOnce ? new Limiter(atOnce) : null,
   lastAsked: { at: -Infinity, isSoon: false }
 });
@@ -131,6 +135,20 @@ export function mapScrub(wait: number, notify: () => void) {
       return null;
     },
     cancel
+  };
+}
+
+/** Track the remaining excess while the owner removes answers, oldest first. */
+export function trimFor({ entries, max, weight }: Kind) {
+  if (!weight) return { over: () => entries.size > max };
+  const cost = ({ reading }: Entry) => (reading.state === 'ready' ? weight(reading.value) : 0);
+  let used = 0;
+  for (const entry of entries.values()) used += cost(entry);
+  return {
+    over: () => used > max,
+    remove: (entry: Entry) => {
+      used -= cost(entry);
+    }
   };
 }
 

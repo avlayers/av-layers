@@ -48,3 +48,7 @@ export const seriesPackPath = (run: string, runs: string, order: 'frame' | 'plan
 /** Single-block route pack path (literal comma in `block`), version 2. */
 export const routePackPath = (run: string, block: string | readonly [number, number], day: number) =>
   `${run}/route-pack?block=${typeof block === 'string' ? block : `${block[0]},${block[1]}`}&day=${day}&version=2`;
+
+/** Full launch forecasts for one frame and one launch tile. */
+export const launchHoursPath = (run: string, sites: string, frame: string, x: number, y: number) =>
+  `${run}/launch-hours/${sites}/${encodeURIComponent(frame)}/${x}/${y}`;

@@ -15,6 +15,7 @@ const cells = packedCellsFromRange(plan, bytes, channel);
 | Import | Holds |
 | --- | --- |
 | `sample-pack` | Shards of scalar values by block, and the byte range of a point |
+| `launch-hour` | The map's launch profiles and samples in one z8 tile and frame |
 | `profile-pack` | One native column per record, m MSL |
 | `wind` | Wind columns of a map chunk, m MSL and m/s |
 | `sampler` | Coverage and donor cell of a point, and the fields a pack is written from |

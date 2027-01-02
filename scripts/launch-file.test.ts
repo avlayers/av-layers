@@ -2,7 +2,7 @@ import { gunzipSync } from 'node:zlib';
 import { afterEach, expect, it, vi } from 'vitest';
 import { SITE_TILES } from '@av/client/site-version';
 import { historyKeys, historyRuns } from '@av/contracts/history';
-import { launchFileKey } from '@av/contracts/launch-file';
+import { launchFileKey, launchHourKey, launchHourPrefix } from '@av/contracts/launch-file';
 import { MemoryStorage } from '~tests/memory-storage.js';
 import type * as BuildReader from '../apps/archive/src/build-reader.js';
 import { buildLaunchFile } from '../apps/archive/src/launch-file.js';
@@ -11,7 +11,10 @@ import { siteLaunches, writeLaunchFile } from './launch-file.js';
 
 // What the file holds is checked against the point forecast in apps/api/test/launches.test.ts.
 vi.mock('../apps/archive/src/build-reader.js', async original => ({ ...await original<typeof BuildReader>(), readBuildManifest: async () => ({ manifest: {} }) }));
-vi.mock('../apps/archive/src/launch-file.js', () => ({ buildLaunchFile: vi.fn(async () => ({ bytes: Uint8Array.of(1, 2), tiles: 1, launches: 3, largestTile: 1 })) }));
+vi.mock('../apps/archive/src/launch-file.js', () => ({ buildLaunchFile: vi.fn(async () => ({
+  bytes: Uint8Array.of(1, 2), tiles: 1, launches: 3, largestTile: 1,
+  *hours() { for (const frame of ['f001', 'f002']) yield { frame, bytes: Uint8Array.of(1, 2, 3) }; }
+})) }));
 afterEach(() => { vi.clearAllMocks(); });
 
 const [older, latest, gone] = [
@@ -107,4 +110,34 @@ it('reads the named launches of the app', async () => {
   expect(sites).toBe(SITE_TILES.version);
   expect(pge.length).toBeGreaterThan(10_000);
   expect(osm.length).toBeGreaterThan(3000);
+});
+
+it('backfills the live hours of an existing launch file, resumes after a failed upload and removes old copies', async () => {
+  const store = published(), root = launchHourPrefix('gfs'), first = launchHourKey('gfs', latest, SITE_TILES.version, 'f001'), last = launchHourKey('gfs', latest, SITE_TILES.version, 'f002');
+  store.set(launchFileKey('gfs', latest), Uint8Array.of(7));
+  store.set(launchHourKey('gfs', gone, SITE_TILES.version, 'f001'), Uint8Array.of(9));
+  const index = `${root}${latest}/${SITE_TILES.version}.json`;
+  const otherSites = launchHourKey('gfs', latest, 'othersites', 'f001');
+  store.set(otherSites, Uint8Array.of(7));
+  store.failKey = last;
+  await expect(writeLaunchFile(store, 'gfs')).rejects.toThrow('injected failure');
+  expect(store.bytes(first)).toBeDefined();
+  expect(store.bytes(index)).toBeUndefined();
+  store.failKey = '';
+  expect(await writeLaunchFile(store, 'gfs')).toMatchObject({ hourFiles: 2, hourBytes: 6, deleted: 1 });
+  expect(store.bytes(index)).toBeDefined();
+  expect(store.bytes(otherSites)).toEqual(Uint8Array.of(7));
+  expect(store.bytes(last)).toBeDefined();
+  expect(store.bytes(launchHourKey('gfs', gone, SITE_TILES.version, 'f001'))).toBeUndefined();
+  expect(store.bytes(launchFileKey('gfs', latest))).toEqual(Uint8Array.of(7));
+  expect(await writeLaunchFile(store, 'gfs')).toEqual({ status: 'present', buildId: latest, deleted: 0 });
+  expect(buildLaunchFile).toHaveBeenCalledTimes(2);
+});
+
+it('records an intentional omission so retries never re-read the build for it', async () => {
+  const store = published();
+  vi.mocked(buildLaunchFile).mockResolvedValueOnce({ bytes: Uint8Array.of(1), tiles: 0, launches: 0, largestTile: 0 });
+  expect(await writeLaunchFile(store, 'gfs')).toMatchObject({ status: 'written' });
+  expect(await writeLaunchFile(store, 'gfs')).toMatchObject({ status: 'present' });
+  expect(buildLaunchFile).toHaveBeenCalledTimes(1);
 });

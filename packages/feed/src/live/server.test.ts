@@ -1,5 +1,8 @@
 /** The cache of requests and the queue of the client together: a wide map needs more tiles at once than the client takes. */
 import { expect, it, vi } from 'vitest';
+import { fixturePointSample, fixtureProfileBuild, fixtureProfileResponse } from '~tests/client-point-fixture';
+import { pointSelection } from '@av/client';
+import { SITE_TILES } from '@av/client/site-version';
 import { LAUNCH_TILE_BYTES } from '@av/contracts/launch-file';
 import { buildOf, CYCLE } from '../../test/served.ts';
 import { until } from '../../test/until.ts';
@@ -32,6 +35,99 @@ it('distinguishes a pending launch file from a missing tile and rejects an overs
   );
   await expect(tile()).rejects.toThrow('Response exceeds byte budget');
   expect(cancel).toHaveBeenCalledOnce();
+});
+
+const BUILD = fixtureProfileBuild({ frameHours: [1, 2] });
+const NOW = Date.parse(BUILD.manifest.createdAt);
+function launchResponse() {
+  const { model, buildId, frames } = BUILD.manifest;
+  const frame = frames[0]!.id;
+  const { profile, sample } = pointSelection(BUILD, true);
+  const query = (layers: readonly string[]) => `${API}?lat=-44.8&lon=168&frame=${frame}&layers=${layers.join(',')}`;
+  const cell = fixtureProfileResponse(BUILD, query(profile!.layers)).frames[0]!;
+  const site = fixturePointSample(BUILD, query(sample.layers)).frames[0]!;
+  const point = { ...cell, layers: { ...cell.layers, ...site.layers } };
+  return { model, buildId, sites: SITE_TILES.version, frame, pge: 1, rows: [{ lat: -44.8, lon: 168, point }] };
+}
+it('validates the full launch tile against the pinned frame, site catalogue and sample layers', async () => {
+  const tile = launchResponse();
+  const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json(tile));
+  let now = NOW;
+  const client = new ForecastClient({ baseUrl: API, fetchImpl, now: () => now });
+  const load = () =>
+    client.launchHours(BUILD, tile.frame, 247, 163, new AbortController().signal, { priority: 'background' });
+  expect(await load()).toEqual(tile.rows);
+  expect(fetchImpl).toHaveBeenCalledWith(
+    `${API}/v1/models/gfs/runs/${tile.buildId}/launch-hours/${tile.sites}/${tile.frame}/247/163`,
+    expect.objectContaining({ priority: 'low' })
+  );
+  const { point } = tile.rows[0]!;
+  const changed = (changes: unknown) => ({ ...tile, rows: [{ ...tile.rows[0], point: changes }] });
+  for (const stale of [
+    { ...tile, sites: 'prior' },
+    { ...tile, buildId: 'other' },
+    { ...tile, model: 'icon-eu' },
+    { ...tile, frame: 'f002' },
+    changed({ ...point, id: 'f002' }),
+    changed({ ...point, intervalStart: point.validTime }),
+    changed({ ...point, layers: { ...point.layers, 'usable-lift-msl': undefined } }),
+    changed({ ...point, layers: { ...point.layers, 'wind-10m-u': { ...point.layers['wind-10m-u'], support: 1 } } }),
+    changed({
+      ...point,
+      layers: { ...point.layers, 'precip-rate': { ...point.layers['precip-rate'], interpolated: true } }
+    }),
+    changed({ ...point, profile: { ...point.profile, levels: [] } }),
+    { ...tile, pge: 2 }
+  ]) {
+    fetchImpl.mockResolvedValueOnce(Response.json(stale));
+    expect(await load()).toBeNull();
+  }
+  const before = fetchImpl.mock.calls.length;
+  now = BUILD.expiresAtMs;
+  expect(await load()).toBeNull();
+  expect(fetchImpl).toHaveBeenCalledTimes(before);
+});
+
+it('gives a stalled optional tile a short deadline and preserves cancellation', async () => {
+  const deadline = new AbortController();
+  const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal);
+  try {
+    const fetchImpl = vi.fn<typeof fetch>(() => new Promise(() => {}));
+    const client = new ForecastClient({ baseUrl: API, fetchImpl, now: () => NOW });
+    const load = (signal: AbortSignal) =>
+      client.launchHours(BUILD, 'f001', 247, 163, signal, { priority: 'foreground' });
+    const owner = new AbortController();
+    const first = load(owner.signal);
+    const second = load(new AbortController().signal);
+    owner.abort();
+    await expect(first).rejects.toBe(owner.signal.reason);
+    expect(timeout).toHaveBeenCalledWith(1500);
+    deadline.abort(new DOMException('Timed out', 'TimeoutError'));
+    expect(await second).toBeNull();
+  } finally {
+    timeout.mockRestore();
+  }
+});
+
+it('checks an unpublished build once a minute and caches a missing tile across hours', async () => {
+  let now = NOW;
+  const missing = (title: string) => Response.json({ title }, { status: 404 });
+  const fetchImpl = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(missing('launches-not-ready'))
+    .mockResolvedValueOnce(missing('no-launches'))
+    .mockResolvedValueOnce(Response.json(launchResponse()));
+  const client = new ForecastClient({ baseUrl: API, fetchImpl, now: () => now });
+  const load = (x: number, frame = 'f001') =>
+    client.launchHours(BUILD, frame, x, 163, new AbortController().signal, { priority: 'foreground' });
+  expect(await load(247)).toBeNull();
+  expect(await load(248, 'f002')).toBeNull();
+  expect(fetchImpl).toHaveBeenCalledTimes(1);
+  now += 60_000;
+  expect(await load(248)).toBeNull();
+  expect(await load(248, 'f002')).toBeNull();
+  expect(await load(247)).toEqual(launchResponse().rows);
+  expect(fetchImpl).toHaveBeenCalledTimes(3);
 });
 
 const PARTS = 60;

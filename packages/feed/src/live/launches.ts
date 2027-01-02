@@ -55,7 +55,7 @@ function hoursFromTiles(maps: Sources['maps'], single: PlaceHours, request: Requ
 /** The hour at the launches of the map. Those in a few cells are read like their pages, so both have the same values. */
 function hoursOf({ maps, files, single }: Sources, request: Request): readonly Reading<HourThere>[] {
   const { places } = request;
-  if (single.areFew(request)) return single.hoursAt(request);
+  if (single.areFew(request)) return single.hoursAt(request, true);
   const told = files.hoursAt(request);
   const others = places.filter((_, i) => !told[i]);
   const read = hoursFromTiles(maps, single, { ...request, places: others });

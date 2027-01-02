@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { deferred } from '~tests/client-fetch';
-import { ApiClient, type PinnedBuild } from '@av/client';
+import { ForecastClient } from './server.ts';
+import type { PinnedBuild } from '@av/client';
 import { bareSpot, type Box, type Spot } from '@av/pilot';
 import type { Hour } from '@av/air';
 import { field, say, slope } from '../../../pilot/test/noon.ts';
@@ -100,9 +101,10 @@ it('reads the hours after the last map like on the pages, the middle of the map 
   expect(pages.mock.calls.map(([{ places }]) => places)).toEqual([nearestFirst]);
 });
 it('reads a few launches, and every list, like their pages, without tiles', () => {
-  const { launchHours, hoursAt, hours } = hoursOver([low, fine], { areFew: true });
+  const { launchHours, hoursAt, hours, pages } = hoursOver([low, fine], { areFew: true });
   expect(byId(launchHours(VIEW, 7, BEST))).toEqual({ low: hourOf('page'), fine: hourOf('page') });
   expect(hoursAt([fine, low], 7, BEST)).toEqual(ready([hourOf('page'), hourOf('page')]));
+  expect(pages.mock.calls.map(([, onMap]) => onMap)).toEqual([true, undefined]);
   expect(hours).not.toHaveBeenCalled();
 });
 it('has the last known hour of a launch until the one for another view has loaded', () => {
@@ -146,7 +148,7 @@ it('returns a list in its order, without the places that are still loading', () 
 });
 
 it.each([false, true])('drops withdrawn hours during rollback (replacement fails: %s)', async fails => {
-  const api = new ApiClient({ baseUrl: 'https://api.test', now: () => NOW });
+  const api = new ForecastClient({ baseUrl: 'https://api.test', now: () => NOW });
   const build = (model: string, id: string, cycle = CYCLE) => buildOf({ model, id, cycle, hours: firstHours(48) });
   const old = build('gfs', 'old', CYCLE + 6 * HOUR);
   const replacement = build('gfs', 'replacement');
