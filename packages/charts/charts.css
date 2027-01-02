@@ -15,9 +15,6 @@
     fill: var(--wm-storm-top);
     fill-opacity: calc(0.75 * var(--share));
   }
-  .key-ground {
-    fill: var(--wm-ground);
-  }
   .ground-number,
   .on-zone {
     fill: var(--wm-on-strong);

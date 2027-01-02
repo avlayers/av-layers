@@ -87,8 +87,8 @@ than the dry adiabat by night and by day, over two midwinter days only (#2372).
 The dew point is the profile's at or above the model's ground; below it, the model's 2 m dew point
 at constant mixing ratio ([Stull, Practical Meteorology, eq. 4.4](https://www.eoas.ubc.ca/books/Practical_Meteorology/mse3/Ch04-Moist.pdf#page=9)),
 about 1.8 °C warmer per km. More than 1,000 m below the model's ground both are unknown. The
-Windgram's bottom row, the values line at launch, v1's Meteogram curves and v2's Meteogram
-temperature row show them. v1's Meteogram symbols and both apps' launch pictures
+Windgram's values line at launch, v1's Meteogram curves and v2's Meteogram temperature row show
+them. v1's Meteogram symbols and both apps' launch pictures
 ([`readAt`](../packages/air/src/read/site.ts)) judge rain, sleet or snow in that air, looking for a
 warm layer aloft from the launch up, and the pictures draw where snow melts in it; so in a cold pool
 they may read rain where snow falls. Where that air or its dew point is unknown, they judge at the model's ground.

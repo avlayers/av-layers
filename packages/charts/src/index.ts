@@ -25,7 +25,7 @@ export {
   type Entry,
   type SoundingRow
 } from './key.ts';
-export { climbRow, coverRow, warmthRow } from './edges.ts';
+export { climbRow, clockRow, coverRow } from './edges.ts';
 export { sounding } from './sounding.ts';
 export { explainedAt } from './finding.ts';
 export { AirValues } from './values.tsx';
