@@ -1,5 +1,5 @@
 /** Sliders, and drawings with an explanation for each position. */
-import { splitCommand, update } from '@av/state';
+import { splitCommand, update, type SliderName } from '@av/state';
 
 export interface Touch {
   readonly el: HTMLElement;
@@ -51,7 +51,7 @@ export function inSteps(px: number, turn: (steps: number, arg: string) => void):
 }
 const sliders = new Map<string, Slider>();
 /** Defines the slider for `data-slide="name:argument"`. */
-export function slider(name: string, is: Slider): void {
+export function slider(name: SliderName, is: Slider): void {
   if (sliders.has(name)) throw new Error(`Duplicate slider ${name}`);
   sliders.set(name, is);
 }

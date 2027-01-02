@@ -22,7 +22,7 @@ interface Ride {
 /** Step of an arrow key as a share of the line. */
 const STEP = 1 / 40;
 /** `pane:w` is the slider of a picture `w` px wide. */
-export function rides(pane: Pane, ride: Ride): Ride {
+export function rides(pane: Extract<Pane, 'route' | 'glide'>, ride: Ride): Ride {
   const { length, along, under, move, seconds } = ride;
   const place = ({ x, arg }: Touch): void => {
     const all = length();

@@ -12,7 +12,8 @@ import {
   isWide,
   render,
   type Command,
-  type CommandName
+  type CommandName,
+  type Slide
 } from '@av/state';
 import type { Part } from '../../parts/lazy.ts';
 import type { shortcutFor } from '../keys.ts';
@@ -32,6 +33,7 @@ declare module 'preact' {
       'data-act'?: Command | undefined;
       'data-mark'?: Command | '' | undefined;
       'data-key-act'?: Command | undefined;
+      'data-slide'?: Slide | undefined;
       'data-type'?: CommandName | undefined;
     }
   }

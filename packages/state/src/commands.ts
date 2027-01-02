@@ -191,6 +191,29 @@ type TextOf<A> = A extends string | number ? `${A}` : '';
 type Written<N extends CommandName, A> = A extends string | number ? `${N}:${A}` : N;
 /** Stored before it is used, it needs its type: ``const act: Command = `glide-at:${metres}`;`` */
 export type Command = { [N in CommandName]: Written<N, Arguments[N]> }[CommandName];
+/** The sliders that a finger drags (dom/touch.ts), and the pictures of the route and the glide (map/ride.ts). */
+export type SliderName =
+  | 'azimuth'
+  | 'bar'
+  | 'chart'
+  | 'chart-buttons'
+  | 'column'
+  | 'days'
+  | 'dial'
+  | 'fade'
+  | 'glide'
+  | 'glide-start'
+  | 'height'
+  | 'key'
+  | 'limit'
+  | 'probe'
+  | 'route'
+  | 'route-speed'
+  | 'sky'
+  | 'turn'
+  | 'weekline';
+/** `data-slide`: a slider, with an argument after a colon. */
+export type Slide = SliderName | `${SliderName}:${string}`;
 
 /** A position as an argument. */
 export const placeText = ([x, y]: Pos): Pair => `${x},${y}`;

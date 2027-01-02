@@ -4,7 +4,7 @@
  */
 import { drawnScale, type DrawnSize } from '@av/tokens';
 import { f } from '@av/air/math';
-import type { Command } from '@av/state';
+import type { Command, Slide } from '@av/state';
 
 /**
  * Data of an element. A number becomes a custom property the stylesheet calculates with, a word or `true` a data attribute it selects by:
@@ -13,6 +13,7 @@ import type { Command } from '@av/state';
  */
 export type Data = Readonly<Record<string, number | string | boolean | null | undefined>> & {
   readonly act?: Command | null | undefined;
+  readonly slide?: Slide | undefined;
 };
 const ESCAPES = [
   ['&', '&amp;'],
