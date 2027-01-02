@@ -1,6 +1,6 @@
 /** The glide pane: the path over the ground from the side, the needed and the available glide ratio, and the settings. */
 import { UNKNOWN } from '@av/air';
-import { signed, type Glide as Line } from '@av/pilot';
+import { signed, VERDICTS, type Glide as Line } from '@av/pilot';
 import { format, hasRouteBelow, isShort, isWide, S, type Command } from '@av/state/view';
 import { IconButton, Loading, Svg } from '@av/ui';
 import { Head, judged } from '../parts/Head.tsx';
@@ -44,10 +44,10 @@ function WindButton({ now }: { readonly now: GlideNow }) {
 const restText = ({ minutes, arrivalHeight }: Line): string =>
   S.folded ? signed(arrivalHeight, format().height) : `${Math.max(1, Math.round(minutes))}′`;
 const Numbers = ({ now }: { readonly now: GlideNow }) => (
-  <output class="numbers">
+  <span class="numbers">
     {lengthText(now)}
     {now.line && (now.line.ok || !now.line.hasWind) && <small>{now.line.hasWind ? restText(now.line) : '–'}</small>}
-  </output>
+  </span>
 );
 /** Height of the picture, px. */
 function pictureHeight(): number {
@@ -77,7 +77,7 @@ function Waiting() {
   return (
     <>
       <Head title={from?.spot?.name || 'Glide'}>
-        {from && goal && <output class="numbers">{lengthText({ start: from, goal, line: null })}</output>}
+        {from && goal && <span class="numbers">{lengthText({ start: from, goal, line: null })}</span>}
       </Head>
       {goal || ground?.state === 'blank' ? (
         <NoPicture of={ground} />
@@ -124,4 +124,20 @@ function Glide({ w }: { readonly w: number }) {
   );
 }
 
-export const glidePane: PaneView = { Body: Glide, folds: true, deselect };
+/** The verdict for screen readers, said when it changes. A focused dial says its own value; the head says why a verdict is loading or missing. */
+function Verdict() {
+  const now = glideNow();
+  return (
+    <p class="sr-only" role="status">
+      {now && now.verdict !== 'unknown' && VERDICTS[now.verdict]}
+    </p>
+  );
+}
+/** The verdict stays mounted while the pane swaps between waiting and the glide. */
+const Body = ({ w }: { readonly w: number }) => (
+  <>
+    <Glide w={w} />
+    <Verdict />
+  </>
+);
+export const glidePane: PaneView = { Body, folds: true, deselect };

@@ -81,6 +81,20 @@
     gap: var(--wm-space-2xs);
     min-width: 0;
   }
+  /* the focused value rings the whole dial, as before the buttons were beside it */
+  .dial > [role='slider'][tabindex]:focus-visible {
+    outline: none;
+  }
+  .dial:has(> [role='slider']:focus-visible) {
+    outline: 3px solid var(--wm-plan-text);
+    outline-offset: 1px;
+  }
+  @media (forced-colors: active) {
+    .dial:has(> [role='slider']:focus-visible) {
+      outline: 3px dashed Highlight;
+      outline-offset: -3px;
+    }
+  }
   .dial b {
     font-size: var(--wm-text-lg);
     font-weight: var(--wm-weight-heavy);
