@@ -26,13 +26,13 @@ function reaching(paper: Paper, value: Value, level: number): string {
   const hourAt = (column: number): number => clamp(column - 1, 0, airs.length - 1);
   const columnAt = (column: number): number => {
     if (column === 0) return left - OUT;
-    return column === last ? right + OUT : at(airs[hourAt(column)].hour.hour);
+    return column === last ? right + OUT : at(airs[hourAt(column)]!.hour.hour);
   };
   const rowAt = (row: number): number => {
     if (row === 0) return floor + OUT;
     return row === ROWS - 1 ? top - OUT : y(heightIn(paper, row));
   };
-  const valueAt = (column: number, row: number): number => grid[hourAt(column)][row]?.[value] ?? NaN;
+  const valueAt = (column: number, row: number): number => grid[hourAt(column)]![row]?.[value] ?? NaN;
   return area(valueAt, last + 1, ROWS, columnAt, rowAt, level);
 }
 export function humid(paper: Paper): string {
@@ -46,7 +46,7 @@ export function humid(paper: Paper): string {
 const LABEL = { left: 13, apart: 15, sheet: 160 };
 /** The greatest height with a temperature, m. Null if the air does not have it. */
 function heightOf({ airs, lo, hi }: Paper, level: number): number | null {
-  const [{ hour }] = airs;
+  const { hour } = airs[0]!;
   const height = (row: number): number => mix(hi, lo, row / ROWS);
   for (let row = 1; row <= ROWS; row++) {
     const [above, below] = [airAt(hour, height(row - 1))?.temp, airAt(hour, height(row))?.temp];

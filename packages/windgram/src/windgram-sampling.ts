@@ -45,8 +45,8 @@ function withHeightGaps(nodes: FieldNode[], gaps: readonly HeightGap[]): FieldNo
     result.push(node);
     const next = nodes[i + 1];
     if (!next || next.altitudeM <= node.altitudeM) continue;
-    while (gapIndex < gaps.length && gaps[gapIndex][1] <= node.altitudeM) gapIndex++;
-    if (gapIndex < gaps.length && gaps[gapIndex][0] < next.altitudeM) {
+    while (gapIndex < gaps.length && gaps[gapIndex]![1] <= node.altitudeM) gapIndex++;
+    if (gapIndex < gaps.length && gaps[gapIndex]![0] < next.altitudeM) {
       result.push({ altitudeM: (node.altitudeM + next.altitudeM) / 2, value: NaN });
     }
   }

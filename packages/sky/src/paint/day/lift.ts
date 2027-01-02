@@ -25,9 +25,9 @@ const still = (mixed: Mixed): Mixed => ({ ...mixed, velocity: 0 });
 /** The mixed air from the start of a feature to its end. */
 function columnsOf({ start, end, at, detail }: Paper, feature: Feature<'lift'>): readonly LiftColumn[] {
   const { hours, layers } = feature;
-  const known = hours.map((hour, i) => ({ x: at(hour), mixed: layers[i].mixed }));
+  const known = hours.map((hour, i) => ({ x: at(hour), mixed: layers[i]!.mixed }));
   const knots = [
-    { x: start(feature), mixed: still(known[0].mixed) },
+    { x: start(feature), mixed: still(known[0]!.mixed) },
     ...known,
     { x: end(feature), mixed: still(known.at(-1)!.mixed) }
   ];
@@ -44,16 +44,16 @@ function columnsOf({ start, end, at, detail }: Paper, feature: Feature<'lift'>):
 
 /** The top of the lift through the hours. */
 const topsOf = ({ y, at }: Paper, feature: Feature): readonly Pt[] =>
-  feature.hours.map((hour, i): Pt => [at(hour), y(feature.hi[i])]);
+  feature.hours.map((hour, i): Pt => [at(hour), y(feature.hi[i]!)]);
 /** An arrow at the edge of the sheet where the top of the lift is above it. */
 function beyond({ at, hi, big }: Paper, feature: Feature): string {
   const peak = feature.hi.indexOf(Math.max(...feature.hi));
-  return big && feature.hi[peak] > hi ? path('beyond', `M${f(at(feature.hours[peak]) - 7)} 12l7 -7 7 7`) : '';
+  return big && feature.hi[peak]! > hi ? path('beyond', `M${f(at(feature.hours[peak]!) - 7)} 12l7 -7 7 7`) : '';
 }
 function hill(paper: Paper, feature: Feature<'lift'>, id: string): string {
   const { start, end, y, lo, small } = paper;
   const { lo: foot, hi } = feature;
-  const outline = through([[start(feature), y(foot[0])], ...topsOf(paper, feature), [end(feature), y(foot.at(-1)!)]]);
+  const outline = through([[start(feature), y(foot[0]!)], ...topsOf(paper, feature), [end(feature), y(foot.at(-1)!)]]);
   const rows = ROWS[paper.detail];
   const top = Math.min(paper.hi, Math.max(...hi));
   return (
@@ -115,7 +115,7 @@ export function torn({ all, big, x, y, hourWide, left, right, floor }: Paper): s
   return all('lift')
     .flatMap(({ hours, layers }) =>
       layers.map(({ climb, top, torn: isTorn }, i) => {
-        const at = x(hours[i]);
+        const at = x(hours[i]!);
         if (!isTorn || i % every !== every >> 1 || at < left + 8 || at > right - 8) return '';
         return climbArrows(at, Math.max(16, y(top) + 19), floor, climb, true);
       })

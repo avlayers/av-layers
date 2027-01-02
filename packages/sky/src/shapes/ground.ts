@@ -6,18 +6,18 @@ import type { Pt } from './line.ts';
 
 /** The ground below a line from the left to the right edge of a sheet. */
 export function ground(line: readonly Pt[], width: number, height: number): string {
-  const [first, last] = [line[0], line.at(-1)!];
+  const [first, last] = [line[0]!, line.at(-1)!];
   const points = line.map(([x, y]) => `L${f(x)} ${f(y)}`).join('');
   return path('ground', `M-3 ${f(height + 3)}V${f(first[1])}${points}L${f(width + 3)} ${f(last[1])}V${f(height + 3)}Z`);
 }
 
 /** Fog from the ground up to `top`. */
 export function fog(top: readonly Pt[], foot: number, id: string): string {
-  const [x0, first] = top[0];
+  const [x0, first] = top[0]!;
   const x1 = top.at(-1)![0];
   const count = Math.max(2, Math.round((x1 - x0) / 34));
   const wide = (x1 - x0) / count;
-  const heightAt = (i: number) => top[Math.min(top.length - 1, Math.round((i / count) * (top.length - 1)))][1];
+  const heightAt = (i: number) => top[Math.min(top.length - 1, Math.round((i / count) * (top.length - 1)))]![1];
   let d = `M${f(x0)} ${f(foot)}L${f(x0)} ${f(first)}`;
   for (let i = 0; i < count; i++)
     d += `q${f(wide / 2)} ${f(-7 - 3 * seededRandom(i))} ${f(wide)} ${f(heightAt(i + 1) - (i ? heightAt(i) : first))}`;

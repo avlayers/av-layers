@@ -7,7 +7,7 @@ function billows(count: number, rise: number, pinch: number, out: number) {
   const share = Array.from({ length: count }, (_, i) => 1.35 - (0.7 * i) / Math.max(1, count - 1));
   const sum = share.reduce((a, b) => a + b, 0);
   const up = share.map(part => (part / sum) * rise);
-  const down = [...up].reverse().map((part, i) => ((part + up[count - 1 - i]) / 2) * (i % 2 ? 1.12 : 0.9));
+  const down = [...up].reverse().map((part, i) => ((part + up[count - 1 - i]!) / 2) * (i % 2 ? 1.12 : 0.9));
   const fit = rise / down.reduce((a, b) => a + b, 0);
   const arc = (height: number, dy: number) =>
     `a${f(Math.min(out, height * 0.56))} ${f(height * 0.54)} 0 0 0 ${f(-pinch)} ${f(dy)}`;
