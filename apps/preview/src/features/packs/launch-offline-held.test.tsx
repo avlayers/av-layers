@@ -37,8 +37,9 @@ beforeEach(() => {
   document.head.innerHTML = `<meta name="launch-assets" content="${ASSETS}">`;
   vi.stubGlobal('navigator', { onLine: true, userAgent: navigator.userAgent, maxTouchPoints: 0, serviceWorker: Object.assign(new EventTarget(), { controller: {} }) });
   vi.stubGlobal('caches', { open: async () => ({
-    match: async () => new Response(`<html>${ASSETS}</html>`),
-    keys: async () => [new Request(`https://app.test${ASSETS}`)]
+    // Plain objects: a real Response body reads on the event loop, beyond the fake clock's reach.
+    match: async () => ({ text: async () => `<html>${ASSETS}</html>` }),
+    keys: async () => [{ url: `https://app.test${ASSETS}` }]
   }) });
   mocks.launchPacks.mockReturnValue({ state, launch: vi.fn(async () => {}), cancel: vi.fn(), dispose: vi.fn() });
   mocks.point.mockResolvedValue(true);
