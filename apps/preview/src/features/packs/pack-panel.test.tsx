@@ -551,7 +551,8 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
       held: true, verified: true,
       heldAt: now
     }], now);
-    const env = await mountSession({ now, packs: [truncatedPack, shortPack, elapsedPack, fullPack], online: true });
+    const line = [{ lat: 46, lon: 7 }, { lat: 46.5, lon: 7.5 }];
+    const env = await mountSession({ now, packs: [truncatedPack, { ...shortPack, line }, elapsedPack, fullPack], online: true });
     const session = env.panelMod.createPackSession({
       root: env.root as unknown as HTMLElement, map: env.fakeMap as never, launch: () => null, zone: () => 'Europe/Zurich',
       launches: () => ({ saved: [], recent: [] }), opened: () => {}, progress: env.progress, hint: () => {}
@@ -592,6 +593,11 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
     expect(smalls('Alps Short')).toEqual([expect.stringContaining('Windgram'), 'Route 6 h']);
     expect(smalls('Alps Elapsed')).toEqual([expect.stringContaining('Windgram'), 'No route']);
     expect(smalls('Alps 150')).toHaveLength(1);
+    expect(env.lastProgress.states.get(shortPack.id)?.noRoute).toBe(false);
+    await vi.advanceTimersByTimeAsync(6 * 3_600_000);
+    expect(smalls('Alps Short')[1]).toBe('No route');
+    expect(env.lastProgress.states.get(shortPack.id)?.noRoute).toBe(true);
+    expect(smalls('Alps 250')[1]).toBe('Route 9 h');
     env.fakeMap.emit('remove');
   });
 

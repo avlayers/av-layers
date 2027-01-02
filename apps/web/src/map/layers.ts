@@ -2,7 +2,7 @@
 import { XC_MAX_KM } from '@av/feed';
 import { MILE, aloftBounds, launchBounds, signed, strainIn, type Spot, type Verdict } from '@av/pilot';
 import { UNKNOWN, rises, RULES, verdictOf } from '@av/air';
-import { format, heightText, limitsNow, render, S, type Assessment, type LayerId } from '@av/state';
+import { format, heightText, isAbove, limitsNow, render, S, type Assessment, type LayerId } from '@av/state';
 import { overLimit, scales, type Scale } from '@av/tokens';
 import { isSurfaceDark } from '../paint/look.ts';
 
@@ -18,7 +18,8 @@ interface LayerInfo {
   readonly below?: (strongest: number) => Scale;
   /** Where the field has the wind at the surface, at the top of the lift without lift. */
   readonly atSurface?: () => Scale;
-  readonly unit: () => string;
+  /** With the reference of a height, which at `spot` can differ from the map's. */
+  readonly unit: (spot?: Spot) => string;
   /** Text of a threshold in the key, and of a value on the map if it differs. */
   readonly step: (v: number) => string;
   /** The threshold in the key, where `step` is too long. */
@@ -112,7 +113,7 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     name: 'Top of lift',
     lows: true,
     scale: topOf,
-    unit: () => `${format().units.height} ${S.above ? 'AGL' : 'MSL'}`,
+    unit: spot => `${format().units.height} ${(spot ? isAbove(spot) : S.above) ? 'AGL' : 'MSL'}`,
     step: v => format().height(v),
     tick: v => format().axis(v),
     at: ({ facts }, spot) => {
@@ -234,9 +235,10 @@ export const COLOURS = [
 ] as const satisfies readonly Colour[];
 export const toned = (id: Colour, v: number): number => LAYERS[id].tone?.(v) ?? v;
 /** A value with its unit, for a place without the legend. */
-export function withUnit(id: Colour, text: string): string {
+export function withUnit(id: Colour, text: string, spot?: Spot): string {
   const { unit, hasUnit } = LAYERS[id];
-  return hasUnit || text === NOTHING || isXcHazard(text) ? text : `${text} ${unit()}`;
+  return hasUnit || text === NOTHING || isXcHazard(text) ? text : `${text} ${unit(spot)}`;
 }
 /** The same on the map, where a height has its reference only if it is not the selected one. */
-export const noteOf = (id: Colour, text: string): string => withUnit(id, text).replace(S.above ? ' AGL' : ' MSL', '');
+export const noteOf = (id: Colour, text: string, spot: Spot): string =>
+  withUnit(id, text, spot).replace(S.above ? ' AGL' : ' MSL', '');

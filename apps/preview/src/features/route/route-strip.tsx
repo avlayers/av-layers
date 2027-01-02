@@ -497,7 +497,8 @@ function Download({ start, distance, offlineSupported, offline, packable, offlin
   }, [link, actions]);
   const kept = offline && packable;
   const status = kept ? offlinePack?.status ?? null : null;
-  const dot = offlineSupported && (status === 'whole' || status === 'stopped') ? status : null;
+  const noRoute = status === 'whole' && offlinePack?.noRoute;
+  const dot = offlineSupported && !noRoute && (status === 'whole' || status === 'stopped') ? status : null;
   return (
     <details class="pop route-menu" onToggle={event => setOpen((event.currentTarget as HTMLDetailsElement).open)}>
       <summary class="route-tool" aria-label="Download or share" title="Download" aria-busy={waiting}>
@@ -516,6 +517,7 @@ function Download({ start, distance, offlineSupported, offline, packable, offlin
                 {!packable ? <span class="route-offline-state">Too wide</span>
                   : status === 'active' ? <span class="route-offline-state">{`${offlinePack!.percent ?? 0}%`}</span>
                   : status === 'waiting' ? <span class="route-offline-state" role="img" aria-label="Waiting"><Glyph id="busy" width={14} height={14} /></span>
+                  : noRoute ? <span class="route-offline-state">No route</span>
                   : status === 'whole' ? <span class="route-offline-state" data-status="whole" role="img" aria-label="Downloaded"><Glyph id="check" width={14} height={14} /></span>
                   : null}
                 <span class="switch" aria-hidden="true" />

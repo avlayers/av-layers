@@ -84,7 +84,7 @@ describe('the verdict', () => {
   it('needs a launch in limits, and follows the limits of the pilot', async () => {
     expect([(await fly({ speed: 20 })).verdict, headText()]).toEqual([
       'ok',
-      expect.stringMatching(/^Route, .*, In limits$/)
+      expect.stringMatching(/, Route, In limits, \d\d:\d\d–/)
     ]);
     S.limits = { ...S.limits, wind: kmh(10) };
     await settle();

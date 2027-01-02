@@ -305,8 +305,13 @@ describe('the comparison', () => {
   });
   it('says whether a forecast is loading, did not load, or ends before the day', async () => {
     await open('open:elfer', 'page:models');
-    const [, { model, name, gridKm }] = twoRuns() as readonly [Run, Run];
-    const row = `${name}, ${gridKm} km grid`;
+    const [, { model }] = twoRuns() as readonly [Run, Run];
+    /* a name starts with the words on the row, then says the model if they don't */
+    expect(namesOf('.hour-row').slice(1, 3)).toEqual([
+      expect.stringMatching(/^ICON 7 km grid, ICON-EU, /),
+      expect.stringMatching(/^GFS 28 km grid, /)
+    ]);
+    const row = 'GFS 28 km grid';
     const weekFor = (is: (choice: Choice) => boolean, answer: ReturnType<Feed['week']>): Feed =>
       changed({ week: (place, choice, first) => (is(choice) ? answer : feed.week(place, choice, first)) });
     const isSecond = (choice: Choice): boolean => choice.model === model;

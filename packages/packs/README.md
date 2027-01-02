@@ -34,12 +34,16 @@ the download. A sparse terrain response can stand for sea only when the stored
 parent confirms the entire missing quadrant. Readers can follow the saved 204
 back to that parent offline.
 
-A route edit keeps the previous box and polyline while the worker still serves
-that forecast. Coverage follows the active model. The new route waits for all
-required runs to catch up. Both clients use `routeProfiles` to choose up to
+A route edit keeps the previous box, polyline and profiles while the worker
+still serves that forecast. Both clients switch to the new line once its
+required forecast data and map are stored. Coverage follows the active model.
+Both clients use `routeProfiles` to choose up to
 twelve locations for the route. When a profile is missing or too distant,
 v2 can still show the local surface reading as approximate and leaves winds
 aloft unknown.
+
+Only a shortened forecast has a route day limit. Both clients omit the count
+for a full download and show no route days once the earliest limit expires.
 
 ## Optional files
 

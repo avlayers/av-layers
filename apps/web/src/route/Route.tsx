@@ -26,7 +26,7 @@ import { Tabs } from '../parts/Tabs.tsx';
 import { GOAL_HINT, TapHint } from '../parts/TapHint.tsx';
 import { deselect } from './commands.ts';
 import { inViewRoute, xcSpot } from './selection.ts';
-import { awaited, landsAt, metresNow, reliefOf, routeNow, verdictAlong, zonesOf } from './flight.ts';
+import { awaited, landsAt, metresNow, roughText, reliefOf, routeNow, verdictAlong, zonesOf } from './flight.ts';
 import { Legs } from './Legs.tsx';
 import './onmap.ts';
 import { routeProfile } from './profile.ts';
@@ -136,25 +136,32 @@ function NoLine({ w }: Pick<PageProps, 'w'>) {
 const faiScore = ([pts, badge, scoredM]: ReturnType<typeof faiOverlay>, rawM: number, dist: (m: number) => string) =>
   badge && `${badge}${Math.abs(scoredM - rawM) >= 100 ? ` ${dist(scoredM)} ·` : ''} ${Math.round(pts)} pt`;
 const hasLine = (): boolean => S.route.points.length > 1;
+/** From now to the landing, drawn and in words: the title button hides the line under the title. */
+function timesOf(flown: Flight) {
+  const { clock } = format();
+  const end = landsAt(flown);
+  const at = end === null ? '' : clock(end);
+  const rough = flown.rough.at(-1)!;
+  const from = `${clock(S.t)}–`;
+  return [
+    <>
+      {from}
+      {at && <RoughTime text={at} rough={rough} />}
+    </>,
+    from + (at && roughText(at, rough, true))
+  ] as const;
+}
 function RouteHead({ flown, isOpen }: { readonly flown: Flight | null; readonly isOpen: boolean }) {
-  const { distance, clock } = format();
+  const { distance } = format();
   const { points } = S.route;
   const kept = keptRoute(points);
   const rawM = flown?.metres ?? lengthOf(points);
   const length = distance(rawM);
   const warning = S.route.controlled && CLEARANCE;
-  const end = flown ? landsAt(flown) : null;
-  const span = flown && (
-    <>
-      {clock(S.t)}–{end === null ? '' : <RoughTime text={clock(end)} rough={flown.rough.at(-1)!} />}
-    </>
-  );
-  const parts = [
-    kept && length,
-    span,
-    flown && faiScore(faiOverlay(points), rawM, distance),
-    !kept && nameOfTurn(stableOrigin(points)!)
-  ].filter(Boolean);
+  const [span, times] = flown ? timesOf(flown) : [];
+  const fai = flown && faiScore(faiOverlay(points), rawM, distance);
+  const from = !kept && nameOfTurn(stableOrigin(points)!);
+  const parts = [kept && length, span, fai, from].filter(Boolean);
   const details = parts.flatMap((part, i) => (i ? [', ', part] : [part]));
   const more = isOpen ? 'route-page:' : 'route-page:legs';
   const headTitle = kept?.name || length;
@@ -175,7 +182,8 @@ function RouteHead({ flown, isOpen }: { readonly flown: Flight | null; readonly 
         )
       }
       act={isWide() ? undefined : more}
-      name={['Route', headTitle, warning].filter(Boolean).join(', ')}
+      name={[headTitle, 'Route', warning].filter(Boolean).join(', ')}
+      more={[kept && length, times, fai, from].filter(Boolean).join(', ')}
     >
       <IconButton
         act={kept ? `route-forget:${kept.id}` : 'route-keep'}

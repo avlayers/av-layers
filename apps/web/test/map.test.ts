@@ -44,6 +44,7 @@ import {
 } from './app.ts';
 import { pointer } from './hand.ts';
 import { inkOn } from './pens.ts';
+import { TOW_FIELD } from './screens.ts';
 
 type Sheet = Parameters<Stage['sheet']>[0];
 const inkIn = (sheet: Sheet) => inkOn(mapStage()!.sheet(sheet).canvas);
@@ -369,6 +370,11 @@ describe('the launches', () => {
     await open('layer:top');
     const spoken = nameOf('.mark-pin[data-id=elfer]');
     expect(spoken).toMatch(/^Elfer, In limits, Top of lift \d+ m MSL$/);
+  });
+  it('have the top of the lift above a tow field, also with MSL chosen', async () => {
+    await open(TOW_FIELD, 'layer:top');
+    expect(nameOf('.mark-pin[aria-current=true]')).toMatch(/, Top of lift \+\d+ m AGL$/);
+    expect(textOf('.mark-pin[aria-current=true]')).toMatch(/\+\d+ m AGL$/);
   });
   it('are in the order: open, saved, then the best day', async () => {
     await open();

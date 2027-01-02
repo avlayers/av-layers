@@ -123,26 +123,20 @@ async function clickOnSliders(page: Page): Promise<string[]> {
 }
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 /**
- * Known axe findings: a rule, the elements it finds that match a selector, and the issue that fixes them. A known finding that is found on no
- * screen fails too, so the list stays true.
+ * Known axe findings: a rule, the elements it finds that match a selector, and why they stay: the issue that fixes them, or why axe is wrong.
+ * A known finding that is found on no screen fails too, so the list stays true.
  */
-const AXE_KNOWN: readonly { readonly rule: string; readonly where: string; readonly issue: number }[] = [
-  ...[
-    '[data-key-act^="day:"]',
-    '.key',
-    '.title',
-    '.wind-ref',
-    '.speed',
-    '.leg',
-    '.mark-pin',
-    '.r3d-pin',
-    'g[role=button]',
-    '.layer-grid button',
-    '.board-row',
-    '.xc-task',
-    '[data-act^="route-load:"]',
-    '.hour-row'
-  ].map(where => ({ rule: 'label-content-name-mismatch', where, issue: 2705 }))
+const AXE_KNOWN: readonly { readonly rule: string; readonly where: string; readonly why: string }[] = [
+  {
+    rule: 'label-content-name-mismatch',
+    where: 'g[role=button]',
+    why: 'the values drawn under a tap area are no label'
+  },
+  {
+    rule: 'label-content-name-mismatch',
+    where: '.wind-ref',
+    why: 'it shows both words, the chosen one first in its name'
+  }
 ];
 /** `AXE_PLANT=1` adds a button without a name to every screen, so the smoke must fail. */
 const isPlanted = process.env['AXE_PLANT'] === '1';
@@ -160,9 +154,29 @@ async function axeFindings(page: Page): Promise<string[]> {
         resultTypes: ['violations'],
         elementRef: true
       });
+      /* axe joins the texts beside each other ("Elfer2400 m"): a name that holds every visible text, word for word and in order, is its label */
+      const words = (text: string | null): string =>
+        ` ${(text ?? '')
+          .toLowerCase()
+          .replace(/[^\p{L}\p{N}]+/gu, ' ')
+          .trim()} `;
+      const holdsWords = (el: Element): boolean => {
+        const name = words(el.getAttribute('aria-label'));
+        const texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        let from = 0;
+        for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+          const said = words(text.textContent);
+          if (!said.trim() || text.parentElement!.closest('[aria-hidden="true"]')) continue;
+          const at = name.indexOf(said, from);
+          if (at < 0) return false;
+          from = at + said.length - 1;
+        }
+        return true;
+      };
       const seen = new Set<number>();
       const found = violations.flatMap(({ id, impact, nodes }) =>
         nodes.flatMap(({ target, element }) => {
+          if (id === 'label-content-name-mismatch' && element && holdsWords(element)) return [];
           const at = known.findIndex(({ rule, where }) => rule === id && element?.matches(where));
           if (at >= 0) seen.add(at);
           return at >= 0 ? [] : [`${id} (${impact}): ${target.join(' ')}`];
@@ -236,7 +250,8 @@ async function draw(app: Demo, action: string | Start): Promise<string | null> {
 async function checkOn(size: (typeof SIZES)[number], browser: Browser, url: string): Promise<string[]> {
   const isPhone = size.width < 1000;
   const page = await browser.newPage({ viewport: size, hasTouch: isPhone, isMobile: isPhone });
-  await page.addInitScript({ content: axe.source });
+  /* tsx wraps named functions of page code in `__name`, which the page lacks */
+  await page.addInitScript({ content: `${axe.source};globalThis.__name = f => f;` });
   const problems: string[] = [];
   let screen = 'start';
   const add = (problem: string): void => {
@@ -303,8 +318,8 @@ try {
     const pair = await Promise.all(SIZES.slice(i, i + 2).map(size => checkOn(size, browser, url)));
     problems.push(...pair.flat());
   }
-  for (const [at, { rule, where, issue }] of AXE_KNOWN.entries())
-    if (!axeSeen.has(at)) problems.push(`axe ${rule} on ${where} is gone: remove it from AXE_KNOWN (#${issue})`);
+  for (const [at, { rule, where, why }] of AXE_KNOWN.entries())
+    if (!axeSeen.has(at)) problems.push(`axe ${rule} on ${where} is gone: remove it from AXE_KNOWN (${why})`);
   if (problems.length) throw new Error(`Problems on the screens of v2:\n${problems.join('\n')}`);
   console.log(`SCREENS ok ${Object.keys(SCREENS).length} on ${SIZES.length} sizes`);
 } finally {

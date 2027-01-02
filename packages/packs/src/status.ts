@@ -36,22 +36,22 @@ export function covering(state: PacksState, frame: GeographicBounds, kept: Kept 
 
 /** Maximum delay for a single `setTimeout` call (32-bit signed integer limit). */
 export const MAX_TIMER_MS = 2_147_483_647;
-/** Earliest upcoming `throughMs` (`past`) or `keptUntil` (expiry) boundary across `packs` after `now`, or null when none remain. */
+/** Next route cap, last forecast hour or expiry across `packs` after `now`, or null when none remain. */
 export function nextExpiry(packs: readonly Pack[], now: number): number | null {
   let next = Infinity;
+  const consider = (at = Infinity) => { if (at > now && at < next) next = at; };
   for (const pack of packs) {
     let maxHeldThrough = -Infinity;
     for (const build of pack.builds) {
       if (build.held) {
-        if (build.throughMs > maxHeldThrough) maxHeldThrough = build.throughMs;
         const expireAt = keptUntil(build);
-        if (expireAt > now && expireAt < next) next = expireAt;
-      } else if (build.throughMs > now && build.throughMs < next) {
-        next = build.throughMs;
-      }
+        if (expireAt <= now) continue;
+        if (build.throughMs > maxHeldThrough) maxHeldThrough = build.throughMs;
+        consider(expireAt);
+        consider(build.routeDays?.throughMs);
+      } else consider(build.throughMs);
     }
-    const pastAt = maxHeldThrough + 1;
-    if (pastAt > now && pastAt < next) next = pastAt;
+    consider(maxHeldThrough + 1);
   }
   return Number.isFinite(next) ? next : null;
 }

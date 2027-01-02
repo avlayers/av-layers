@@ -21,6 +21,3 @@ export const lines = {
   'airspace-line': ['#5a3e9b', '#b9a2f2'],
   'notam-line': ['#2b7a78', '#6fc3bf']
 } as const;
-
-/** Lines on the slopes. The guide explains them in the same colours. */
-export const slopeLines = { lift: '#e8591f', base: '#5c6d83', freezing: '#1f62a8' } as const;

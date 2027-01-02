@@ -38,12 +38,14 @@ function held(area: SavedArea | null, fits: boolean): readonly [ComponentChildre
   }
   if (status === 'waiting') return [<Icon id="clock" size="xs" />, 'waiting'];
   if (status === 'stopped') return [<small data-care="">Stopped</small>, 'stopped'];
+  const empty = routeDays?.held === 0;
+  const label = routeDays ? `${routeDays.held} of ${routeDays.total} days` : 'downloaded';
   return [
-    <small>
-      <Icon id={paneIcons.check} size="xs" />
+    <small data-care={empty ? '' : undefined}>
+      {!empty && <Icon id={paneIcons.check} size="xs" />}
       {routeDays && `${routeDays.held}/${routeDays.total} d`}
     </small>,
-    routeDays ? `downloaded, ${routeDays.held} of ${routeDays.total} days` : 'downloaded'
+    routeDays && !empty ? `downloaded, ${label}` : label
   ];
 }
 /** Keeps the route offline, with v1. */

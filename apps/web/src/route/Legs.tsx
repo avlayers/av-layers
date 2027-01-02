@@ -29,9 +29,9 @@ function Leg({ i, flown, isOpen }: { readonly i: number; readonly flown: Flight;
   const time = roughText(clockTime, rough);
   const words = [
     `Leg ${i}: ${metres}`,
-    ...(arrive === null ? [] : [`arrive ${roughText(clockTime, rough, true)}`]),
     windText(push, wind),
     climb === null ? 'no lift data' : `climbs ${rate(climb)}`,
+    ...(arrive === null ? [] : [`arrive ${roughText(clockTime, rough, true)}`]),
     ...(reason ? [REASONS[reason].name] : [])
   ];
   return (
