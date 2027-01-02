@@ -1,7 +1,7 @@
-import { xcTileAddr } from '@av/contracts/xc-file';
+import { XC_DETAIL_ZOOM } from '@av/contracts/xc-file';
 import { launchTilePath } from '@av/client';
 import { packModels, type CatalogEntry } from '@av/client/pack-plan';
-import { launchTilesIn } from './assets';
+import { launchTilesIn, tilesIn } from './assets';
 import { catalogOf, loadRun, planRun, type BuildPlan, type EstimateDeps, type Run } from './download';
 import { ROUTE_STORED_RATIO, routePackUrls, summarizeRouteDays } from './route';
 import { pointFrameBytes, storedRatio } from './sizing';
@@ -54,9 +54,7 @@ export function createEstimator(deps: EstimateDeps): (pack: EstimatePack, signal
     const db = typeof deps.store === 'function' ? await deps.store().catch(() => null) : (deps.store ?? null);
     const cacheNames = deps.caches ? new Set(await deps.caches.keys().catch(() => [] as string[])) : new Set<string>();
     const uniquePoints = pack.points ? [...new Map(pack.points.map(p => [pointKey(p), p])).values()] : [];
-    const [west, south, east, north] = pack.bounds;
-    const nw = xcTileAddr(north, west), se = xcTileAddr(south, east);
-    const x0 = nw >> 8, y0 = nw & 255, y1 = se & 255, xCount = Math.min(32, west <= east ? (se >> 8) - x0 + 1 : 32 - x0 + (se >> 8) + 1);
+    const xcTiles = tilesIn(pack.bounds, XC_DETAIL_ZOOM);
     const launchTiles = launchTilesIn(pack.bounds);
     let tiles = 0, route = 0, points = 0, xc = 0, launches = 0;
     for (const plan of plans) {
@@ -78,13 +76,11 @@ export function createEstimator(deps: EstimateDeps): (pack: EstimatePack, signal
         }
       }
       if (!cachedUrls?.has(`${plan.root}/xc/0/0/0`)) xc += XC_OVERVIEW_BYTES;
-      for (let i = 0; i < xCount; i++) for (let y = y0; y <= y1; y++) {
-        if (!cachedUrls?.has(`${plan.root}/xc/5/${(x0 + i) & 31}/${y}`)) xc += XC_DETAIL_BYTES;
-      }
+      for (const [z, x, y] of xcTiles) if (!cachedUrls?.has(`${plan.root}/xc/${z}/${x}/${y}`)) xc += XC_DETAIL_BYTES;
       for (const [, x, y] of launchTiles) if (!cachedUrls?.has(launchTilePath(plan.root, x, y))) launches += LAUNCH_TILE_EST_BYTES;
       const perFrame = pointFrameBytes(plan.manifest.surfaces.find(surface => surface.kind === 'native')?.profiles?.levelCount);
       for (const point of uniquePoints) {
-        if (!db || !(await hasPoint(db, buildId, point))) points += plan.pointFrames * perFrame;
+        if (!db || !(await hasPoint(db, buildId, point))) points += plan.manifest.frames.length * perFrame;
       }
     }
     signal.throwIfAborted();

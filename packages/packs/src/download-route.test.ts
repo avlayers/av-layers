@@ -9,7 +9,7 @@ import { routePackReads } from '../../client/src/client-route';
 import { renderedFrames } from '@av/contracts/publication';
 import { fixturePointBuild, fixturePointSample, fixtureProfileBuild, fixtureProfileResponse, outlookPointBuild } from '~tests/client-point-fixture';
 import { fixtureBuild, fixtureLatest, fixtureManifestV5 } from '~tests/forecast-fixture';
-import { A, API, BOUNDS, cacheStorage, createPackNetwork, gridsOf, layoutOf, live, manifestOf, manifests, NO_SETTINGS, NOW, routePackBytes, sha } from '~tests/pack-download-fixture';
+import { A, API, B, BOUNDS, cacheStorage, createPackNetwork, gridsOf, layoutOf, live, manifestOf, manifests, NO_SETTINGS, NOW, routePackBytes, sha } from '~tests/pack-download-fixture';
 import { fromPack, heldRouteHorizon } from './parent';
 import { createHeldResponder } from './worker';
 import { MISS_HEADER } from './reply';
@@ -20,8 +20,9 @@ import { createEstimator } from './estimate';
 import { routePackBounds } from './ids';
 import { heldFrames, servedRuns } from './inventory';
 import { hasValidRoutePack, ROUTE_STORED_RATIO, routePackUrls } from './route';
+import { covering, packStatus } from './status';
 import { createPacks } from './session';
-import { buildCache, heldBuilds, openPackStore, PackQuotaError, packWhole, storedTiles, type PackStore } from './store';
+import { ASSET_CACHE, buildCache, heldBuilds, openPackStore, PackQuotaError, packCoverage, packRetained, packWhole, servedBuilds, storedTiles, type PackStore } from './store';
 
 
 const network = createPackNetwork(VECTOR_TILEJSON_URL);
@@ -144,6 +145,82 @@ it('holds the planner\'s data under a route, and keeps serving a moved pack whil
   expect(wider.seen.some(url => /\/data\/[^/]+\/[a-z0-9-]+\/\d/.test(url))).toBe(true);
 });
 
+it('a required route block evicted from two downloads leaves both stopped when the repair fails', async () => {
+  const env = deps(network({ buildId: A }).fetchImpl);
+  const first = await createPack(db, { name: 'First', bounds: BOUNDS }, NOW);
+  const peer = await createPack(db, { name: 'Peer', bounds: BOUNDS }, NOW);
+  for (const item of [first, peer]) expect(packWhole(await syncPack(env, item.id, live), '', NOW)).toBe(true);
+  const cache = await env.caches.open(buildCache(A));
+  const block = (await cache.keys()).find(request => request.url.includes('/route-pack?'))!;
+  await cache.delete(block.url);
+  const absent = network({ buildId: A, routePacks: 'none' });
+  await syncPack({ ...env, fetch: absent.fetchImpl }, first.id, live);
+  for (const item of [first, peer]) expect(packWhole((await db.get('packs', item.id))!, '', NOW)).toBe(false);
+  expect(packWhole(await syncPack(env, peer.id, live), '', NOW)).toBe(true);
+});
+
+it.each(['waiting', 'absent', 'edited twice'])('ties a moved route to the box served until every area catches up (%s)', async scenario => {
+  let noLayout = scenario === 'absent', unavailable = false;
+  const down = network({ buildId: B, catalog: [{ model: 'gfs', available: false }] });
+  const original = [{ lat: 45.2, lon: 6.2 }, { lat: 45.8, lon: 6.8 }];
+  const moved = [{ lat: 38.2, lon: -76.2 }, { lat: 38.8, lon: -76.8 }];
+  const requested = routePackBounds(moved)!;
+  const area = { bounds: requested, detail: [requested] };
+  const old = network({ buildId: A, area: { bounds: BOUNDS, detail: [BOUNDS] } });
+  const newer = network({ buildId: B, cycle: '2026-10-30T06:00:00.000Z', area, status: url => noLayout && url.endsWith('/data-layout') ? 404 : undefined });
+  let now = NOW;
+  const caches = cacheStorage();
+  const packs = createPacks({ api: API, origin: 'https://app.test', airspaceTag: '', caches, settings: NO_SETTINGS, now: () => now,
+    fetch: (input, init) => (unavailable ? down : now === NOW || String(input).includes(A) ? old : newer).fetchImpl(input, init) });
+  try {
+    const saved = { launches: [], recent: [], route: original };
+    if (!noLayout) await packs.add({ id: 'alps', name: 'Alps', bounds: BOUNDS });
+    await packs.sync(saved, true, 'route');
+    const route = () => packs.state().packs.find(item => item.id === 'route')!;
+    const before = route();
+    expect(packWhole(before, '', now)).toBe(true);
+    const cache = await caches.open(ASSET_CACHE), oldTerrain = 'https://tiles.mapterhorn.com/10/530/366.webp';
+    await cache.put(oldTerrain, new Response('Alps'));
+    now += 6 * 3600_000;
+    const next = { ...saved, route: moved };
+    await packs.sync(next, true, 'route');
+    const state = packs.state(), served = servedBuilds(state.packs, now);
+    expect(state.failed).toBeNull();
+    expect(served.get('gfs')).toBe(A);
+    expect(route().bounds).toEqual(requested);
+    expect(packStatus(route(), state, now, served, true, '')).toBe('stopped');
+    expect(covering(state, requested, null, now, served, true, '')).toBeNull();
+    expect(packCoverage(route(), served, now)).toEqual(before.bounds);
+    expect(route().coveredLine).toEqual(original);
+    expect(await cache.match(oldTerrain)).toBeDefined();
+    if (noLayout) {
+      expect(route()).toMatchObject({ moved: true, whole: false, syncedAt: before.syncedAt });
+      expect(packRetained(route())).toBe(true);
+      noLayout = false;
+    } else expect(route().builds.some(build => build.buildId === B && build.held)).toBe(true);
+
+    if (scenario === 'edited twice') {
+      unavailable = true;
+      await packs.sync({ ...saved, route: [{ lat: 30, lon: 10 }, { lat: 31, lon: 11 }] }, true, 'route');
+      expect(packCoverage(route(), served, now)).toEqual(before.bounds);
+      await packs.remove('alps');
+      const middle = servedBuilds(packs.state().packs, now);
+      expect(middle.get('gfs')).toBe(B);
+      expect(packCoverage(route(), middle, now)).toBeNull();
+      expect(packWhole(route(), '', now, middle)).toBe(false);
+      unavailable = false;
+    }
+    await packs.sync(next, true);
+    const current = servedBuilds(packs.state().packs, now);
+    expect(current.get('gfs')).toBe(B);
+    expect(packCoverage(route(), current, now)).toEqual(requested);
+    expect(route().coveredLine).toBeUndefined();
+    expect(await cache.match(oldTerrain)).toBeUndefined();
+    expect(packWhole(route(), '', now, current)).toBe(true);
+    expect(covering(packs.state(), requested, null, now, current, true, '')).toEqual({ status: 'whole' });
+  } finally { packs.dispose(); }
+});
+
 it('keeps a moved pack moved, on its old box, while the run it holds is of a model the catalog lists as unavailable', async () => {
   const env = deps(network({ buildId: A }).fetchImpl), pack = await createPack(db, { id: 'route', name: 'Route', bounds: BOUNDS }, NOW);
   await syncPack(env, pack.id, live);
@@ -201,8 +278,10 @@ it('downloads route turnpoint forecasts so /sample and /profile resolve offline 
     await packs.sync({ launches: [], recent: [], route });
     const routePack = packs.state().packs.find(pack => pack.id === 'route')!;
     expect(routePack.whole).toBe(true);
-    expect(routePack.points).toEqual(route);
+    expect(routePack.points!.slice(0, route.length)).toEqual(route);
+    expect(routePack.points).toHaveLength(12);
     await expectColdRead(caches, manifest, route[0]!);
+    await expectColdRead(caches, manifest, routePack.points![3]!);
 
     const sampleAsked = net.seen.find(url => url.includes('/sample?'))!;
     const profileAsked = net.seen.find(url => url.includes('/profile?'))!;
@@ -215,8 +294,8 @@ it('downloads route turnpoint forecasts so /sample and /profile resolve offline 
 
     // Offline: querying at the original unrounded RouteEditor floats resolves both /sample and /profile with 200 (not 404).
     const held = createHeldResponder({ store: async () => db, caches, fetch: async () => { throw new TypeError('Failed to fetch'); }, now: () => NOW });
-    for (const [index, tp] of rawRoute.entries()) {
-      const storedTp = route[index]!;
+    for (const [index, storedTp] of routePack.points!.entries()) {
+      const tp = rawRoute[index] ?? storedTp;
       const sampleUrl = `${root}/sample?lat=${tp.lat}&lon=${tp.lon}&frame=${frames.join('%2C')}&layers=${sampleLayers.join('%2C')}`;
       const sampleRes = await held.respond(new Request(sampleUrl), new URL(sampleUrl));
       expect(sampleRes.status).toBe(200);
@@ -640,7 +719,9 @@ it('downloads route and area packs crossing the antimeridian with route-pack blo
     expect(routePack).toBeDefined();
     expect(routePack.bounds).toEqual(bounds);
     expect(routePack.whole).toBe(true);
-    expect(routePack.points).toEqual(route);
+    expect(routePack.points!.slice(0, 2)).toEqual(route);
+    expect(routePack.points).toContainEqual({ lat: 10.2, lon: -180 });
+    expect(routePack.points!.every(point => Math.abs(point.lon) >= 179.6 && Math.abs(point.lon) <= 180)).toBe(true);
     const routeCache = routeCaches.stores.get(buildCache(A))!;
     for (const { block, day } of expectedReads) {
       expect(routeCache.has(`${root}/route-pack?block=${block[0]},${block[1]}&day=${day}&version=2`)).toBe(true);

@@ -124,6 +124,35 @@ describe('the service worker', () => {
     answer = () => Response.json({ off: true });
     expect(await isRegistered()).toBe(false);
   });
+  it('trusts only the current controller’s answer about the v2 shell', async () => {
+    const worker = () => ({ postMessage: vi.fn() });
+    const serviceWorker = Object.assign(new EventTarget(), { controller: worker() });
+    vi.stubGlobal('navigator', { ...navigator, serviceWorker });
+    const { host } = await freshly<typeof import('../src/shell/offline.ts')>('../src/shell/offline.ts');
+    const replace = () => {
+      serviceWorker.controller = worker();
+      serviceWorker.dispatchEvent(new Event('controllerchange'));
+    };
+    const reply = () => serviceWorker.controller.postMessage.mock.calls[0]![1][0] as MessagePort;
+    serviceWorker.controller.postMessage.mockImplementationOnce(() => {
+      throw new DOMException('Redundant', 'InvalidStateError');
+    });
+    host.watchServing(() => {});
+    expect(host.serving()).toBe(false);
+    replace();
+    const late = reply();
+    replace();
+    late.postMessage(true);
+    await pass(50);
+    expect(host.serving()).toBe(false);
+    reply().postMessage(true);
+    await vi.waitFor(() => expect(host.serving()).toBe(true));
+    replace();
+    expect(host.serving()).toBe(false);
+    host.watchServing(null);
+    replace();
+    expect(serviceWorker.controller.postMessage).not.toHaveBeenCalled();
+  });
   it('runs the update and reload lifecycle on /v2/', async () => {
     happyDOM.setURL('https://windmark.test/v2/');
     const { keepWorker, isTold, change } = await page('old');

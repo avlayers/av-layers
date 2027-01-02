@@ -1,6 +1,6 @@
-import { lonNear, withinGeographicBounds, type GeographicBounds } from '@av/contracts/geometry';
-import { airspaceIndexUrl, estimateAssetBytes, type AssetEstimateOptions } from './assets';
-import { launchPack, ROUTE_PACK, routePackBounds } from './ids';
+import { withinGeographicBounds, type GeographicBounds } from '@av/contracts/geometry';
+import { airspaceIndexUrl, estimateAssetBytes, parseAirspaceIndex, type AssetEstimateOptions } from './assets';
+import { detailArea, launchArea, launchPack, ROUTE_PACK, routePackBounds, pointsInBounds, type SavedPack } from './ids';
 import { downloadPoints } from './points';
 import { finishPointRepair, heldFrames, MAX_EXTRA_POINTS, servedRuns, withPointCoverage, type ListedPack } from './inventory';
 import { createPack, deletePack, syncLaunchPack, syncPack, type PackDownloadDeps } from './download';
@@ -56,26 +56,13 @@ export interface SavedPlaces {
   readonly route: readonly PackPoint[] | null;
 }
 
-/** Half the side of a saved launch's pack, and of the area inside it that holds full wind detail, in degrees of latitude. */
-const LAUNCH_HALF = 0.25, DETAIL_HALF = 0.06;
 /** Saved launches that get a pack, the last saved first: eight launch packs stay near the basemap host's limit for one download (assets.ts). */
 const MAX_LAUNCH_PACKS = 8;
-/** At most this many unique route turnpoints join a route pack's point forecasts, so long routes stay within storage quota. */
-const MAX_ROUTE_POINTS = 12;
 /** Whether the pack follows something saved, so it is not the pilot's to delete here. */
 export const followsSaved = (pack: Pick<Pack, 'id'>): boolean => pack.id === ROUTE_PACK || pack.id.startsWith('site:');
 
-const around = (lat: number, lon: number, half: number): GeographicBounds => {
-  const wide = half / Math.max(0.2, Math.cos(lat * Math.PI / 180));
-  return [lonNear(lon - wide, 0), Math.max(-85, lat - half), lonNear(lon + wide, 0), Math.min(85, lat + half)];
-};
-
-type SavedPack = Pick<Pack, 'id' | 'name' | 'bounds' | 'detail' | 'line'>;
-
 /** Whether a saved launch can have an area: the map ends before the poles. */
 export const inRange = (site: PackPoint): boolean => Math.abs(site.lat) < 84;
-const launchArea = (launch: SavedPlaces['launches'][number]): SavedPack =>
-  ({ id: launchPack(launch), name: launch.name, bounds: around(launch.lat, launch.lon, LAUNCH_HALF), detail: [around(launch.lat, launch.lon, DETAIL_HALF)] });
 
 /** Up to `MAX_LAUNCH_PACKS` recent saves and a route when `routePackBounds` can cover it. */
 function savedPacks(launches: SavedPlaces['launches'], route: SavedPlaces['route']): SavedPack[] {
@@ -83,43 +70,9 @@ function savedPacks(launches: SavedPlaces['launches'], route: SavedPlaces['route
   const bounds = route ? routePackBounds(route) : null;
   if (bounds && route) {
     const line = route.map(({ lat, lon }) => ({ lat, lon }));
-    packs.push({ id: ROUTE_PACK, name: 'Route', bounds, detail: line.map(point => around(point.lat, point.lon, DETAIL_HALF)), line });
+    packs.push({ id: ROUTE_PACK, name: 'Route', bounds, detail: line.map(detailArea), line });
   }
   return packs;
-}
-
-function pointsInBounds(bounds: GeographicBounds, launches: readonly PackPoint[], line?: readonly PackPoint[]): PackPoint[] {
-  const seen = new Set<string>(), points: PackPoint[] = [];
-  const add = ({ lat, lon }: PackPoint, target: PackPoint[] = points): boolean => {
-    const key = pointKey({ lat, lon });
-    if (seen.has(key)) return false;
-    seen.add(key);
-    target.push({ lat, lon });
-    return true;
-  };
-  for (const point of launches) if (withinGeographicBounds(point.lat, point.lon, bounds)) add(point);
-  const candidates: PackPoint[] = [];
-  for (const point of line ?? []) if (withinGeographicBounds(point.lat, point.lon, bounds)) add(point, candidates);
-  return points.concat(routePoints(candidates));
-}
-
-/** Keep the stride except where it would skip the end of a leg at the edge of the route. */
-function routePoints(line: PackPoint[]): PackPoint[] {
-  if (line.length <= MAX_ROUTE_POINTS) return line;
-  const last = line.length - 1, pinned = new Set([0, last]);
-  for (const values of [line.map(p => p.lat), line.map(p => lonNear(p.lon, line[0]!.lon))]) {
-    pinned.add(values.indexOf(Math.min(...values)));
-    pinned.add(values.indexOf(Math.max(...values)));
-  }
-  const chosen = new Set(Array.from({ length: MAX_ROUTE_POINTS }, (_, i) => Math.round(i * last / (MAX_ROUTE_POINTS - 1))));
-  for (const pin of pinned) {
-    if (chosen.has(pin)) continue;
-    let nearest = Infinity;
-    for (const i of chosen) if (!pinned.has(i) && Math.abs(i - pin) < Math.abs(nearest - pin)) nearest = i;
-    chosen.delete(nearest);
-    chosen.add(pin);
-  }
-  return line.filter((_, i) => chosen.has(i));
 }
 
 export interface Packs {
@@ -167,14 +120,14 @@ const PAUSED_KEY = 'av.packs.paused';
 
 /** The device's packs: the list, and the one download that runs at a time. */
 function areaSession(env: Environment) {
-  const base = baseSession(env, room);
+  const base = baseSession(env, { room, coverage: withPointCoverage });
   const { state, subscribe, open, paused, unpause, patch, list, requestPersistence, worker, serial, syncOne, switchedOff, broadcast, activeAbort, enqueue } = base;
   let measured = 0, wanted: SavedPlan | undefined;
   /** Bytes stored, the browser's limit, and persistence status; Safari before 17 has no estimate. */
   async function room(): Promise<StorageUsage> {
     const [{ usage = null, quota = null }, persisted] = await Promise.all([
-      env.storage?.estimate?.().catch(() => ({} as StorageEstimate)) ?? Promise.resolve({} as StorageEstimate),
-      env.storage?.persisted ? env.storage.persisted().then(Boolean, () => null) : null
+      env.storage?.estimate?.().catch(() => ({} as StorageEstimate)) ?? ({} as StorageEstimate),
+      env.storage?.persisted?.().catch(() => null)
     ]);
     measured = (env.now ?? Date.now)();
     return { usage, quota, persisted: persisted ?? state().persisted };
@@ -241,18 +194,12 @@ function areaSession(env: Environment) {
     const names = await env.caches.keys().catch(() => [] as string[]);
     if (!names.includes(ASSET_CACHE)) return {};
     const cache = await env.caches.open(ASSET_CACHE);
-    const keys = await cache.keys();
-    const cached = new Set(keys.map(({ url }) => assetKey(url)));
-    const tileJson = await (await cache.match(VECTOR_TILEJSON_URL))?.json().catch(() => undefined) as { tiles?: string[] } | undefined;
-    const indexUrl = airspaceIndexUrl(env);
-    const airspaceRaw = indexUrl ? await (await cache.match(assetKey(indexUrl)))?.json().catch(() => undefined) : undefined;
-    const airspaceTiles = Array.isArray(airspaceRaw) && airspaceRaw.every(item => typeof item === 'number' && Number.isInteger(item))
-      ? new Set<number>(airspaceRaw)
-      : undefined;
+    const json = async (url: string | null) => url && (await cache.match(url))?.json().catch(() => undefined);
+    const tiles = await json(VECTOR_TILEJSON_URL) as { tiles?: string[] } | undefined;
     return {
-      cached,
-      vectorTemplate: tileJson?.tiles?.[0],
-      ...(airspaceTiles ? { airspaceTiles } : {})
+      cached: new Set((await cache.keys()).map(({ url }) => assetKey(url))),
+      vectorTemplate: tiles?.tiles?.[0],
+      airspaceTiles: parseAirspaceIndex(await json(airspaceIndexUrl(env)))
     };
   }
   const areas: AreaPacks = {
@@ -297,23 +244,11 @@ function areaSession(env: Environment) {
     async estimate(area, signal, saved) {
       const target = 'bounds' in area ? area : { bounds: area };
       const points = target.points ?? (saved ? pointsInBounds(target.bounds, [...saved.launches, ...saved.recent], target.line) : []);
-      const [assetOptions, forecast] = await Promise.all([
+      const [assets, { weather, headroom, builds, routeDays }] = await Promise.all([
         cachedAssets(),
-        estimate({
-          bounds: target.bounds,
-          detail: target.detail ?? [],
-          ...(target.line ? { line: target.line } : {}),
-          ...(points.length ? { points } : {})
-        }, signal)
+        estimate({ ...target, detail: target.detail ?? [], points }, signal)
       ]);
-      return {
-        map: estimateAssetBytes(target.bounds, env, assetOptions),
-        weather: forecast.weather,
-        headroom: forecast.headroom,
-        points,
-        builds: forecast.builds,
-        ...(forecast.routeDays ? { routeDays: forecast.routeDays } : {})
-      };
+      return { map: estimateAssetBytes(target.bounds, env, assets), weather, headroom, points, builds, routeDays };
     }
   };
   return { areas, base, broadcast, room };
@@ -467,7 +402,12 @@ function savedPlan(saved: SavedPlaces, airspaceTag: string) {
     const next = stored.filter(pack => !followsSaved(pack) || wanted.has(pack.id) || reserve.has(pack.id)).map(pack => {
       const area = wanted.get(pack.id);
       // A pack that moved keeps serving what it holds (`covered`); the next sync fills the new area and drops that box.
-      return area && JSON.stringify([pack.bounds, pack.detail, pack.line]) !== JSON.stringify([area.bounds, area.detail, area.line]) ? { ...pack, ...area, moved: true, whole: false, map: false, covered: pack.covered ?? pack.bounds } : area ? { ...pack, name: area.name } : pack;
+      if (!area) return pack;
+      if (JSON.stringify([pack.bounds, pack.detail, pack.line]) === JSON.stringify([area.bounds, area.detail, area.line])) return { ...pack, name: area.name };
+      return {
+        ...pack, ...area, builds: pack.builds.map(b => ({ ...b, previous: pack.covered && b.previous !== true ? 'unknown' as const : true })), moved: true, whole: false, map: false,
+        covered: pack.covered ?? pack.bounds, coveredLine: pack.covered ? pack.coveredLine : pack.line
+      };
     });
     for (const area of wanted.values()) if (!stored.some(pack => pack.id === area.id)) next.push({ ...area, points: [], createdAt: now, builds: [], whole: false, map: false });
     let changed = false, removed = false;
@@ -494,7 +434,7 @@ function savedPlan(saved: SavedPlaces, airspaceTag: string) {
 type SavedPlan = ReturnType<typeof savedPlan>;
 type StorageUsage = Pick<PacksState, 'usage' | 'quota' | 'persisted'>;
 
-function baseSession(env: Environment, room?: () => Promise<StorageUsage>) {
+function baseSession(env: Environment, area?: { room: () => Promise<StorageUsage>; coverage: typeof withPointCoverage }) {
   let current: PacksState = { packs: [], active: null, pass: null, busy: false, failed: null, usage: null, quota: null, persisted: null };
   const listeners: ((state: PacksState) => void)[] = [], state = () => current;
   const subscribe = (listener: (state: PacksState) => void) => { listeners.push(listener); };
@@ -521,10 +461,11 @@ function baseSession(env: Environment, room?: () => Promise<StorageUsage>) {
   async function list(): Promise<void> {
     const db = await open();
     const stored = await readPacks(db);
-    const packs = await withPointCoverage(db.transaction('points').store, stored, (env.now ?? Date.now)());
+    // A standalone launch checks its own point directly, without indexing the device’s other areas.
+    const packs = area ? await area.coverage(db.transaction('points').store, stored, (env.now ?? Date.now)()) : stored;
     env.settings.write(PACKS_KEY, packs.length ? '1' : null);
     patch({ packs: packs.toSorted((a, b) => b.createdAt - a.createdAt) });
-    if (room) patch(await room());
+    if (area) patch(await area.room());
   }
   /** Asks the browser for persistent storage and records whether it granted it. */
   async function requestPersistence(): Promise<void> {

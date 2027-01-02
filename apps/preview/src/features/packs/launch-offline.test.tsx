@@ -3,7 +3,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Signal } from '@preact/signals';
 import { Window } from 'happy-dom';
 import type { Site } from '../sites/site-catalog';
-import type { Pack } from '@av/packs/store';
+import { SITE_TILES } from '@av/client/site-version';
+import { markPoint, withPackStore, type Pack } from '@av/packs/store';
+import { AIRSPACE_TAG } from '../airspace/airspace-release';
 import type { PacksState } from '@av/packs/session';
 import { KEEP_TEXT } from './ios-keep';
 
@@ -43,6 +45,7 @@ describe('LaunchDownload iOS Safari tab keep warning', () => {
     standalone?: boolean;
     hasPacks?: boolean;
     initialPacks?: readonly Pack[];
+    buildId?: string;
     starred?: boolean;
     syncPolicy?: 'manual' | 'wifi' | 'any';
     launchImpl?: (state: Signal<PacksState>, stored: Map<string, string>) => Promise<void>;
@@ -103,11 +106,37 @@ describe('LaunchDownload iOS Safari tab keep warning', () => {
     const el = dom.document.createElement('div');
     dom.document.body.append(el);
     host = el as unknown as HTMLElement;
-    render(<LaunchDownload site={SITE} slug="interlaken" api="https://api.test" starred={options.starred ?? false} />, host);
+    render(<LaunchDownload site={SITE} slug="interlaken" api="https://api.test" starred={options.starred ?? false} buildId={options.buildId} />, host);
     unmount = () => { if (host) render(null, host); };
     await vi.advanceTimersByTimeAsync(100);
     return { host, state, launch, stored, dispose };
   }
+
+  it('keeps Retry available for an incomplete area with a stored Windgram and launch shell', async () => {
+    const buildId = 'gfs';
+    await withPackStore(db => markPoint(db, buildId, SITE));
+    vi.useFakeTimers();
+    const { host, state } = await mount({ buildId });
+    const key = '/launch.js';
+    dom!.document.head.innerHTML = `<meta name="launch-assets" content="${key}">`;
+    Object.assign(navigator.serviceWorker, { controller: {} });
+    vi.stubGlobal('caches', { open: async () => ({
+      match: async () => new Response(key),
+      keys: async () => [{ url: new URL(key, 'https://app.test').href }]
+    }) });
+    const launch: Pack = {
+      ...SAMPLE_PACK, siteVersion: SITE_TILES.version, airspaceTag: AIRSPACE_TAG,
+      launch: { site: SITE, slug: 'interlaken', version: SITE_TILES.version },
+      builds: [{ model: 'gfs', buildId, cycle: new Date().toISOString(), throughMs: Date.now() + 3600000, held: true, verified: true }]
+    };
+    const button = host.querySelector<HTMLButtonElement>('button.launch-btn')!;
+    for (const whole of [true, false]) {
+      state.value = { ...state.value, packs: [{ ...launch, whole, map: whole }], failed: whole ? null : 'network' };
+      await vi.advanceTimersByTimeAsync(100);
+      await vi.waitFor(() => expect(button.textContent).toBe(whole ? 'Offline ✓' : 'Retry'));
+      expect(button.disabled).toBe(whole);
+    }
+  });
 
   it('releases the one mounted pack session on unmount', async () => {
     vi.useFakeTimers();

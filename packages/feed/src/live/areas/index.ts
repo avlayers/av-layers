@@ -100,7 +100,9 @@ function areaOf(pack: ListedPack, m: Moment): SavedArea {
   const status = statusIn(pack, m);
   const held = pack.builds.filter(build => build.held);
   const days = pack.line ? packRouteDays(pack, at, served) : undefined;
-  const line = pack.line?.map(({ lat, lon }): Pos => xy(lat, lon));
+  const project = ({ lat, lon }: { lat: number; lon: number }): Pos => xy(lat, lon);
+  const line = pack.line?.map(project);
+  const previous = pack.coveredLine?.map(project);
   return {
     id: pack.id,
     name: pack.name,
@@ -109,7 +111,9 @@ function areaOf(pack: ListedPack, m: Moment): SavedArea {
     progress: status === 'active' ? m.progress : null,
     heldFor(model) {
       const box = serving ? packCoverage(pack, served, at, model) : null;
-      return box && { box: boxOf(box) };
+      if (!box) return null;
+      const bounds = { box: boxOf(box) };
+      return box === pack.covered ? { ...bounds, previous: previous ? { line: previous } : bounds } : bounds;
     },
     made: packAsOf(pack),
     until: held.length ? Math.max(...held.map(keptUntil)) : null,

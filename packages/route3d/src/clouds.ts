@@ -3,6 +3,10 @@ import type { CloudsEffect } from '@takram/three-clouds';
 import type { EffectComposer } from 'postprocessing';
 import * as THREE from 'three';
 
+/** Let the terrain show through nearby cloud. Distant clouds and their shadows keep the forecast density. */
+const CLOUD_FADE_M = 1000;
+const IN_CLOUD_SHARE = 0.3;
+
 /** Submit the four fullscreen programs while the atmosphere prepares. The first draw still checks the shaders. */
 export function linkClouds(
   renderer: THREE.WebGLRenderer,
@@ -38,8 +42,18 @@ export function connectClouds(
   renderer: THREE.WebGLRenderer,
   composer: Pick<EffectComposer, 'inputBuffer'>,
   clouds: CloudsEffect,
-  aerial: AerialPerspectiveEffect
+  aerial: AerialPerspectiveEffect,
+  softenCloud: { value: boolean }
 ): () => void {
+  // The hit includes everything behind it. Never thin it at launch or when fog (fourth channel) is present.
+  const material = clouds.cloudsPass.currentMaterial;
+  Object.assign(material.uniforms, { softenCloud });
+  material.fragmentShader = 'uniform bool softenCloud;\n' + material.fragmentShader.replace(
+    'applyAerialPerspective(cameraPosition, frontPosition, shadowLength, color);',
+    `$&
+      if (softenCloud && densityScales.w == 0.0)
+        color *= mix(${IN_CLOUD_SHARE}, 1.0, smoothstep(0.0, ${CLOUD_FADE_M}.0, frontDepth));`
+  );
   const sync = () => {
     aerial.overlay = clouds.atmosphereOverlay;
     aerial.shadow = clouds.atmosphereShadow;

@@ -439,6 +439,7 @@ try {
   await checkWayBack('a reload', page => reloadUntil(page, V1));
   await checkAreas({
     baseUrl,
+    doubleTapMs: DOUBLE_TAP_MS,
     place: PLACE,
     v1: V1,
     v2: V2,

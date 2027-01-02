@@ -4,20 +4,20 @@ import { asSlider } from '@av/sky/svg';
 import type { Command } from '@av/state';
 import type { IconSize, MarkSize } from '@av/tokens';
 import type { IconRef } from '@av/tokens/icons';
-import { iconSvg, markSvg, type IconLook, type MarkKind, type MarkLook } from './signs.ts';
+import { iconParts, markParts, type IconLook, type MarkKind, type MarkLook } from './signs.ts';
 import { Svg } from './svg.tsx';
 
 interface IconProps extends IconLook {
   readonly id: IconRef;
   readonly size?: IconSize;
 }
-export const Icon = ({ id, size, ...look }: IconProps) => <Svg of={iconSvg(id, size, look)} />;
+export const Icon = ({ id, size, ...look }: IconProps) => <Svg of={iconParts(id, size, look)} />;
 interface MarkProps extends MarkLook {
   readonly kind: MarkKind;
   readonly size?: MarkSize;
   readonly label?: string;
 }
-export const Mark = ({ kind, size, label, ...look }: MarkProps) => <Svg of={markSvg(kind, size, look, label)} />;
+export const Mark = ({ kind, size, label, ...look }: MarkProps) => <Svg of={markParts(kind, size, look, label)} />;
 
 interface Act {
   readonly act: Command;

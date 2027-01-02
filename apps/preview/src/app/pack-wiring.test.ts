@@ -237,7 +237,7 @@ describe('createPackWiring startup gating', () => {
     const packs = createPacks({ api: 'https://api.test', origin: 'https://app.test', airspaceTag: AIRSPACE_TAG, settings: NO_SETTINGS, caches, fetch });
     const local = () => packs.retitle({ launches: saved, recent: [], route: null });
     env.retitle.mockImplementation(local);
-    const build = { model: 'gfs', buildId: 'held', cycle: new Date().toISOString(), throughMs: Date.now() + 86_400_000, held: true };
+    const build = { model: 'gfs', buildId: 'held', cycle: new Date().toISOString(), throughMs: Date.now() + 86_400_000, held: true, verified: true };
     const oldest = saved.at(-1)!;
     try {
       await local();

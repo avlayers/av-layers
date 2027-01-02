@@ -282,7 +282,7 @@ export function createLiveFeed(opts: LiveOptions): LiveFeed {
     clock: clockOf,
     runs: runs.over,
     ...weeks,
-    along: createAlong({ weeks, runs, packs: createPacks(api, requests), clockOf }),
+    along: createAlong({ weeks, runs, packs: createPacks(api, requests), clockOf, isOnline: network.isOnline }),
     cut: (from, to, ms, choice) =>
       sectionBetween({ requests, runs, clockOf, server: server.source }, from, to, ms, choice),
     launches: places.launches,

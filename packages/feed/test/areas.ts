@@ -13,6 +13,7 @@ const build = (model: string, more: Partial<PackBuild> = {}): PackBuild => ({
   cycle: '2027-01-01T06:00:00Z',
   throughMs: NOW + 48 * HOUR,
   held: true,
+  verified: true,
   heldAt: NOW - HOUR,
   ...more
 });

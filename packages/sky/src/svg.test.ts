@@ -1,5 +1,16 @@
 import { expect, it } from 'vitest';
-import { drawing, escapeText, gradient, path, placed, plainText, rect, words } from './svg.ts';
+import {
+  drawing,
+  drawingParts,
+  drawingText,
+  escapeText,
+  gradient,
+  path,
+  placed,
+  plainText,
+  rect,
+  words
+} from './svg.ts';
 
 it('writes numbers as custom properties and words as data attributes', () => {
   expect(path('wave', 'M0 0', { strength: 0.12345, verdict: 'care', soft: true, live: false, note: null })).toBe(
@@ -35,4 +46,32 @@ it('keeps classes, paths, keys and local references inside their attributes', ()
   expect(gradient('a)&"b', [[text, 0]])).toContain('id="a)&amp;&quot;b"');
   const inside = drawing('', { width: 5, height: 5 }, art);
   expect(drawing('', { width: 10, height: 10, label: text }, inside)).toContain(`aria-label="${safe}">${inside}</svg>`);
+});
+it('writes the root of a drawing from its parts as drawing() writes it', () => {
+  const label = 'A"><b> &amp;';
+  const sheet = { x: 1.5, y: 2, width: 10, height: 9, view: [0, 0, 5, 5] as const, label };
+  const data = { n: 1, on: true, off: false, v: 'a&b', fill: 'g' };
+  const parts = drawingParts('c', sheet, '<g/>', data);
+  expect(Object.keys(parts.attributes)).toEqual([
+    'class',
+    'data-on',
+    'data-v',
+    'fill',
+    'style',
+    'x',
+    'y',
+    'viewBox',
+    'width',
+    'height',
+    'role',
+    'aria-label'
+  ]);
+  expect(parts.attributes['aria-label']).toBe(label);
+  expect(drawingText(parts)).toBe(drawing('c', sheet, '<g/>', data));
+  expect(drawing('c', sheet, '<g/>', data)).toBe(
+    '<svg class="c" data-on="" data-v="a&amp;b" fill="url(#g)" style="--n:1;" x="1.5" y="2" viewBox="0 0 5 5" width="10" height="9" role="img" aria-label="A&quot;&gt;&lt;b&gt; &amp;amp;"><g/></svg>'
+  );
+  expect(drawing('', { width: 4, height: 4 }, '')).toBe(
+    '<svg viewBox="0 0 4 4" width="4" height="4" aria-hidden="true"></svg>'
+  );
 });

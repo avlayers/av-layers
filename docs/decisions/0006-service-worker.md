@@ -35,7 +35,10 @@ patched `minimatch` override.
 - Shell and hashed assets serve precache-first (falling back to network on a
   miss) so each worker serves `index.html` matched to its hashed chunks.
 - While v1 is in front, v2's page and chunks stay out of the precache. The
-  worker caches them on the first visit to `/v2/`, which then opens offline.
+  worker caches them on the first visit to `/v2/`. Before v2 marks an area
+  ready, its controller checks the installed shell against the file list.
+  A save or retry also repairs missing files. For a shared file with an
+  unchanging URL, the bytes must match the installed revision.
 - The app checks registration after the first forecast, and a pack download
   registers it at once. A browser tab without a pack skips a first install
   unless the browser reports a Wi-Fi link without Save-Data or 2G (the packs'
