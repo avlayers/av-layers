@@ -2,7 +2,7 @@
 import { expect, it, vi } from 'vitest';
 import { ready, type Feed } from '@av/feed';
 import { Flow } from '@av/map';
-import { S } from '@av/state/testing';
+import { invalidate, S } from '@av/state/testing';
 import { mapStage } from '../src/map/stage.ts';
 import { changed, FROM, NOON, open, pass, settle, use } from './app.ts';
 import { inkOn } from './pens.ts';
@@ -32,6 +32,25 @@ it.each([false, true])('restores the sheet emptied when the land arrives (still:
   expect(inkOn(canvas).some(({ kind }) => kind === 'stroke')).toBe(true);
   S.map.wind = false;
   await settle();
+});
+
+it.each([false, true])('refreshes the trail grid only when the wind changes (still: %s)', async still => {
+  const eastward = (east: number) => ready({ at: () => [east, 0] as const, from: FROM });
+  let field = eastward(5);
+  use(changed({ wind: () => field }));
+  await open();
+  S.still = still;
+  Object.assign(S.map, { wind: true, flow: true, marks: false, launches: false });
+  await settle();
+  const set = vi.spyOn(Flow.prototype, 'setGrid');
+  invalidate();
+  await settle();
+  expect(set).not.toHaveBeenCalled();
+  field = eastward(7);
+  invalidate();
+  await settle();
+  expect(set).toHaveBeenCalledTimes(1);
+  expect(set.mock.calls[0]![0].u[0]).toBe(7);
 });
 
 it('shows moving trails at each new zoom without a pan', async () => {

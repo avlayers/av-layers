@@ -1068,13 +1068,13 @@ it.each([200, 400, 404])('packs only uncached height spans and reuses each chunk
   fetcher.mockClear();
   await source.loadHeights([500, 20, 250, 100, 100], new AbortController().signal);
   expect(fetcher.mock.calls[0]![0]).toContain('/pack?spans=overview-2:1-2,overview-2:4');
-  expect(fetcher).toHaveBeenCalledTimes(status === 200 ? 1 : 4);
+  expect(fetcher).toHaveBeenCalledTimes(status === 200 ? 1 : 3);
   expect(source.field(500).sample(0.5, 0)).toMatchObject({ status: STATUS_VALID, u: 4 });
   expect(source.sample(0.5, 0, 20)).toEqual({ status: 'valid', u: 1, v: -1 });
   source.trimHeights('surface');
   await source.loadHeight(100);
   expect(source.sample(0.5, 0, 100)).toEqual({ status: 'valid', u: 2, v: -2 });
-  expect(fetcher).toHaveBeenCalledTimes(status === 200 ? 1 : 4);
+  expect(fetcher).toHaveBeenCalledTimes(status === 200 ? 1 : 3);
   expect(cache.spansUnsupported).toBe(false);
 });
 
@@ -2324,7 +2324,7 @@ it('frees unissued foreground wind claims on demotion so a new selected request 
   expect(budget.used).toBe(0);
 });
 
-it.each(['release', 'promote'] as const)('parks unissued background lanes and resumes the same load on %s', async action => {
+it.each(['release', 'promote', 'select'] as const)('parks unissued background lanes and resumes the same load on %s', async action => {
   const pinned = build(), frame = pinned.manifest.frames[0].id, MiB = 1024 * 1024;
   const budget = createPreparationBudget(2 * MiB, { foregroundReserveBytes: MiB });
   const cache = budgetCache(budget);
@@ -2333,14 +2333,17 @@ it.each(['release', 'promote'] as const)('parks unissued background lanes and re
   const fetcher = vi.fn<typeof fetch>(async url => reply(String(url).includes('/wind/') ? wind : fine));
   const scheduler = createForecastRequestScheduler({ budget, fetchImpl: fetcher });
   const subscriptions = vi.spyOn(budget, 'onRelease');
-  const source = src({ cache, budget, priority: 'background', request: spec => scheduler.request(spec), coalesceSpans: false });
+  let select: () => void;
+  const source = src({ cache, budget, priority: 'background', onPromote: wake => { select = wake; }, request: spec => scheduler.request(spec), coalesceSpans: false });
   const pending = source.load({ build: pinned, frame, bounds });
   const outcome = Promise.allSettled([pending]);
   try {
     await waitFor(() => expect(subscriptions).toHaveBeenCalledTimes(2));
     expect(cache.allocatedBytes).toBe(WIND_FRAME_LIMIT);
     expect(fetcher).not.toHaveBeenCalled();
-    if (action === 'release') pressure.release(); else source.promote();
+    if (action === 'release') pressure.release();
+    else if (action === 'select') select!();
+    else source.promote();
     expect(await pending).toBe('ready');
     expect(fetcher).toHaveBeenCalledTimes(2);
   } finally { pressure.release(); source.dispose(); scheduler.dispose(); await outcome; cache.clear(); }
@@ -2963,6 +2966,45 @@ it('samples constant-MSL detail wind, masks below-DEM terrain as no-lift, expose
   source.trimHeights(1000, undefined, 'msl');
   expect(source.hasPrepared(1000, 8, 'msl')).toBe(true);
   expect(source.hasPrepared(1000, 8, 'agl')).toBe(false);
+});
+
+it.each(['shared', 'device', 'per-frame', 'missing', 'other-build'])('uses only compatible overview terrain across hours (%s)', async scope => {
+  const pinned = build(), [first, next] = pinned.manifest.frames, cache = new WindDataCache();
+  pinned.manifest.mapData = { sha256: 'c'.repeat(64), bytes: 1024 };
+  const grid = pinned.manifest.surfaces[0].grid;
+  const metadata = JSON.parse(descriptor(first.id));
+  metadata.overview = overviewLevels(grid, [2]);
+  metadata.fields = [{
+    layer: OVERVIEW_TERRAIN_FIELD, scale: 1, offset: OVERVIEW_TERRAIN_ENCODING.offset,
+    levels: [{ stride: 1 }], shards: [{ ...shard, count: 1, bytes: FIELD_CHUNK_BYTES }]
+  }];
+  const paths: string[] = [];
+  const fetchImpl = fakeFetch(path => {
+    if (path.endsWith('/data-layout')) return scope === 'per-frame'
+      ? new Response(null, { status: 404 }) : jsonResponse(JSON.stringify(windFrameLayout(metadata)));
+    const initial = path.includes('/data/' + first.id + '/');
+    if (path.includes('/overview-')) return overviewReply(path, grid, () => scratchTile(() => [initial ? 1 : 2, 0]));
+    if (!path.includes(OVERVIEW_TERRAIN_FIELD)) return jsonResponse({ ...metadata, frame: path.split('/').at(-1) });
+    paths.push(path);
+    if (scope === 'missing' && initial) return new Response(null, { status: 404 });
+    const data = new Uint8Array(FIELD_CHUNK_BYTES), view = new DataView(data.buffer);
+    for (let i = 0; i < data.length; i += FIELD_CELL_BYTES) view.setUint16(i, OVERVIEW_TERRAIN_ENCODING.offset + (initial ? 100 : 200), true);
+    return reply(toBytePlanes(data, FIELD_CELL_BYTES));
+  });
+  for (const { id } of [first, next]) {
+    if (scope === 'other-build' && id === next.id) pinned.manifest.buildId += '-next';
+    const source = src({ cache, priority: 'background', fetchImpl, coalesceSpans: true, packRows: true });
+    expect(await source.load({ build: { ...pinned, fromDevice: scope === 'device' }, frame: id, bounds, overview: true })).toBe('ready');
+    expect(source.sample(0, 0, 'surface')).toMatchObject({ u: id === first.id ? 1 : 2 });
+    if (scope === 'missing' && id === first.id) await expect(source.warmTerrain()).rejects.toThrow('Numeric chunk missing');
+    else {
+      await source.warmTerrain();
+      expect(source.groundAt(0, 0)).toBe(id === first.id || scope === 'shared' ? 100 : 200);
+    }
+    source.dispose();
+  }
+  const requested = scope === 'shared' ? [first] : [first, next];
+  expect(paths.map(path => new URL(path).pathname.split('/').at(-3))).toEqual(requested.map(frame => frame.id));
 });
 
 it('loads and prepares 24-mode MSL overview wind directly, warms overview terrain, and releases its lease on trim', async () => {

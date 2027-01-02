@@ -57,6 +57,20 @@ it('loads behind the screen, without its pause, draws only whole answers, and ke
   expect(told).toHaveBeenCalledTimes(1);
   expect(requests.ahead(() => requests.read('field', 'h1', load), 1)).toEqual(ready(5));
 });
+it('repeats the selected hour on a new run when a neighbour shares its profile batch', async () => {
+  const visible = vi.fn();
+  const neighbour = vi.fn();
+  const read = (repeat: () => void) => requests.read('cell-hour', 'f10,f11,f12', async () => 1, { repeat });
+  draw(() => {
+    read(visible);
+    requests.ahead(() => read(neighbour), 1, true);
+  });
+  await settle();
+  expect(await requests.prefetch(repeat => repeat())).toBe(true);
+  expect(visible).toHaveBeenCalledOnce();
+  expect(neighbour).not.toHaveBeenCalled();
+});
+
 it('keeps the next hour loading when Play stops and only look-ahead reads it', async () => {
   const { calls, load } = byHand();
   const read = () => requests.read('wind', 'next', load);
@@ -292,14 +306,38 @@ it('does not start a failed answer again, and the screen starts it at once', asy
   await settle();
   expect(calls.map(({ isVisible }) => isVisible)).toEqual([false, true]);
 });
-it('starts a load again in front once the screen needs it', async () => {
+it('promotes the same in-flight answer and keeps cancellation with the new owner', async () => {
   const { calls, load } = byHand();
-  requests.ahead(() => requests.read('field', 'h1', load), 1);
+  const next = () => requests.read('field', 'h1', load);
+  requests.ahead(next, 1);
   await settle();
-  draw(() => requests.read('field', 'h1', load));
+  now = 20;
+  draw(next);
+  requests.ahead(() => null, 2);
   await settle();
-  expect(calls.map(({ signal, isVisible }) => [signal.aborted, isVisible])).toEqual([
-    [true, false],
-    [false, true]
-  ]);
+  expect(calls).toHaveLength(1);
+  expect(calls[0]!.signal.aborted).toBe(false);
+  calls[0]!.done(7);
+  await settle();
+  expect(draw(next)).toEqual(ready(7));
+});
+
+it('treats a failure after promotion as a failed visible read', async () => {
+  const { calls, load } = byHand();
+  const next = () => requests.read('field', 'h1', load);
+  requests.ahead(next, 1);
+  await settle();
+  now = 20;
+  draw(next);
+  calls[0]!.fail();
+  await settle();
+  expect(draw(next).state).toBe('blank');
+  expect(calls).toHaveLength(1);
+  now += 2000;
+  draw(next);
+  await settle();
+  expect(calls[1]!.isVisible).toBe(true);
+  now++;
+  draw(() => null);
+  expect(calls[1]!.signal.aborted).toBe(true);
 });

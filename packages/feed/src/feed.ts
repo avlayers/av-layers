@@ -194,6 +194,8 @@ export const WIND_TOP = { sea: 5500, ground: 4000 } as const;
 export const windHeight = (kind: keyof typeof WIND_TOP, metres: number): WindHeight | null =>
   metres > 0 && metres <= WIND_TOP[kind] ? { kind, metres } : null;
 export interface WindField extends FromRun {
+  /** Epoch ms at which the live sampler and any cached vectors stop being usable. */
+  readonly expiresAtMs?: number;
   /** m/s to the east and to the north. Null below the ground, undefined where the model has no value. */
   at(x: number, y: number): readonly [number, number] | null | undefined;
   /** At heights above the sea: the wind at a place has a value above this height, m; null where the ground is not known or too high. */
@@ -275,7 +277,7 @@ export interface Feed {
    * Reads answers ahead of the screen, for `pass` of loading ahead: after what the screen needs, in the memory that is left, and without
    * waiting after a failure. They are kept during the pass and for 30 s after it.
    */
-  ahead<T>(read: () => T, pass: number): T;
+  ahead<T>(read: () => T, pass: number, batchHours?: boolean): T;
   /** Complete answers read ahead that were removed since: all of them, and those removed to make room for the screen. */
   readonly aheadLost: { readonly any: number; readonly room: number };
   /** Forgets failed requests, so they are sent again. */

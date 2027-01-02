@@ -124,6 +124,7 @@ export {
   hourIndex,
   isOnBar,
   nearestHour,
+  nextHour,
   setDayHours
 } from './time.ts';
 export { MIN_CHANGE } from './trend.ts';

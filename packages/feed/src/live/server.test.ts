@@ -35,35 +35,41 @@ it('distinguishes a pending launch file from a missing tile and rejects an overs
 });
 
 const PARTS = 60;
-it('loads all parts of the map in the end, and none counts as failed in the meantime', async () => {
-  const requests = new RequestCache();
-  const { tiles } = connectServer({
-    ...{ baseUrl: API, now: Date.now, memory: 4 },
-    fetchImpl: async () => {
-      await new Promise(done => setTimeout(done, 5));
-      return new Response(new Uint8Array(8));
-    }
-  });
-  const load = async (part: number, signal: AbortSignal): Promise<number> => {
-    /* the client asks for the ground of the winds in the background */
-    const sent = (['foreground', 'foreground', 'background'] as const).map((priority, tile) =>
-      tiles.request({
-        ...{ url: `${API}/${part}/${tile}`, kind: 'wind', priority },
-        ...{ maxResponseBytes: 1024, init: { signal } }
-      })
-    );
-    const answers = await Promise.all(sent.map(({ response }) => response));
-    return (await Promise.all(answers.map(answer => answer.arrayBuffer()))).length;
-  };
-  const seen = new Set<Reading<number>['state']>();
-  await until(() => {
-    requests.beginDraw();
-    const parts = Array.from({ length: PARTS }, (_, i) =>
-      requests.read('part', String(i), signal => load(i, signal), { max: PARTS })
-    );
-    requests.endDraw();
-    for (const { state } of parts) seen.add(state);
-    expect(parts.filter(({ state }) => state === 'ready')).toHaveLength(PARTS);
-  });
-  expect([...seen]).toEqual(['loading', 'ready']);
-});
+it.each(['foreground', 'background'] as const)(
+  'loads all parts of the map at %s priority without failures',
+  async priority => {
+    const requests = new RequestCache();
+    const priorities = new Set<string | undefined>();
+    const { tiles } = connectServer({
+      ...{ baseUrl: API, now: Date.now, memory: 4 },
+      fetchImpl: async (_, init) => {
+        priorities.add(init?.priority);
+        await new Promise(done => setTimeout(done, 5));
+        return new Response(new Uint8Array(8));
+      }
+    });
+    const load = async (part: number, signal: AbortSignal): Promise<number> => {
+      /* The terrain of a visible wind uses the same priority as the wind. */
+      const sent = [0, 1, 2].map(tile =>
+        tiles.request({
+          ...{ url: `${API}/${part}/${tile}`, kind: 'wind', priority },
+          ...{ maxResponseBytes: 1024, init: { signal } }
+        })
+      );
+      const answers = await Promise.all(sent.map(({ response }) => response));
+      return (await Promise.all(answers.map(answer => answer.arrayBuffer()))).length;
+    };
+    const seen = new Set<Reading<number>['state']>();
+    await until(() => {
+      requests.beginDraw();
+      const parts = Array.from({ length: PARTS }, (_, i) =>
+        requests.read('part', String(i), signal => load(i, signal), { max: PARTS })
+      );
+      requests.endDraw();
+      for (const { state } of parts) seen.add(state);
+      expect(parts.filter(({ state }) => state === 'ready')).toHaveLength(PARTS);
+    });
+    expect([...priorities]).toEqual([priority === 'foreground' ? 'high' : 'low']);
+    expect([...seen]).toEqual(['loading', 'ready']);
+  }
+);

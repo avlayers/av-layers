@@ -1,12 +1,12 @@
 /** The coloured layer during pans and scrubs. */
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { blank, LOADING, mapReading, ready, type Reading } from '@av/feed';
 import { perObject } from '@av/air/cache';
 import { clockNow, endScrub, invalidate, S, scrubTo, startScrub } from '@av/state/testing';
 import { drawnColours } from '../src/map/colours.ts';
 import { valueReader, windNow } from '../src/map/fields.ts';
 import { mapStage } from '../src/map/stage.ts';
-import { changed, feed, FROM, NOON, open, pass, settle, use } from './app.ts';
+import { changed, DESKTOP, feed, FROM, NOON, open, pass, resize, settle, use } from './app.ts';
 
 let reads = 0;
 const counted = perObject(<F extends { at: (x: number, y: number) => unknown }>(field: F): F => ({
@@ -43,6 +43,57 @@ it('reads only the places that came into view when the map moves past its margin
   expect([share > 0, share < 0.5]).toEqual([true, true]);
 });
 
+it('reuses hourly wind, weather and coverage samples through a scrub and reads new places after a pan', async () => {
+  resize(DESKTOP);
+  use(counting);
+  await open();
+  Object.assign(S.map, {
+    wind: true,
+    height: { kind: 'top' },
+    flow: true,
+    marks: true,
+    layer: 'climb',
+    rain: true,
+    cloud: true,
+    launches: false
+  });
+  S.still = false;
+  S.map.k *= 2;
+  await settle();
+  startScrub();
+  const move = async (hour: number) => {
+    reads = 0;
+    scrubTo(0, hour);
+    invalidate(); /* new data elsewhere, same fields here */
+    await settle();
+    return reads;
+  };
+  expect(await move(NOON + 1)).toBeGreaterThan(100);
+  expect(await move(NOON + 0.6)).toBe(0);
+  expect(await move(NOON + 0.3)).toBe(0);
+  expect(await move(NOON)).toBe(0);
+  endScrub();
+  S.map.x += 20 / S.map.k;
+  await settle();
+  expect(reads).toBeGreaterThan(100);
+});
+
+it('clears cached wind, trails and speed colours on the first map redraw after expiry', async () => {
+  const expiresAtMs = Date.now() + 60_000;
+  const wind = ready({ at: () => [5, 0] as const, from: FROM, expiresAtMs });
+  use(changed({ wind: () => wind }));
+  await open();
+  Object.assign(S.map, { wind: true, flow: true, marks: true, layer: 'speed', launches: false });
+  await settle();
+  const stage = mapStage()!;
+  expect(windNow(stage)?.(S.map.x, S.map.y)).toEqual([5, 0]);
+  expect([stage.isBlank('flow'), stage.isBlank('colours')]).toEqual([false, false]);
+  vi.spyOn(Date, 'now').mockReturnValue(expiresAtMs);
+  stage.draw();
+  expect([windNow(stage), windNow(), drawnColours()]).toEqual([null, null, null]);
+  expect([stage.isBlank('flow'), stage.isBlank('colours')]).toEqual([true, true]);
+});
+
 it('shows the selected hour and its wind while scrubbing until both hours can blend', async () => {
   let earlier: Reading<number> = LOADING;
   let selected = ready(6);
@@ -63,6 +114,7 @@ it('shows the selected hour and its wind while scrubbing until both hours can bl
     selected = next;
     invalidate();
     await settle();
+    expect(windNow(mapStage()!)?.(S.map.x, S.map.y)).toEqual(windNow()?.(S.map.x, S.map.y));
     return [
       drawnColours()?.at,
       valueReader('climb')?.(S.map.x, S.map.y),

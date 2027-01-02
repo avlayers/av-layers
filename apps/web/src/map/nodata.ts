@@ -1,18 +1,8 @@
 /** Hatching where the layer or an overlay on the map has no value, for example outside of the model. */
 import { valueOf, whole, type FieldId } from '@av/feed';
-import {
-  cellsWhere,
-  gridStep,
-  hatch,
-  isCovering,
-  placesOver,
-  sampleGrid,
-  type Places,
-  type Stage,
-  type ValueGrid
-} from '@av/map';
-import { Cache } from '@av/air/cache';
-import { isWindShown, S, shownLayer, viewArea, type Area } from '@av/state';
+import { cellsWhere, gridStep, hatch, isCovering, placesOver, sampleGrid, type Places, type Stage } from '@av/map';
+import { Cache, perObject } from '@av/air/cache';
+import { isWindShown, S, shownLayer, viewArea } from '@av/state';
 import { drawn } from '@av/tokens';
 import { layerAt, windReading, xcHour } from './fields.ts';
 import { mapHour } from './tools.ts';
@@ -30,32 +20,35 @@ function readValues(): readonly ('xc' | FieldId)[] {
     ...(S.map.cloud ? ['cover' as const] : [])
   ];
 }
-interface Lost {
-  /** The fields that are on the map, null while they are loading. The same fields have values at the same places. */
-  readonly fields: readonly ({ at(x: number, y: number): unknown } | null)[];
-  /** Whether one of them has no value at a place. Null is none: no lift, or the ground above the wind. */
-  at(x: number, y: number): boolean;
-}
-function lostIn(area: Area): Lost {
-  const fields = [
-    ...readValues().map(id => valueOf(layerAt(id, id === 'xc' ? xcHour() : mapHour(), area))),
-    /* the wind that is drawn, as that covers the view; a neighbour's stands in while it loads, and has no value beyond its own */
-    ...(isWindShown() ? [valueOf(whole(windReading()))] : [])
-  ];
-  return { fields, at: (x, y) => fields.some(field => field !== null && field.at(x, y) === undefined) };
-}
-
-const grids = new Cache<'last', ValueGrid>(1);
+/** A null value is valid (no lift, or ground above the wind). Only undefined is missing. */
+const masksAt = perObject((places: Places) =>
+  perObject(
+    (field: { at(x: number, y: number): unknown }) =>
+      sampleGrid((x, y) => Number(field.at(x, y) === undefined), places).v
+  )
+);
+const missing = new Cache<'last', ReturnType<typeof cellsWhere>>(1);
 let places: Places | null = null;
-function gridOf(stage: Stage): ValueGrid {
+export function drawNoData(stage: Stage): void {
   const step = gridStep(stage.view.k, GAP);
   if (places?.step !== step || !isCovering(places, stage.bounds())) places = placesOver(stage.bounds(MARGIN), step);
   const over = places;
-  const lost = lostIn(viewArea());
-  return grids.of('last', () => sampleGrid((x, y) => (lost.at(x, y) ? 1 : null), over), [over, ...lost.fields]);
-}
-export function drawNoData(stage: Stage): void {
-  const cells = cellsWhere(gridOf(stage), value => value === 1);
+  const area = viewArea();
+  const fields = [
+    ...readValues().map(id => valueOf(layerAt(id, id === 'xc' ? xcHour() : mapHour(), area))),
+    /* A neighbouring view's wind has no value beyond its own bounds. */
+    ...(isWindShown() ? [valueOf(whole(windReading()))] : [])
+  ];
+  const masks = fields.flatMap(field => (field ? [masksAt(over)(field)] : []));
+  const cells = missing.of(
+    'last',
+    () => {
+      const v = new Float32Array(over.cols * over.rows);
+      for (const mask of masks) for (let n = 0; n < v.length; n++) v[n]! += mask[n]!;
+      return cellsWhere({ ...over, v }, value => value > 0);
+    },
+    [over, ...masks]
+  );
   const areas = cells.map(([x0, y0, x1, y1]) => [...stage.at(x0, y0), ...stage.at(x1, y1)] as const);
   if (areas.length) hatch(stage.sheet('lines'), areas, drawn.noData);
 }

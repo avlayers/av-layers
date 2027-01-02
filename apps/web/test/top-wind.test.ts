@@ -7,6 +7,7 @@ import { clockNow, S } from '@av/state/testing';
 import { overLimit, rgb } from '@av/tokens';
 import { drawnColours } from '../src/map/colours.ts';
 import { windNow } from '../src/map/fields.ts';
+import { mapStage } from '../src/map/stage.ts';
 import { changed, find, FROM, go, NOON, open, settle, textsOf, use } from './app.ts';
 import { imagesOn } from './pens.ts';
 import { calmWeek } from './weather.ts';
@@ -106,7 +107,9 @@ it('is that of the nearest hour between one with lift and one without, also in t
   const speedAt = async (t: number) => {
     S.t = t;
     await settle();
-    return [windNow()!(S.map.x, S.map.y)![0], coloursAcross().includes(NO!)];
+    const wind = windNow()!(S.map.x, S.map.y)!;
+    expect(windNow(mapStage()!)!(S.map.x, S.map.y)).toEqual(wind);
+    return [wind[0], coloursAcross().includes(NO!)];
   };
   expect(await speedAt(NOON + 0.4)).toEqual([kmh(60), true]);
   expect(await speedAt(NOON + 0.6)).toEqual([kmh(5), false]);

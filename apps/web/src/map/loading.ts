@@ -1,9 +1,9 @@
 /** What the map draws at an hour, and what of the screen is still loading. */
 import { lackOf, LOADING, whole, type Reading } from '@av/feed';
-import { forecastPlace, isMapCovered, isMapMoving, isSavingData, S, shownLayer, weekOf } from '@av/state';
+import { forecastPlace, isMapCovered, isMapMoving, isSavingData, S, shownLayer, viewBox, weekOf } from '@av/state';
 import { overlay } from './overlay.ts';
 import { isMapHidden } from '../parts/pane/index.ts';
-import { layerAt, windReading, xcHour } from './fields.ts';
+import { heightKey, layerAt, windReading, xcHour, xcKey } from './fields.ts';
 import { drawnOverlays, OVERLAY_INFO } from './overlays.ts';
 import { mapHour } from './tools.ts';
 
@@ -14,6 +14,12 @@ const needsWeather = (): boolean =>
 /** Preloaded alongside the live feed. A loaded renderer also clears trails when wind is turned off. */
 const weather = overlay(() => import('./weather.ts').then(m => m.WEATHER));
 export const weatherOverlay = (visible: boolean) => weather.prepare(visible && needsWeather());
+
+/** The inputs shared by all hours of a map read. Changing one retires speculative loads. */
+export function mapKey(metered: boolean): string {
+  const layer = shownLayer();
+  return [...viewBox(), S.model, metered, layer, layer === 'xc' ? xcKey() : '', heightKey(), ...drawnOverlays()].join();
+}
 
 /** The data of the layer and of the overlays. Reading them loads them. */
 export function readMap(t?: number): readonly Reading<unknown>[] {
@@ -26,12 +32,12 @@ export function readMap(t?: number): readonly Reading<unknown>[] {
 }
 export const isLoading = (reading: Reading<unknown>): boolean => lackOf(reading)?.state === 'loading';
 /** The map, or the forecast of the place whose hours the time bar has. */
-export function isScreenLoading(): boolean {
+export function isScreenLoading(screen?: readonly Reading<unknown>[]): boolean {
   const place = forecastPlace();
   return (
     !place ||
     isLoading(weekOf(place)) ||
-    readMap().some(isLoading) ||
+    (screen ?? readMap()).some(isLoading) ||
     (isFlatMapVisible() && needsWeather() && !weather.value)
   );
 }

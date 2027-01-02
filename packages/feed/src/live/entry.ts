@@ -11,7 +11,9 @@ export type Load<T> = (
   publish: (value: T) => void,
   before: T | null,
   /** Check again before making room. A request started on screen can now belong only to look-ahead. */
-  isVisible: () => boolean
+  isVisible: () => boolean,
+  /** Promote background map transports in place, including loads waiting for memory. */
+  onPromote: (promote: () => void) => void
 ) => Promise<T | Blank>;
 export interface ReadOptions<T> {
   /** Greatest number of cached answers of this kind. Visible ones are always kept. */
@@ -53,12 +55,13 @@ export interface Entry {
   /** Last read with grace against trimming. A visible read ends ownership by the pass of `ahead`. */
   keptAt: number;
   keptPass: number;
-  /** Its running load was started by `ahead`. */
+  /** The load belongs to `ahead` until the screen takes it over. */
   isAhead: boolean;
+  promotions?: (() => void)[];
   /** The pass of `ahead` in which it failed: that pass does not start it again. */
   failedPass: number;
 }
-export const unread = (): Omit<Entry, 'load' | 'options'> => ({
+const unread = (): Omit<Entry, 'load' | 'options'> => ({
   lastRead: -Infinity,
   controller: new AbortController(),
   reading: LOADING,
@@ -139,14 +142,44 @@ export const isDropped = (entry: Entry, isOver: boolean, pass: number, now: numb
 /** A complete answer that was loaded ahead. */
 export const wasAhead = (entry: Entry): boolean =>
   entry.keptPass !== -1 && !entry.running && entry.reading.state === 'ready';
-/** Only a complete answer can renew its grace. A load started ahead starts again with the tiles that have arrived. */
-export function inFront(held: Entry, keepAt?: number): Entry {
+/** Take over the pending load in place. Its live visibility check also governs reclamation on a capacity miss. */
+function inFront(held: Entry, keepAt?: number): void {
+  if (held.running && held.isAhead) {
+    held.isAhead = false;
+    for (const promote of held.promotions ?? []) promote();
+    delete held.promotions;
+  }
   if (held.running || held.failures || held.reading.state !== 'ready') held.keptAt = -Infinity;
   else if (keepAt !== undefined && !held.reading.rest) held.keptAt = keepAt;
-  if (!held.running || !held.isAhead) return held;
-  held.controller.abort();
-  return { ...unread(), load: held.load, options: held.options, reading: held.reading, retryAt: 0 };
 }
+/** Renew the answer for this draw. Only a visible read takes it over from look-ahead. */
+export function recordRead<T>(
+  held: Entry | undefined,
+  load: Load<T>,
+  options: ReadOptions<T>,
+  now: number,
+  pass: number | null,
+  visible: boolean
+): Entry {
+  if (held && visible) inFront(held, options.keepOnRead ? now : undefined);
+  const entry: Entry = Object.assign(held ?? unread(), {
+    load: load as Load<unknown>,
+    options: options as ReadOptions<unknown>
+  });
+  if (pass !== null) [entry.keptAt, entry.keptPass] = [now, pass];
+  else if (visible) [entry.lastRead, entry.keptPass] = [now, -1];
+  return entry;
+}
+
+/** An unsent attempt can be repeated. Only the current transports should wake on selection. */
+export function promotionFor(entry: Entry) {
+  delete entry.promotions;
+  return (promote: () => void) => {
+    if (!entry.isAhead) promote();
+    else (entry.promotions ??= []).push(promote);
+  };
+}
+
 /** What shows while a load runs. A failure is shown as that of the new load only on the screen, for a load of the screen. */
 export function beginLoad(entry: Entry, isAhead: boolean): void {
   if ((entry.isAhead || isAhead) && entry.failures) {
