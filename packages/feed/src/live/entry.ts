@@ -138,25 +138,28 @@ export function mapScrub(wait: number, notify: () => void) {
   };
 }
 
-/** Track the remaining excess while the owner removes answers, oldest first. */
-export function trimFor({ entries, max, weight }: Kind) {
-  if (!weight) return { over: () => entries.size > max };
-  const cost = ({ reading }: Entry) => (reading.state === 'ready' ? weight(reading.value) : 0);
-  let used = 0;
-  for (const entry of entries.values()) used += cost(entry);
-  return {
-    over: () => used > max,
-    remove: (entry: Entry) => {
-      used -= cost(entry);
-    }
-  };
-}
-
-/** Grace against count-based trimming, ms. Hidden answers still yield to memory pressure. */
+/** Grace against trimming, ms. Hidden answers still yield to memory pressure. */
 const KEEP_MS = 30_000;
-/** Drop hidden loads outside the pass. Completed answers over the count also need their grace to have ended. */
-export const isDropped = (entry: Entry, isOver: boolean, pass: number, now: number): boolean =>
-  entry.keptPass !== pass && (entry.running !== null || (isOver && now - entry.keptAt >= KEEP_MS));
+
+/** Cancel unused loads. Trim completed answers oldest first, charging only ready values for weighted kinds. */
+export function trimInactive(
+  { entries, max, weight }: Kind,
+  draw: { at: number; pass: number; now: number },
+  needed: (entry: Entry) => boolean,
+  remove: (key: string) => void
+): void {
+  const cost = ({ reading }: Entry) => (weight && reading.state === 'ready' ? weight(reading.value) : 0);
+  let used = 0;
+  if (weight) for (const entry of entries.values()) used += cost(entry);
+  for (const [key, entry] of [...entries]) {
+    if (needed(entry) || entry.keptPass === draw.pass) continue;
+    const over = (weight ? used : entries.size) > max;
+    const trim = over && entry.besideAt !== draw.at && draw.now - entry.keptAt >= KEEP_MS;
+    if (entry.running === null && !trim) continue;
+    if (weight) used -= cost(entry);
+    remove(key);
+  }
+}
 /** A complete answer that was loaded ahead. */
 export const wasAhead = (entry: Entry): boolean =>
   entry.keptPass !== -1 && !entry.running && entry.reading.state === 'ready';

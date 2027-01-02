@@ -7,10 +7,9 @@ import { blank, isBlank, lackOf, LOADING, ready, type Blank, type Reading } from
 import { waitMs as pause } from '../retry.ts';
 import {
   beginLoad,
-  isDropped,
   isDue,
   kindOf,
-  trimFor,
+  trimInactive,
   mapScrub,
   refreshAt,
   recordRead,
@@ -158,16 +157,14 @@ export class RequestCache {
   endDraw(): void {
     this.#scrub.released = false;
     this.#completeAt = this.#drawnAt;
-    const now = this.#clock();
-    for (const kind of this.#kinds.values()) {
-      const limit = trimFor(kind);
-      for (const [key, entry] of [...kind.entries]) {
-        const trim = limit.over() && entry.besideAt !== this.#drawnAt;
-        if (this.#isNeeded(entry) || !isDropped(entry, trim, this.#pass, now)) continue;
-        limit.remove?.(entry);
-        this.#remove(kind.entries, key);
-      }
-    }
+    const draw = { at: this.#drawnAt, pass: this.#pass, now: this.#clock() };
+    for (const kind of this.#kinds.values())
+      trimInactive(
+        kind,
+        draw,
+        entry => this.#isNeeded(entry),
+        key => this.#remove(kind.entries, key)
+      );
     this.#after?.forEach(check => check());
     this.#after = undefined;
   }
